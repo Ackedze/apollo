@@ -1,6 +1,8 @@
 // Adapted from the supplied ReGlyph 0.1 Public Beta. See ORIGIN.md.
 'use strict';
 const {currencyArtwork,iconContext,createProtectedIconReader,visibleInLayout}=require('./icon-detection');
+const {desktopIconSlot,desktopTarget}=require('./desktop-icon-slots');
+const {fitsDesktopSlot}=require('./catalog');
 
 function validateCatalog(data) {
   if (!data || data.version !== 1) throw new Error('Нужен каталог версии 1.');
@@ -128,7 +130,7 @@ function iconPreviewNode(node) {
   return artwork;
 }
 
-function createReglyphEngine({api, catalogs, detection, post, assertActive = () => {}, onMutation = () => {},readReview}) {
+function createReglyphEngine({api, catalogs, detection, post, assertActive = () => {}, onMutation = () => {},readReview,isDesktop = () => false}) {
   const figma = api;
   const bundled = validateCatalog(catalogs.default), scenarios = catalogs;
   const rules = name => detection[name] || [];
@@ -137,6 +139,8 @@ function createReglyphEngine({api, catalogs, detection, post, assertActive = () 
   const insideProtectedComponent=createProtectedIconReader(detection);
   let scenario = 'default';
   let catalog = bundled || { version: 1, oldIcons: [], newIcons: [], mappings: [] };
+  const currentCatalog = () => isDesktop() ? bundled : catalog;
+  const nativeKeys = new Set(bundled.nativeCurrencyKeys);
   let snapshot = null;
   let scanningScope = null;
   let inspectionSelection = null, pendingSelection = null, selectionPromptSerial = 0, restoringSelection = null;
@@ -375,13 +379,14 @@ function createReglyphEngine({api, catalogs, detection, post, assertActive = () 
 
   let indexedCatalog = null, catalogIndex;
   function indexCatalog() {
+    const catalog = currentCatalog();
     if (indexedCatalog !== catalog) {
       const sources = [catalog, ...Object.values(scenarios)], knownInfo = new Map(), excludedUnknownKeys = new Set();
       for (const source of sources) {
         for (const icon of [...source.oldIcons, ...source.newIcons, ...(source.observedIcons || [])]) knownInfo.set(icon.key, icon);
         for (const icon of [...source.newIcons, ...(source.observedIcons || []).filter(i => ['native', 'logo'].includes(i.category))]) excludedUnknownKeys.add(icon.key);
       }
-      catalogIndex = {knownInfo, excludedUnknownKeys, old:new Map(catalog.oldIcons.map(i => [i.key,i])),
+      catalogIndex = {knownInfo, excludedUnknownKeys, old:new Map(catalog.oldIcons.map(i => [i.key,i])), targetIcons:new Map(catalog.newIcons.map(i => [i.key,i])),
         observed:new Map((catalog.observedIcons || []).map(i => [i.key,i])), targets:new Set(catalog.newIcons.map(i => i.key)),
         mappings:new Map(catalog.mappings.map(i => [i.oldKey,i.newKey])), candidates:new Map((catalog.mappingCandidates || []).map(i => [i.oldKey,i.options]))};
       indexedCatalog = catalog;
@@ -441,9 +446,11 @@ function createReglyphEngine({api, catalogs, detection, post, assertActive = () 
       if (scanRevision !== revision || scope.scope !== selectionKey() || !scopeMatches(scope)) throw new Error('Выделение изменилось. Повторите проверку.');
     };
     if (!scope.roots.length) throw Object.assign(new Error('Выдели макеты в Figma'), { code: 'NO_SELECTION' });
-    if (!catalog.oldIcons.length && !(catalog.observedIcons || []).length) throw new Error('Каталог иконок недоступен.');
+    const desktop = isDesktop();
+    const activeCatalog = currentCatalog();
+    if (!activeCatalog.oldIcons.length && !(activeCatalog.observedIcons || []).length) throw new Error('Каталог иконок недоступен.');
     // Keep inactive catalogs in identity/exclusion checks; service replacement stays disabled.
-    const {old, observed, knownInfo, excludedUnknownKeys, mappings, candidates, targets} = indexCatalog();
+    const {old, observed, knownInfo, excludedUnknownKeys, mappings, candidates, targets, targetIcons} = indexCatalog();
     const mains = new Map(), protectedParents = new Map(), hiddenProtectedParents = new Map();
     const mainOf = node => {
       if (!mains.has(node.id)) mains.set(node.id, bounded(node.getMainComponentAsync(), 5000, 'Не удалось прочитать компонент.'));
@@ -462,7 +469,7 @@ function createReglyphEngine({api, catalogs, detection, post, assertActive = () 
       }
     }
     const headerSets = new Set(rules('serviceHeaderSets').map(header => header.key));
-    {
+    if (!desktop) {
       let hasServiceTitle = !!scope.servicePattern, inspected = 0;
       for (const node of nodes.values()) {
         if (++inspected % 25 === 0 && typeof setTimeout === 'function') await new Promise(resolve => setTimeout(resolve, 0));
@@ -494,6 +501,20 @@ function createReglyphEngine({api, catalogs, detection, post, assertActive = () 
       let main;
       try { main = await mainOf(node); } catch (_) { unreadable += 1; continue; }
       if (!main || !main.key) continue;
+      if (desktop) {
+        const info = old.get(main.key);
+        if (!info || nativeKeys.has(main.key)) continue;
+        try {
+          const desktopContent = await desktopIconSlot(node, mainOf);
+          if (!desktopContent || await insideProtectedComponent(node, mainOf, protectedParents)) continue;
+          const newKey = desktopTarget(targetIcons.get(mappings.get(main.key)), activeCatalog.newIcons, desktopContent);
+          const row = {rowId:node.id, oldKey:main.key, newKey, name:info.baseName || info.name, library:'Glyph',
+            ids:[node.id], desktopContent, desktopSelectable:Boolean(newKey), image:null, monochrome:isMonochrome(iconPreviewNode(node))};
+          found.set(row.rowId, row);
+          sourcePreviews.push({row, node, main});
+        } catch (_) { unreadable += 1; }
+        continue;
+      }
       if(scope.expectedKeys?.has(node.id)&&scope.expectedKeys.get(node.id)!==main.key){
         if(targets.has(main.key))continue;
         throw new Error('Иконки изменились после ревью. Повтори проверку в Apollo.');
@@ -565,6 +586,92 @@ function createReglyphEngine({api, catalogs, detection, post, assertActive = () 
     send('scan', { rows: snapshot.rows, observedRows: snapshot.observedRows, unreadable, scopeName: scopeLabel(snapshot), targetPreviews, previewErrors });
   }
 
+  async function replaceDesktopIcon(content, node, target, original, validate) {
+    const {component:label, variantProperty, sourceVariant, targetVariant, targetProperty:property} = content;
+    const switchSlot = sourceVariant !== targetVariant;
+    if (!original.id || !target.id || target.width !== content.targetSize || target.height !== content.targetSize) {
+      throw new Error('Размер компонента Glyph-26 отличается от ожидаемого.');
+    }
+    const readSlot = async () => {
+      const slot = await figma.getNodeByIdAsync(content.id);
+      if (slot?.type !== 'INSTANCE') throw new Error('Слот ' + label + ' недоступен.');
+      return slot;
+    };
+    const boundsOf = instance => JSON.stringify([instance.x, instance.y, instance.width, instance.height]);
+    const paintSurface = glyph => {
+      for (let parent = glyph.parent; parent && parent.id !== content.id; parent = parent.parent) {
+        if (parent.type === 'BOOLEAN_OPERATION') return parent;
+      }
+      return glyph;
+    };
+    const findGlyph = (slot, binding) => {
+      const matches = slot.findAllWithCriteria({types:['INSTANCE']}).filter(glyph =>
+        glyph.componentPropertyReferences?.mainComponent === binding && visibleInLayout(glyph));
+      if (matches.length !== 1) throw new Error('Не удалось определить иконку в слоте ' + label + '.');
+      return matches[0];
+    };
+    const sourcePaint = paintSurface(node);
+    const captured = await captureColors(sourcePaint);
+    const restorePaint = async glyph => {
+      const surface = paintSurface(glyph), records = colorRecords(surface);
+      if (records.length === captured.length && records.every((record, index) => record.field === captured[index].field &&
+        record.styleId === captured[index].styleId && paintSignature(record.paints) === paintSignature(captured[index].paints))) return;
+      await applyColors(surface, colorTransferPlan(sourcePaint, surface, captured).map(pair => pair.source));
+    };
+    let slot = await readSlot();
+    const owner = await figma.getNodeByIdAsync(content.ownerId);
+    if (owner?.type !== 'INSTANCE') throw new Error('Компонент ' + label + ' недоступен.');
+    await validate();
+    const slotBounds = boundsOf(slot), ownerBounds = boundsOf(owner);
+    const preservesGeometry = currentSlot => !owner.removed && boundsOf(owner) === ownerBounds && boundsOf(currentSlot) === slotBounds;
+    const previousTarget = slot.componentProperties[property]?.value;
+    assertActive();
+    try {
+      onMutation();
+      if (switchSlot) {
+        slot.setProperties({[variantProperty]:targetVariant});
+        slot = await readSlot();
+        assertActive();
+      }
+      if (slot.componentProperties[variantProperty]?.value !== targetVariant || slot.componentProperties[property]?.type !== 'INSTANCE_SWAP') {
+        throw new Error('Не открылось нужное свойство иконки ' + label + '.');
+      }
+      slot.setProperties({[property]:target.id});
+      slot = await readSlot();
+      const glyph = findGlyph(slot, property);
+      if ((await glyph.getMainComponentAsync())?.key !== target.key || !preservesGeometry(slot) ||
+        slot.componentProperties[variantProperty]?.value !== targetVariant) {
+        throw new Error('Не удалось подтвердить замену и геометрию ' + label + '.');
+      }
+      assertActive();
+      await restorePaint(glyph);
+      assertActive();
+    } catch (error) {
+      try {
+        slot = await readSlot();
+        if (switchSlot && slot.componentProperties[variantProperty]?.value !== sourceVariant) {
+          slot.setProperties({[variantProperty]:sourceVariant});
+          slot = await readSlot();
+        }
+        const restore = {};
+        if (switchSlot && previousTarget && slot.componentProperties[property]?.value !== previousTarget) restore[property] = previousTarget;
+        let glyph = findGlyph(slot, content.property);
+        if ((await glyph.getMainComponentAsync())?.key !== original.key) restore[content.property] = original.id;
+        if (Object.keys(restore).length) {
+          slot.setProperties(restore);
+          slot = await readSlot();
+          glyph = findGlyph(slot, content.property);
+        }
+        if ((await glyph.getMainComponentAsync())?.key !== original.key || !preservesGeometry(slot) ||
+          slot.componentProperties[variantProperty]?.value !== sourceVariant) throw new Error('Проверка восстановления не прошла.');
+        await restorePaint(glyph);
+      } catch (rollbackError) {
+        throw new Error(message(error) + ' Не удалось восстановить исходный ' + label + ': ' + message(rollbackError));
+      }
+      throw error;
+    }
+  }
+
   async function replace(choices) {
     assertActive();
     if (scenario !== 'default') throw new Error('Для сервисов используй эталонный экран из паттерна «Уважаемые экраны».');
@@ -572,7 +679,7 @@ function createReglyphEngine({api, catalogs, detection, post, assertActive = () 
     if (!plan || !scopeMatches(plan) || plan.revision !== revision) throw new Error('Проверяемая область изменилась. Повторите проверку.');
     if (plan.reviewNodes && await reviewHasServices(plan)) throw new Error('Для сервисов используй эталонный экран из паттерна «Уважаемые экраны».');
     if (!Array.isArray(choices)) throw new Error('Некорректный список замен.');
-    const allowed = indexCatalog().targets;
+    const {targetIcons} = indexCatalog();
     const selected = new Map(), rowsByKey = new Map();
     for (const row of plan.rows) {
       if (!rowsByKey.has(row.oldKey)) rowsByKey.set(row.oldKey, []);
@@ -581,7 +688,9 @@ function createReglyphEngine({api, catalogs, detection, post, assertActive = () 
     for (const choice of choices) {
       const matches = choice ? (rowsByKey.get(choice.oldKey) || []).filter(r => !choice.rowId || (r.rowId || r.oldKey) === choice.rowId) : [];
       const row = matches.length === 1 ? matches[0] : null;
-      if (!row || (choice.newKey && (!allowed.has(choice.newKey) || choice.newKey === row.oldKey || Object.values(row.sourceKeys || {}).includes(choice.newKey))) || selected.has(row.rowId || row.oldKey)) {
+      const icon = targetIcons.get(choice?.newKey);
+      const fitsDesktop = !row?.desktopContent || (row.desktopSelectable && fitsDesktopSlot(icon, row.desktopContent));
+      if (!row || (choice.newKey && (!icon || !fitsDesktop || choice.newKey === row.oldKey || Object.values(row.sourceKeys || {}).includes(choice.newKey))) || selected.has(row.rowId || row.oldKey)) {
         throw new Error('Некорректная замена. Повторите проверку.');
       }
       selected.set(row.rowId || row.oldKey, choice.newKey);
@@ -599,11 +708,16 @@ function createReglyphEngine({api, catalogs, detection, post, assertActive = () 
       if (row.outsideCatalog && !(await iconContext(node, n => n.getMainComponentAsync(), iconContainers, iconViewSets))) {
         throw new Error('Контекст иконки изменился. Повторите проверку.');
       }
-      const original = node.type === 'INSTANCE' ? await node.getMainComponentAsync() : null;
+      const mainOf = n => bounded(n.getMainComponentAsync(), 5000, 'Не удалось прочитать компонент.');
+      const original = node.type === 'INSTANCE' ? await mainOf(node) : null;
       if (!original || original.key !== (row.sourceKeys?.[id] || row.oldKey)) {
         throw new Error('Иконки в макете изменились. Повторите проверку.');
       }
       if (row.sourceArtwork !== undefined && currencyArtwork(node) !== row.sourceArtwork) throw new Error('Рисунок иконки изменился. Повторите проверку.');
+      if (row.desktopContent) {
+        const current = await desktopIconSlot(node, mainOf);
+        if (JSON.stringify(current) !== JSON.stringify(row.desktopContent)) throw new Error('Слот ' + row.desktopContent.component + ' изменился. Повторите проверку.');
+      }
       assertActive();
       if (snapshot !== plan || plan.revision !== revision || !containsNode(plan, node) || !visibleInLayout(node)) throw new Error('Проверяемая область изменилась. Повторите проверку.');
       return original;
@@ -630,6 +744,13 @@ function createReglyphEngine({api, catalogs, detection, post, assertActive = () 
     // Descendants first, so swapping a parent cannot invalidate a pending child.
     for (const { node, row, target, original } of jobs.sort((a, b) => b.depth - a.depth)) {
       const name = node.name;
+      if (row.desktopContent) {
+        try {
+          await replaceDesktopIcon(row.desktopContent, node, target, original, () => validateOccurrence(row, node));
+          replaced += 1; completed.add(row.ids[0]);
+        } catch (error) { errors.push(name + ': замена не выполнена — ' + message(error)); }
+        continue;
+      }
       let swapped = false;
       let originalPaints;
       const width = node.width, height = node.height, opacity = node.opacity;
@@ -695,13 +816,13 @@ function createReglyphEngine({api, catalogs, detection, post, assertActive = () 
     try {
       if (msg.type === 'ready') {
         try {
-          const saved = await figma.clientStorage.getAsync('apollo-reglyph-abm-v1-catalog');
+          const saved = isDesktop() ? null : await figma.clientStorage.getAsync('apollo-reglyph-abm-v1-catalog');
           if (saved) {
             // Library classification comes from the maintained bundle, never an old saved catalogue.
             catalog = validateSupportedCatalog(Object.assign({}, saved, {observedIcons: bundled ? bundled.observedIcons || [] : saved.observedIcons || []}));
           }
         } catch (_) { catalog = scenarios[scenario] || bundled || catalog; }
-        send('catalog', { catalog });
+        send('catalog', { catalog:currentCatalog() });
         send('selection', { count: figma.currentPage.selection.length });
         await restorePreviewCache();
       } else if (msg.type === 'catalog') {
@@ -752,7 +873,7 @@ function createReglyphEngine({api, catalogs, detection, post, assertActive = () 
           send('selection', {count:figma.currentPage.selection.length});
         }
       } else if (msg.type === 'review') {
-        if(typeof msg.runId!=='string'||!/^[a-zA-Z0-9:_-]{1,160}$/.test(msg.runId)||!readReview)throw new Error('Результат ревью недоступен. Повтори проверку в Apollo.');
+        if(isDesktop()||typeof msg.runId!=='string'||!/^[a-zA-Z0-9:_-]{1,160}$/.test(msg.runId)||!readReview)throw new Error('Результат ревью недоступен. Повтори проверку в Apollo.');
         const review=await readReview(msg.runId);assertActive();
         if(scenario!=='default')await activateScenario('default');else invalidate(false);
         const scope={page:review.page,roots:review.roots,scope:selectionKey(),servicePattern:review.servicePattern,reviewNodes:[],expectedKeys:new Map()};
@@ -782,7 +903,7 @@ function createReglyphEngine({api, catalogs, detection, post, assertActive = () 
       } else if (msg.type === 'icon-preview') {
         let node, fallback, preserveColor = false;
         if (msg.key) {
-          if (!catalog.newIcons.some(icon => icon.key === msg.key)) throw new Error('Неизвестная новая иконка.');
+          if (!indexCatalog().targets.has(msg.key)) throw new Error('Неизвестная новая иконка.');
           node = await component(msg.key);preserveColor = scenario === 'services';
         } else {
           if (!snapshot || !scopeMatches(snapshot) || snapshot.revision !== revision) throw new Error('Проверяемая область изменилась. Повторите проверку.');

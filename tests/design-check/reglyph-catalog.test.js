@@ -34,3 +34,28 @@ test('service recommendations retain their names/IDs and do not mix with the rem
   assert.deepEqual(keys(index.options(row,'selected token')),[['recommended',['ten']]]);
   assert.deepEqual(keys(index.options(row,'other')),[['all',['other']]]);
 });
+
+test('Desktop filters by exact slot size before choosing one representative per family',()=>{
+  const catalog={newIcons:[
+    ...icons,
+    {key:'small',name:'Card Line',familyId:'card',width:20,height:20,properties:{Style:'Line',Color:'False'}},
+    {key:'rect',name:'Card Rect',familyId:'rect',width:20,height:24}
+  ]};
+  const index=createPickerCatalog(catalog,'default');
+  assert.deepEqual(keys(index.options({oldKey:'old',desktopContent:{targetSize:20}},'card')),[['all',['small']]]);
+  assert.deepEqual(keys(index.options({oldKey:'old',desktopContent:{targetSize:24}},'card')),[['all',['line']]]);
+  assert.deepEqual(keys(index.options({oldKey:'old'},'card')),[['all',['line','rect']]]);
+});
+
+test('Button picker offers only monochrome Line icons of the required size',()=>{
+  const catalog={newIcons:[
+    {key:'line',name:'Line',width:20,height:20,properties:{Style:'Line',Color:'False'}},
+    {key:'solid',name:'Solid',width:20,height:20,properties:{Style:'Default',Color:'False'}},
+    {key:'color',name:'Color',width:20,height:20,properties:{Style:'Line',Color:'True'}},
+    {key:'large',name:'Large',width:24,height:24,properties:{Style:'Line',Color:'False'}}
+  ]};
+  const index=createPickerCatalog(catalog,'default');
+  assert.deepEqual(keys(index.options({oldKey:'old',desktopContent:{targetSize:20}},'')),[['all',['color','line','solid']]]);
+  const desktopContent={targetSize:20,targetStyle:'Line',targetColor:'False'};
+  assert.deepEqual(keys(index.options({oldKey:'old',desktopContent},'')),[['all',['line']]]);
+});

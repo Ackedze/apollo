@@ -1,5 +1,12 @@
 'use strict';
-const visibleInLayout = node => { for (let part = node; part; part = part.parent) if (part.removed || ('visible' in part && part.visible === false) || ('opacity' in part && part.opacity === 0)) return false; return true; };
+function visibleInLayout(node) {
+  for (let part = node; part; part = part.parent) {
+    if (part.removed) return false;
+    if (part.type === 'PAGE' || part.type === 'DOCUMENT') continue;
+    if (('visible' in part && part.visible === false) || ('opacity' in part && part.opacity === 0)) return false;
+  }
+  return true;
+}
 
 // An unknown source is eligible only inside a verified container, never by its name.
 function isVectorIcon(node) {

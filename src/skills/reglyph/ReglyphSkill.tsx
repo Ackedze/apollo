@@ -5,6 +5,7 @@ import './ui.css';
 const catalogIcons = require('../layer-names/assets');
 const icons = require('./assets');
 const {rowIdentity} = require('./catalog');
+const {desktop} = require('./protocol');
 const {keepWords} = require('./typography');
 const {motion,reveal} = require('./motion');
 
@@ -48,8 +49,10 @@ function Assistant({state,finishing=false}:{state:any;finishing?:boolean}) {
   const mood=!state.supported?'error':state.errorCode==='SELECTION_CHANGED'?'neutral':status==='error' || result?.failed?'error':preview || result?.skipped?'warning':result?'success':'neutral';
   const quality=({neutral:'unchecked',success:'clean',warning:'warning',error:'violation'} as const)[mood];
   const checking=['scanning','replacing'].includes(status) || finishing;
-  const title=!state.supported?'Выбери iOS или Android':state.errorCode==='SELECTION_CHANGED'?(finishing?'Выделение изменилось':'Проверим новый макет'):state.errorCode==='OUTDATED'?'Проверим ещё раз':state.errorCode==='NO_SELECTION'?'Сначала выбери макет':state.errorOperation==='replace' && status==='error'?'Не удалось обновить иконки':status==='scanning'?'Ищу иконки…':status==='replacing'?'Обновляю иконки…':status==='error'?'Не получилось завершить':result?.failed?'Не удалось обновить иконки':result?.skipped?'Почти готово':result?'Готово! Иконки обновлены':preview?(state.rows.length || state.observedRows.length?'Иконки найдены':'Здесь иконок не нашлось'):'Давай обновим иконки';
-  const text=!state.supported?'Навык работает с правилами АБМ. Для Desktop и MobileWeb правила пока не подключены.':state.errorCode==='SELECTION_CHANGED'?(finishing?'Дожидаюсь завершения текущей операции. Затем можно проверить новый макет.':'Выделение изменилось. Запусти проверку ещё раз.'):state.errorCode==='OUTDATED'?'Выдели нужный макет и начни новую проверку.':state.errorCode==='NO_SELECTION'?'Выдели макет в Figma и нажми «Проверить».':state.errorOperation==='replace' && status==='error'?'Попробуй ещё раз или вернись к замене.':status==='error'?'Попробуй ещё раз. Если не поможет — перезапусти плагин.':result?.failed?'Попробуй ещё раз или вернись к замене.':result?.skipped?`Без замены: ${result.skipped}. Рекомендую вернуться к замене`:result?'Выбери другой макет, чтобы начать новую проверку.':preview?(state.rows.length || state.observedRows.length?'Проверь список и при необходимости выбери замену.':'Выдели другую область и попробуй ещё раз.'):['scanning','replacing'].includes(status)?'':'Выдели макет в Figma и нажми «Проверить».';
+  const desktopMode=desktop(state.context);
+  const emptyTitle=desktopMode?'Иконок для замены нет':'Здесь иконок не нашлось';
+  const title=!state.supported?'Выбери поддерживаемую платформу':state.errorCode==='SELECTION_CHANGED'?(finishing?'Выделение изменилось':'Проверим новый макет'):state.errorCode==='OUTDATED'?'Проверим ещё раз':state.errorCode==='NO_SELECTION'?'Сначала выбери макет':state.errorOperation==='replace' && status==='error'?'Не удалось обновить иконки':status==='scanning'?'Ищу иконки…':status==='replacing'?'Обновляю иконки…':status==='error'?'Не получилось завершить':result?.failed?'Не удалось обновить иконки':result?.skipped?'Почти готово':result?'Готово! Иконки обновлены':preview?(state.rows.length || state.observedRows.length?'Иконки найдены':emptyTitle):desktopMode?'Давай обновим иконки в компонентах Web Core':'Давай обновим иконки';
+  const text=!state.supported?'Навык доступен на Desktop в канале b2b, а также на iOS и Android.':state.errorCode==='SELECTION_CHANGED'?(finishing?'Дожидаюсь завершения текущей операции. Затем можно проверить новый макет.':'Выделение изменилось. Запусти проверку ещё раз.'):state.errorCode==='OUTDATED'?'Выдели нужный макет и начни новую проверку.':state.errorCode==='NO_SELECTION'?'Выдели макет в Figma и нажми «Проверить».':state.errorOperation==='replace' && status==='error'?'Попробуй ещё раз или вернись к замене.':status==='error'?'Попробуй ещё раз. Если не поможет — перезапусти плагин.':result?.failed?'Попробуй ещё раз или вернись к замене.':result?.skipped?(desktopMode?`Пропущено: ${result.skipped}`:`Без замены: ${result.skipped}. Рекомендую вернуться к замене`):result?'Выбери другой макет, чтобы начать новую проверку.':preview?(state.rows.length || state.observedRows.length?'Проверь список и при необходимости выбери замену.':'Выдели другую область и попробуй ещё раз.'):['scanning','replacing'].includes(status)?'':'Выдели макет в Figma и нажми «Проверить».';
   useLayoutEffect(()=>{
     if(bubble.current)reveal(bubble.current);
   },[status,state.supported]);
@@ -136,24 +139,25 @@ export function ReglyphSkill({client,openRequest=0}:{client:any;openRequest?:num
   },[open,state.supported,state.available,busy,client]);
   useEffect(()=>{if(state.status!=='preview' || state.planStale){setPicker(null);setConfirm(false);}if(!state.supported || state.planStale || ['idle','scanning'].includes(state.status)){setLarge(null);client.closePreview();}},[state.status,state.supported,state.context,state.planStale]);
   const targetMap=useMemo(()=>new Map((state.catalog?.newIcons || []).map((icon:any)=>[icon.key,icon])),[state.catalog]);
+  const desktopMode=desktop(state.context);
   const {replacementCount,missingCount,sections}=useMemo(()=>{
     let replacementCount=0,missingCount=0;
     for(const row of state.rows)if(row.newKey)replacementCount+=row.ids.length;else missingCount+=row.ids.length;
     const sections=[
       {id:'unused',title:'Не используются в АБМ',description:'Из сторонних библиотек или устаревшие',rows:state.rows.filter((row:any)=>row.reviewGroup==='unused')},
       {id:'unknown',title:'Этих иконок нет в библиотеках',description:'Выбери замену вручную',rows:state.rows.filter((row:any)=>row.reviewGroup==='unknown')},
-      {id:'unresolved',title:`Этих иконок нет в ${state.scenario==='services'?'Logo-corp':'Glyph 26'}`,description:'Пропусти или выбери другую',rows:state.rows.filter((row:any)=>row.reviewGroup==='unresolved')},
+      {id:'unresolved',title:desktopMode?'Без замены':`Этих иконок нет в ${state.scenario==='services'?'Logo-corp':'Glyph 26'}`,description:desktopMode?'Эти иконки останутся в макете.':'Пропусти или выбери другую',rows:state.rows.filter((row:any)=>desktopMode?!row.newKey:row.reviewGroup==='unresolved')},
       {id:'native',title:'Оставляем как есть',description:'Нативные иконки и иконки, закреплённые в компонентах',readonly:true,rows:state.observedRows.filter((row:any)=>row.category!=='logo')},
       {id:'logo',title:'Логотипы',description:'Не меняй на Glyph 26',readonly:true,rows:state.observedRows.filter((row:any)=>row.category==='logo')},
       {id:'ambiguous',title:'Нужно выбрать соответствие',description:'Этим иконкам могут соответствовать несколько вариантов',rows:state.rows.filter((row:any)=>row.reviewGroup==='ambiguous')},
-      {id:'ready',title:'Готовы к замене',description:'',rows:state.rows.filter((row:any)=>row.reviewGroup==='ready')},
+      {id:'ready',title:'Готовы к замене',description:'',rows:state.rows.filter((row:any)=>desktopMode?Boolean(row.newKey):row.reviewGroup==='ready')},
     ].filter(group=>group.rows.length);
     return {replacementCount,missingCount,sections};
-  },[state.rows,state.observedRows,state.scenario]);
+  },[state.rows,state.observedRows,state.scenario,desktopMode]);
   const result=state.result;
   const openPreview=(descriptor:any)=>{const token=String(++previewToken.current);setLarge(Object.assign({},descriptor,{token}));client.largePreview(descriptor,token);};
   const replacementFailure=(state.status==='done' && result?.failed>0) || (state.status==='error' && state.errorOperation==='replace');
-  const description='Найдёт устаревшие иконки и заменит их на Glyph-26 для макетов АБМ на Android и iOS';
+  const description='Заменит устаревшие иконки на Glyph-26 в поддерживаемых компонентах Web Core на Desktop и в макетах АБМ на iOS и Android';
   return <>
     <button className="apollo-skill-card" type="button" aria-label="Перевести на Glyph-26" aria-haspopup="dialog" onClick={()=>{setOpen(true);client.open();}}>
       <span className="apollo-skill-copy"><strong>Перевести на Glyph-26</strong><span>{description}</span></span><img className="apollo-skill-chevron" src={catalogIcons['chevron-right']} alt=""/>
@@ -167,7 +171,7 @@ export function ReglyphSkill({client,openRequest=0}:{client:any;openRequest?:num
                 const target:any=targetMap.get(row.newKey);
                 return <div key={rowIdentity(row)} className={`apollo-reglyph-row is-${group.id}${group.readonly?' is-readonly':''}`}>
                   <div className="apollo-reglyph-icon-card"><Tile item={{image:row.image,monochrome:row.monochrome}} name={row.name} onOpen={()=>openPreview({id:row.ids[0],name:row.name,library:row.library || 'Glyph',image:row.image,monochrome:row.monochrome})}/><div><strong>{row.name}</strong><span className="apollo-skills-hint">{`Библиотека: ${row.library || 'Glyph'}`}</span><button type="button" className="apollo-reglyph-small" disabled={busy || !state.available || state.planStale} onClick={()=>client.focus(row.ids[0])}>Показать в макете</button></div></div>
-                  {!group.readonly && <><img className="apollo-reglyph-arrow" src={icons['arrow-right']} alt=""/><div className={`apollo-reglyph-icon-card is-target${target?' is-matched':''}`}><PreviewTile icon={target} state={state} client={client} onOpen={openPreview}/><div><strong>{target?.baseName || target?.name || 'Замена не выбрана'}</strong><span className="apollo-skills-hint">Библиотека: {state.scenario==='services'?'Logo-corp':'Glyph 26'}</span><button type="button" className="apollo-reglyph-small" disabled={busy || !state.available || state.planStale} onClick={()=>setPicker(row)}>Выбрать</button></div></div></>}
+                  {!group.readonly && <><img className="apollo-reglyph-arrow" src={icons['arrow-right']} alt=""/><div className={`apollo-reglyph-icon-card is-target${target?' is-matched':''}`}><PreviewTile icon={target} state={state} client={client} onOpen={openPreview}/><div><strong>{target?.baseName || target?.name || (desktopMode && !row.desktopSelectable?'Нет подходящей пары':'Замена не выбрана')}</strong><span className="apollo-skills-hint">Библиотека: {state.scenario==='services'?'Logo-corp':'Glyph 26'}</span>{(!desktopMode || row.desktopSelectable) && <button type="button" className="apollo-reglyph-small" disabled={busy || !state.available || state.planStale} onClick={()=>setPicker(row)}>Выбрать</button>}</div></div></>}
                 </div>;
               })}
             </section>)}

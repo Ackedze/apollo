@@ -2,7 +2,7 @@
 .apollo-reglyph-dialog.apollo-skill-dialog {
   --rg-text:rgba(3,3,6,.88); --rg-muted:#737580; --rg-subtle:rgba(38,55,88,.06); --rg-hover:rgba(38,55,88,.1);
   box-sizing:border-box; position:fixed; inset:auto; left:50%; top:50%; translate:-50% -50%; margin:0;
-  width:min(606px,calc(100vw - 32px)); height:auto; min-width:0; max-width:none; max-height:calc(100dvh - 32px);
+  width:min(606px,calc(var(--apollo-layout-width, 100vw) - 32px)); height:auto; min-width:0; max-width:none; max-height:calc(var(--apollo-layout-height, 100dvh) - 32px);
   padding:32px; border:0; border-radius:48px; overflow:hidden; background:#fff; color:var(--rg-text);
   font:14px/20px 'Alfa Interface Sans',-apple-system,BlinkMacSystemFont,Arial,sans-serif; letter-spacing:normal;
   -webkit-font-smoothing:antialiased;
@@ -33,7 +33,7 @@
 .apollo-reglyph-dialog .apollo-skills-actions button[class*="primary"]:not(:disabled) { background:#212124; color:rgba(255,255,255,.94); }
 .apollo-reglyph-dialog .apollo-skills-actions button[class*="primary"]:hover:not(:disabled) { background:#37373b; }
 .apollo-reglyph-dialog .apollo-skills-actions button[class*="secondary"]:hover:not(:disabled),.apollo-reglyph-dialog .apollo-skill-close:hover { background:var(--rg-hover); }
-.apollo-reglyph-dialog.apollo-reglyph-workspace { inset:16px; left:16px; top:16px; translate:none; width:calc(100vw - 32px); height:calc(100dvh - 32px); max-height:none; padding:12px; }
+.apollo-reglyph-dialog.apollo-reglyph-workspace { inset:16px; left:16px; top:16px; translate:none; width:calc(var(--apollo-layout-width, 100vw) - 32px); height:calc(var(--apollo-layout-height, 100dvh) - 32px); max-height:none; padding:12px; }
 .apollo-reglyph-workspace .apollo-skill-header { padding:20px 20px 24px; margin:0; }
 .apollo-reglyph-workspace .apollo-skill-header h2 { font-size:27px; line-height:32px; font-weight:600; letter-spacing:-.3px; }
 .apollo-reglyph-workspace .apollo-reglyph-content { padding:10px 24px 100px; border:1px solid transparent; border-radius:40px; }
@@ -67,7 +67,7 @@
 .apollo-reglyph-tile.is-monochrome::after { content:""; position:absolute; width:24px; height:24px; background:#212124; mask:var(--reglyph-image) center/contain no-repeat; pointer-events:none; }
 .apollo-reglyph-small { display:inline-flex; align-items:center; min-height:24px; width:max-content; margin-top:8px; padding:0 8px; border:0; border-radius:12px; background:var(--rg-subtle); font-size:11px!important; line-height:16px; font-weight:500; }
 .apollo-reglyph-small:hover:not(:disabled),.apollo-reglyph-tile:hover { background:var(--rg-hover); }
-.apollo-reglyph-dialog.apollo-reglyph-picker { height:min(744px,calc(100dvh - 32px)); }
+.apollo-reglyph-dialog.apollo-reglyph-picker { height:min(744px,calc(var(--apollo-layout-height, 100dvh) - 32px)); }
 .apollo-reglyph-search { position:relative; flex:none; margin-bottom:24px; }
 .apollo-reglyph-search>img { position:absolute; top:16px; left:16px; width:24px; height:24px; pointer-events:none; }
 .apollo-reglyph-search input { display:block; width:100%; height:56px; padding:0 56px 0 48px; border:1px solid transparent; border-radius:28px; background:var(--rg-subtle); font-size:15px; line-height:20px; transition:background .15s,border-color .15s; }
@@ -100,11 +100,11 @@
 .apollo-reglyph-error { margin-top:16px!important; color:#a52b25; white-space:pre-line; overflow-wrap:anywhere; }
 .apollo-reglyph-stage { display:flex; flex-direction:column; align-items:center; justify-content:center; min-height:240px; gap:16px; text-align:center; }
 @media(max-width:700px) {
-  .apollo-reglyph-bubble { left:auto; right:0; width:min(327px,100%); }
+  :root:not([data-apollo-compact]) .apollo-reglyph-bubble { left:auto; right:0; width:min(327px,100%); }
 }
 @media(max-width:500px) {
   .apollo-reglyph-dialog.apollo-skill-dialog { padding:24px; border-radius:32px; }
-  .apollo-reglyph-dialog.apollo-reglyph-workspace { padding:8px; inset:8px; width:calc(100vw - 16px); height:calc(100dvh - 16px); }
+  .apollo-reglyph-dialog.apollo-reglyph-workspace { padding:8px; inset:8px; width:calc(var(--apollo-layout-width, 100vw) - 16px); height:calc(var(--apollo-layout-height, 100dvh) - 16px); }
   .apollo-reglyph-workspace .apollo-skill-header { padding:16px 16px 24px; }
   .apollo-reglyph-workspace .apollo-reglyph-content { padding:10px 12px 100px; }
   .apollo-reglyph-row { grid-template-columns:minmax(0,1fr) 16px minmax(0,1fr); gap:4px; }

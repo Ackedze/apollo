@@ -1,3 +1,4 @@
+import { layoutBounds, layoutViewport } from './window-layout';
 import React from 'react';
 import { AuditMascot } from "./AuditMascot";
 import { auditQuality } from "./result-groups";
@@ -8,11 +9,12 @@ export function AuditOverview({ progress, summary, busy, selectedScope, checkedS
   progress: string; summary: ResultGroups; busy: boolean; selectedScope?: string; checkedScope: string; onOpen: (group: ResultGroup) => void; onBase: () => void; resultId?: string | null; newNavigation?: boolean;
 }) {
   const visual = React.useRef<HTMLDivElement>(null);
-  const mascotBounds = React.useRef<DOMRect | null>(null);
+  const mascotBounds = React.useRef<ReturnType<typeof layoutBounds> | null>(null);
   const lastResultId = React.useRef(resultId);
   React.useLayoutEffect(() => {
     if (!newNavigation || !busy) return;
-    const bounds = visual.current?.querySelector('.apollo-mascot-body')?.getBoundingClientRect();
+    const mascot = visual.current?.querySelector('.apollo-mascot-body');
+    const bounds = mascot ? layoutBounds(mascot, layoutViewport().scale) : null;
     if (bounds?.width && bounds.height) mascotBounds.current = bounds;
   }, [busy, newNavigation, progress, selectedScope]);
   React.useLayoutEffect(() => {
@@ -25,9 +27,10 @@ export function AuditOverview({ progress, summary, busy, selectedScope, checkedS
 
     const tiles = Array.from(visual.current?.querySelectorAll<HTMLButtonElement>('.apollo-overview-tile') ?? []);
     const animations: Animation[] = [];
+    const { scale } = layoutViewport();
     const timing = { duration: 460, easing: 'cubic-bezier(.16,1,.3,1)' };
     for (const tile of tiles) {
-      const bounds = tile.getBoundingClientRect();
+      const bounds = layoutBounds(tile, scale);
       if (!bounds.width || !bounds.height || typeof tile.animate !== 'function') continue;
       const x = origin.left + origin.width / 2 - bounds.left - bounds.width / 2;
       const y = origin.top + origin.height / 2 - bounds.top - bounds.height / 2;

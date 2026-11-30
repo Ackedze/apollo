@@ -29,7 +29,11 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
     const host = page.locator('.apollo-settings-host');
     const picker = host.locator('[title="Платформа"] > button');
     const settings = page.getByRole('button', { name: 'Открыть настройки Apollo', exact: true });
+    const resize = page.getByRole('button', { name: 'Уменьшить окно Apollo', exact: true });
     const menu = page.getByRole('group', { name: 'Платформа', exact: true });
+    assert.equal(await settings.locator('img.apollo-logo').count(), 1);
+    assert.equal(await settings.getAttribute('aria-haspopup'), 'dialog');
+    assert.equal(await resize.getAttribute('title'), 'Уменьшить до 600 px');
     await picker.waitFor();
     assert.equal(await picker.innerText(), 'Desktop');
     assert.equal(await page.locator('#apollo-settings').count(), 0);
@@ -39,6 +43,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
         const rect = node => { const r = node.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height, right: r.right, bottom: r.bottom }; };
         return { header: rect(button.closest('header')), picker: rect(button),
           nav: rect(document.querySelector('.apollo-navigation')), settings: rect(document.querySelector('[aria-label="Открыть настройки Apollo"]')),
+          resize: rect(document.querySelector('.apollo-window-resize > button')),
           leadingSlot: rect(button.firstElementChild), glyph: rect(button.querySelector('svg')), chevron: rect(button.lastElementChild),
           fontSize: getComputedStyle(button).fontSize };
       });
@@ -49,7 +54,9 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
       assert.equal(value.leadingSlot.width, 20); assert.equal(value.leadingSlot.height, 20);
       assert.equal(value.glyph.width, 16); assert.equal(value.glyph.height, 16);
       assert.equal(value.chevron.width, 20); assert.equal(value.chevron.height, 20);
-      assert.ok(Math.abs(value.settings.x - value.picker.right - 10) < 1);
+      assert.ok(Math.abs(value.resize.x - value.picker.right - 10) < 1);
+      assert.deepEqual([value.settings.x, value.settings.width, value.settings.height], [12, 40, 40]);
+      assert.deepEqual([value.resize.width, value.resize.height], [40, 40]);
       assert.ok(value.nav.right <= value.picker.x || value.nav.y >= value.picker.bottom + 4, 'navigation and selector must not overlap');
       if (width === 800) assert.ok(Math.abs(value.nav.x + value.nav.width / 2 - width / 2) < 1);
       metrics.push({ width, ...value });
@@ -73,6 +80,15 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
     await settings.click();
     const panel = page.getByRole('dialog', { name: 'Настройки Apollo', exact: true });
     assert.equal(await panel.getByRole('button', { name: 'MobileWeb', exact: true }).count(), 0);
+    const panelBounds = await panel.boundingBox();
+    assert.equal(panelBounds.x, 12);
+    assert.equal(await settings.getAttribute('aria-expanded'), 'true');
+    await panel.getByRole('button', { name: 'b2b', exact: true }).focus();
+    await page.keyboard.press('Escape');
+    assert.equal(await panel.count(), 0);
+    assert.equal(await settings.evaluate(node => node === document.activeElement), true);
+    await settings.press('Space');
+    await panel.waitFor();
     await panel.getByRole('button', { name: 'b2b', exact: true }).click();
     await page.getByRole('group', { name: 'Канал', exact: true }).getByRole('button', { name: 'b2c', exact: true }).click();
     assert.equal(await panel.getByRole('button', { name: 'b2c', exact: true }).count(), 1);
@@ -85,7 +101,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
     await page.keyboard.press('Escape'); assert.equal(await menu.count(), 0);
     assert.equal(await picker.evaluate(node => node === document.activeElement), true);
     await picker.click(); await page.keyboard.press('Tab'); assert.equal(await menu.count(), 0);
-    assert.equal(await settings.evaluate(node => node === document.activeElement), true);
+    assert.equal(await resize.evaluate(node => node === document.activeElement), true);
 
     for (const name of ['Генерация', 'Открыть чат с Apollo', 'Тулзы', 'Проверка']) {
       await page.getByRole('navigation', { name: 'Разделы Apollo' }).getByRole('button', { name, exact: true }).click();
@@ -94,22 +110,13 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
       if (name === 'Тулзы') {
         await page.getByRole('button', { name: 'Проверка текстов', exact: true }).click();
         const textTool = page.getByRole('dialog', { name: 'Проверка текстов', exact: true });
-        assert.equal(await textTool.getByRole('button', { name: 'Android', exact: true }).isVisible(), true);
         await textTool.getByRole('button', { name: 'Закрыть проверку текстов', exact: true }).click();
+        assert.equal(await picker.innerText(), 'Android');
       }
-    }
-    for (const width of [440, 400]) {
-      await page.setViewportSize({ width, height: 860 });
-      await geometry(width);
-      await picker.click(); await menu.waitFor();
-      const bounds = await menu.boundingBox(); assert.ok(bounds.x >= 8 && bounds.x + bounds.width <= width - 8);
-      await page.screenshot({ path: path.join(output, `menu-${width}.png`), clip: { x: 0, y: 0, width, height: 360 } });
-      await menu.getByRole('button', { name: 'iOS', exact: true }).click();
-      assert.equal(await picker.innerText(), 'iOS');
     }
     assert.deepEqual(errors, []);
     fs.writeFileSync(path.join(output, 'RESULT.json'), JSON.stringify({ status: 'PASS', metrics, errors,
       http: 'blocked', figmaCalls: 0, modelCalls: 0 }, null, 2) + '\n');
-    console.log('PASS: header/platform icons, grouping, selection, settings, keyboard, five modes and 800/440/400 bounds.');
+    console.log('PASS: header/platform icons, grouping, selection, settings, keyboard, five modes and 800px bounds.');
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

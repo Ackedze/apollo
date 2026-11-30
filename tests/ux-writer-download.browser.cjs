@@ -279,7 +279,9 @@ async function run() {
       const rect=node=>{const r=node.getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height};};
       return{dialog:rect(dialog),header:rect(dialog.querySelector('header')),tabs:rect(dialog.querySelector('[role=tablist]')),card:rect(dialog.querySelector('.apollo-text-card')),footer:rect(dialog.querySelector('footer')),font:getComputedStyle(dialog).fontFamily};
     });
-    assert.equal(geometry.dialog.width,784);assert.equal(geometry.header.height,120);assert.equal(geometry.card.width,728);assert.equal(geometry.card.x,36);
+    assert.equal(geometry.dialog.width,784);assert.equal(geometry.header.height,102);assert.equal(geometry.tabs.height,32);
+    assert.equal(geometry.card.width,728);assert.equal(geometry.card.x,36);
+    assert.equal(geometry.header.y+geometry.header.height,geometry.tabs.y+geometry.tabs.height);
     assert.equal(await first.evaluate(n=>getComputedStyle(n).backgroundColor),'rgb(255, 255, 255)');
     await capture('texts-grouped');
     await rule.hover();assert.equal(await first.evaluate(n=>getComputedStyle(n).backgroundColor),'rgba(0, 0, 0, 0.04)');await capture('texts-card-hover');
@@ -315,7 +317,7 @@ async function run() {
     await textTool.getByRole('button',{name:'Применить всё',exact:true}).click();
     await textTool.getByText('Заменено текстовых слоёв: 5.',{exact:true}).waitFor();
     assert.equal(await page.evaluate(()=>window.__fixtureTextReplacements.replacements.length),5);
-    assert.equal(await textTool.getByRole('tab',{name:'Ошибки',exact:true}).isDisabled(),true);
+    assert.equal(await textTool.getByRole('tab',{name:/^Ошибки/}).count(),0);
     assert.equal(await textTool.getByRole('tab',{name:'Уточнения · 1',exact:true}).getAttribute('aria-selected'),'true');await capture('texts-remaining-applied');
     assert.equal(await cards.count(),1);assert.equal(await cards.getByRole('textbox').count(),0);
     await textTool.getByRole('button',{name:'Новая проверка',exact:true}).click();await textTool.getByRole('button',{name:'Применить всё',exact:true}).waitFor();
@@ -323,15 +325,11 @@ async function run() {
     await textTool.getByRole('button',{name:'Применить всё',exact:true}).click();
     await textTool.getByText('Заменено текстовых слоёв: 7.',{exact:true}).waitFor();
     assert.equal(await page.evaluate(()=>window.__fixtureTextReplacements.replacements.length),7);
-    assert.equal(await textTool.getByRole('tab',{name:'Ошибки',exact:true}).isDisabled(),true);
+    assert.equal(await textTool.getByRole('tab',{name:/^Ошибки/}).count(),0);
     await textTool.getByRole('button',{name:'Новая проверка',exact:true}).click();await textTool.getByRole('tab',{name:'Ошибки · 1',exact:true}).waitFor();
     await cards.getByRole('button',{name:'Заменить текст слоя Label 0',exact:true}).click();await textTool.getByText('Замечаний нет.',{exact:true}).waitFor();
-    for(const label of ['Ошибки','Уточнения','Не проверено']){
-      const tab=textTool.getByRole('tab',{name:label,exact:true});
-      assert.equal(await tab.isDisabled(),true);
-      assert.equal(await tab.getAttribute('aria-selected'),'false');
-      assert.equal(await tab.evaluate(node=>getComputedStyle(node,'::after').content),'none');
-    }
+    assert.equal(await textTool.getByRole('tablist').count(),0);
+    assert.equal(await textTool.getByRole('tabpanel').count(),0);
     await capture('texts-empty');
     await textTool.getByRole('button',{name:'Новая проверка',exact:true}).click();await textTool.getByRole('alert').filter({hasText:'Данные UX-writer изменились'}).waitFor();await capture('texts-error');
     await textTool.getByRole('button',{name:'Новая проверка',exact:true}).click();
@@ -363,10 +361,10 @@ async function run() {
     await textTool.getByRole('tab',{name:'Ошибки · 7',exact:true}).waitFor();assert.equal(runRequests,beforeOffline+1);
     await capture('texts-proxy-recovered');
     await textTool.getByRole('button',{name:'Применить всё',exact:true}).click();
-    await textTool.getByRole('tab',{name:'Ошибки',exact:true}).waitFor();
+    await textTool.getByRole('tab',{name:/^Ошибки/}).waitFor({state:'detached'});
     await textTool.getByRole('button',{name:'Закрыть проверку текстов',exact:true}).click();await card.click();
     assert.equal(await cards.getByRole('button',{name:/Текст заменён в слое/}).count(),0);
-    assert.equal(await textTool.getByRole('tab',{name:'Ошибки',exact:true}).isDisabled(),true);
+    assert.equal(await textTool.getByRole('tab',{name:/^Ошибки/}).count(),0);
     assert.equal(await toast.count(),0,'reopening results does not replay an old success');
     await textTool.getByRole('button',{name:'Новая проверка',exact:true}).click();await textTool.getByRole('tab',{name:'Ошибки · 7',exact:true}).waitFor();
     await page.evaluate(()=>{window.__fixtureTextPartial=true;});await textTool.getByRole('button',{name:'Применить всё',exact:true}).click();

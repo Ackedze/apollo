@@ -36,6 +36,9 @@ const styleRows = {
     { ...layer, reason: 'stroke', token: true, styleKey: 'obsolete-token', styleLabel: 'Старый токен' },
   ],
   themization: [{id:'old-theme',name:'[D][Corporate] Tag',recommendation:'[D] Tag'}],
+  changes: [{id:'custom-component',name:'Компонент с изменениями',diffs:[
+    {nodeId:'custom-component',assessment:{verdict:'violation'}},
+  ]}],
   wrongChannel: [{ id: "other-channel-component", name: "Компонент iOS" }],
   wrongChannelTypography: [
     { ...typography, resource: { type: 'style', key: 'ios-style', name: 'Стиль iOS' } },
@@ -190,8 +193,21 @@ async function run() {
     assert.equal(await findings.getByText('Обводка 1 · градиент · точка 3 (65%)', {exact:true}).count(), 1);
     assert.equal(await findings.getByText('Обводка без стиля или токена.', {exact:true}).count(), 1);
     await tokens.getByRole('button', { name:'Закрыть результаты проверки', exact:true }).click();
-    await page.getByRole('button', { name:/^Компоненты:/ }).click();
-    await page.getByRole('button', { name:/^Не тот канал/ }).click();
+    const componentsCard = page.getByRole('button', { name:/^Компоненты:/ });
+    const countLabel = await componentsCard.getAttribute('aria-label');
+    await componentsCard.click();
+    const components = page.getByRole('dialog', { name:'Компоненты', exact:true });
+    const componentChips = components.getByRole('navigation', { name:'Категории проверки' }).getByRole('button');
+    assert.equal(await componentChips.count(), 1);
+    const componentChip = components.getByRole('button', { name:'Не тот канал · 1', pressed:true, exact:true });
+    const chip = await componentChip.evaluate(button => {
+      const style = getComputedStyle(button);
+      return { height:button.getBoundingClientRect().height, radius:style.borderRadius, background:style.backgroundColor };
+    });
+    assert.deepEqual(chip, { height:32, radius:'999px', background:'rgb(33, 33, 36)' });
+    if (process.env.APOLLO_TEST_SCREENSHOTS) await page.screenshot({path:path.join(process.env.APOLLO_TEST_SCREENSHOTS,'components.png')});
+    assert.equal(await components.getByRole('button', { name:/^Кастомы/ }).count(), 0);
+    assert.equal(countLabel, 'Компоненты: 1 замечаний');
     assert.equal(await findings.getByText('Компонент не соответствует выбранной платформе.', {exact:true}).count(), 1);
     await page.getByRole('button', { name:'Закрыть результаты проверки', exact:true }).click();
     await page.getByRole('button', { name:'Desktop', exact:true }).click();
@@ -207,7 +223,7 @@ async function run() {
     await stop.click();
     await stop.waitFor({state:'hidden'});
     assert.deepEqual(errors, []);
-    console.log('PASS: 800×860 overview, Base and Tokens navigation, platform findings and gradient actions.');
+    console.log('PASS: 800×860 overview, Components chips and count, Base and Tokens navigation, platform findings and gradient actions.');
   } finally {
     await browser.close();
   }

@@ -2,7 +2,6 @@ import {AuditToast} from './AuditToast';
 import {Button} from './v3/ui-app/components/Button';
 import {V3Findings} from '../v3-audit/V3Findings';
 import {TextAudit} from '../v3-audit/TextAudit';
-import {PatternAuditSkill} from '../skills/pattern-audit/PatternAuditSkill';
 import {TaskPassportSkill} from '../skills/task-passport/TaskPassportSkill';
 const {buildV3Groups}=require('../v3-audit/ui-model');
 import { DocumentAuditCards, documentCheckForTab } from "./DocumentAudit";
@@ -23,7 +22,6 @@ import { buildResultGroups } from "./result-groups";
 import assets from "./assets";
 import skillSharedAssets from "../skills/shared/assets.json";
 import {SkillsPanel} from "../skills/layer-names/SkillsPanel";
-import {FigmaAuditSkill} from "../figma-audit/FigmaAuditSkill";
 import {ReglyphSkill} from "../skills/reglyph/ReglyphSkill";
 import { ProgressBarPilot } from './ProgressBarPilot';
 const { createProgressBarClient } = require('./progressbar-client');
@@ -33,7 +31,7 @@ const skillIcons = require("../skills/layer-names/assets");
 const textToolTitle = 'Проверка текстов';
 
 type Controller = ReturnType<typeof createDesignCheckController>;
-type DataOptions = { v3Client?:any; patternAuditClient?: any; taskPassportClient?: any; figmaAuditClient?: any; skillsClient?: any; reglyphClient?: any; statisticsClient?: any; auditStatisticsClient?: any; readContractData?: () => Promise<import('./ContractDataModal').ContractData> };
+type DataOptions = { resizeWindow?: (compact: boolean) => Promise<void>; v3Client?:any; patternAuditClient?: any; taskPassportClient?: any; figmaAuditClient?: any; skillsClient?: any; reglyphClient?: any; statisticsClient?: any; auditStatisticsClient?: any; readContractData?: () => Promise<import('./ContractDataModal').ContractData> };
 type Slots = { setup?: HTMLElement; audit?: HTMLElement; auditDiagnostics?: HTMLElement; generation?: HTMLElement; patterns?: HTMLElement; texts?: HTMLElement };
 const readReasonLabels:Record<string,string>={'access-denied':'нет доступа','not-found-or-unpublished':'не найден или не опубликован',network:'ошибка соединения',timeout:'таймаут','invalid-response':'некорректный ответ',unavailable:'источник недоступен',cancelled:'чтение отменено',unknown:'причина не определена'};
 
@@ -167,6 +165,34 @@ function AuditResultsDialog({title, onClose, toast, categories, children}: {
   </dialog>, document.body);
 }
 
+function WindowSizeButton({resizeWindow}: {resizeWindow: (compact: boolean) => Promise<void>}) {
+  const [compact, setCompact] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState(false);
+  async function toggleSize() {
+    if (pending) return;
+    const nextCompact = !compact;
+    setPending(true);
+    setError(false);
+    try {
+      await resizeWindow(nextCompact);
+      setCompact(nextCompact);
+    } catch {
+      setError(true);
+    } finally {
+      setPending(false);
+    }
+  }
+  return <div className="apollo-window-resize">
+    <Button label={compact ? "Вернуть обычный размер Apollo" : "Уменьшить окно Apollo"}
+      title={compact ? "Вернуть 800 px" : "Уменьшить до 600 px"} type="secondary" singleIcon
+      icon={<span className="apollo-nav-icon" aria-hidden="true"
+        style={{maskImage: `url(${compact ? assets.expandWindow : assets.shrinkWindow})`}} />}
+      disabled={pending} onPress={() => void toggleSize()} />
+    {error && <AuditToast message="Не удалось изменить размер окна Apollo." error />}
+  </div>;
+}
+
 function DesignCheckShell({ controller, slots, dataOptions }: { controller: Controller; slots: Slots; dataOptions: DataOptions }) {
   const [progressBarClient] = useState(() => typeof __APOLLO_PROGRESSBAR_PILOT__ !== 'undefined' && __APOLLO_PROGRESSBAR_PILOT__
     ? createProgressBarClient({ send: (value: any) => window.parent.postMessage({ pluginMessage: value }, '*'), request: (url: string, options: RequestInit) => fetch(url, options),
@@ -205,6 +231,7 @@ function DesignCheckShell({ controller, slots, dataOptions }: { controller: Cont
   const documentAction = state.documentPageAvailable && controller.hasDocumentAuditPort();
   const actionBusy = state.documentAction.busy || state.auditBusy || ['loading','cancelling'].includes(state.documentAudit.status);
   const [settingsHost, setSettingsHost] = useState<HTMLDivElement | null>(null);
+  const [platformHost, setPlatformHost] = useState<HTMLDivElement | null>(null);
   const [groupId, setGroupId] = useState<string | null>(null);
   const [scope, setScope] = useState('');
   const [checkedScope, setCheckedScope] = useState('');
@@ -244,21 +271,26 @@ function DesignCheckShell({ controller, slots, dataOptions }: { controller: Cont
   const v3=state.v3Audit;
   const redesignedDesign = !!v3 && activeScreen === 'check';
   const resultsOpen = redesignedDesign && !!groupId;
-  const summary = v3 ? buildV3Groups(v3.result,settings,v3) : buildResultGroups(state, controller.getVisibleTabs(), controller.getTabItems);
+  const summary = v3
+    ? buildV3Groups(v3.result, { ...settings, hideCustomizations: true }, v3)
+    : buildResultGroups(state, controller.getVisibleTabs(), controller.getTabItems);
   const acceptedSelection=v3?.result?.report?.scan?.selection||[];
   const acceptedScope=acceptedSelection.length===1?acceptedSelection[0].name:acceptedSelection.length?`Выбрано областей: ${acceptedSelection.length}`:checkedScope||'Проверенная область';
   const selectedGroup = summary.groups.find((group: any) => group.id === groupId);
   const categories = groupId === 'base' ? (v3 ? summary.baseCategories : summary.theme ? [summary.theme] : []) : selectedGroup?.categories || [];
   const primaryIds = new Set(['changes','deprecated','update','detached','local','customStyles','deprecatedStyles','detachedStyles','localStyles','themization']);
-  const primaryCategories = groupId === 'base' && !v3 ? [] : categories.filter((category: any) => v3||primaryIds.has(category.id));
-  const activeCategoryId = categoryId && categories.some((category: any) => category.id === categoryId) ? categoryId : v3 ? categories[0]?.id : state.selectedTab;
+  const primaryCategories = groupId === 'base' && !v3 ? [] : categories.filter((category: any) => v3 ? category.count > 0 : primaryIds.has(category.id));
+  const selectableCategories = v3 ? primaryCategories : categories;
+  const activeCategoryId = categoryId && selectableCategories.some((category: any) => category.id === categoryId)
+    ? categoryId : v3 ? selectableCategories[0]?.id : state.selectedTab;
   const nativeCheck = documentCheckForTab(state.documentAudit, activeCategoryId);
   const activeTab = tabDefinitions.find(tab => tab.id === activeCategoryId), data = state.tabs[activeCategoryId || ''];
   const apply = (key: keyof typeof settings, value: unknown) => controller.updateSetting(key, value);
   function openGroup(group: any) {
     setGroupId(group.id); setCategoryId(null);
     if (group.id === 'patterns') { controller.setView('report'); return; }
-    const first = group.categories.find((category: any) => category.count > 0) || group.categories.find((category: any) => category.connected) || group.categories[0];
+    const firstFinding = group.categories.find((category: any) => category.count > 0);
+    const first = v3 ? firstFinding : firstFinding || group.categories.find((category: any) => category.connected) || group.categories[0];
     if (first) {setCategoryId(first.id);controller.selectTab(first.id);}
   }
   function closeResults() {
@@ -269,7 +301,10 @@ function DesignCheckShell({ controller, slots, dataOptions }: { controller: Cont
   function showDesign() { controller.setMode('check'); closeResults(); }
   function categoryButtons(list: any[]) {
     return list.map(category => <button key={category.id} type="button" aria-pressed={activeCategoryId === category.id}
-      onClick={() => { setCategoryId(category.id); controller.setView('audit'); controller.selectTab(category.id); }}>{category.title}{category.count > 0 ? ` · ${category.count}` : ''}</button>);
+      aria-label={category.count > 0 ? `${category.title} · ${category.count}` : category.title}
+      onClick={() => { setCategoryId(category.id); controller.setView('audit'); controller.selectTab(category.id); }}>
+      <span>{category.title}</span>{category.count > 0 && <span className="apollo-chip-count">{category.count}</span>}
+    </button>);
   }
   const proxyError = state.auditError.startsWith('ApolloProxyControl:') ? state.auditError : '';
   const contextChanged = /^(Страница изменилась\.|Настройки или исходные данные изменились\.|Результат проверки документа устарел\.)/.test(state.documentAudit.error);
@@ -302,7 +337,7 @@ function DesignCheckShell({ controller, slots, dataOptions }: { controller: Cont
     : actionBusy ? 'Остановить' : redesignedDesign && summary.total !== null ? 'Новая проверка' : 'Проверить';
   const actionDisabled = state.documentAction.busy || state.auditStopping || !actionBusy && (!state.auditReady || !scope);
   const auditFooter = <footer className="apollo-audit-footer" aria-label="Запуск проверки" hidden={redesignedDesign || showTextTool || !showAudit || activeScreen==='check'&&['styles','components','base'].includes(groupId||'')}>
-      <TopSection title="Apollo" settingsHost={settingsHost} readContractData={dataOptions.readContractData} proxy={state.chat.proxy} proxyError={proxyError} settingsMessage={state.preferenceError || state.settingsNotice} onProxyRefresh={controller.refreshProxyStatus} auditControlsVisible={showAudit&&!redesignedDesign} pageTypeInSettings={redesignedDesign} overlayScope={`${state.mode}:${state.chat.open}:${showTextTool}:${actionBusy}`} pageTypeId={settings.pageTypeId} channelId={settings.channelId} pickerLabel={settings.pickerLabel}
+      <TopSection title="Apollo" settingsHost={settingsHost} settingsLogo={assets.logo} platformHost={platformHost} readContractData={dataOptions.readContractData} proxy={state.chat.proxy} proxyError={proxyError} settingsMessage={state.preferenceError || state.settingsNotice} onProxyRefresh={controller.refreshProxyStatus} auditControlsVisible={showAudit&&!redesignedDesign} pageTypeInSettings={redesignedDesign} overlayScope={`${state.mode}:${state.chat.open}:${showTextTool}:${actionBusy}`} pageTypeId={settings.pageTypeId} channelId={settings.channelId} pickerLabel={settings.pickerLabel}
       actionLabel={ state.documentAction.status==='refreshing' ? 'Перепроверяем' : state.documentAction.busy ? 'Выполняем' : state.auditStopping ? 'Останавливаем' : actionBusy ? 'Остановить' : 'Проверить'} actionDisabled={showTextTool&&(!v3||!scope) || state.documentAction.busy || state.auditStopping || !actionBusy&&(!state.auditReady || activeScreen==='check'&&!scope)}
       actionLoading={activeScreen === 'check' && state.documentAction.busy} actionType={activeScreen === 'check' && state.documentAction.busy ? 'secondary' : 'primary'} compact={false}
       shellAuditEnabled={settings.shellAuditEnabled} connectCatalogs={v3?true:settings.connectCatalogs} showExpectedCustomizations={settings.showExpectedCustomizations}
@@ -328,14 +363,16 @@ function DesignCheckShell({ controller, slots, dataOptions }: { controller: Cont
       onExampleCapture={controller.captureExample} />
   </footer>;
   const activeFindingCategory = categories.find((category: any) => category.id === activeCategoryId);
-  const v3Findings = v3 && <V3Findings onOpenGlyph26={dataOptions.reglyphClient?()=>{
-    dataOptions.reglyphClient.openReview(v3.runId);setReglyphOpenRequest(value=>value+1);
-  }:undefined} category={activeFindingCategory} client={dataOptions.v3Client} runId={v3.runId} stale={v3.stale}
-    staleActionIds={v3.staleActionIds} busy={actionBusy} mutationAvailable={v3.result?.mutationAvailable===true}/>;
+  const v3Findings = v3 && (v3.result && !activeFindingCategory
+    ? <p className="placeholder">В этой категории замечаний нет.</p>
+    : <V3Findings onOpenGlyph26={dataOptions.reglyphClient?()=>{
+      dataOptions.reglyphClient.openReview(v3.runId);setReglyphOpenRequest(value=>value+1);
+    }:undefined} category={activeFindingCategory} client={dataOptions.v3Client} runId={v3.runId} stale={v3.stale}
+      staleActionIds={v3.staleActionIds} busy={actionBusy} mutationAvailable={v3.result?.mutationAvailable===true}/>);
   const groupTitle = groupId === 'base' ? 'База' : selectedGroup?.title;
-  return <div className={`shell design-check-shell apollo-new${redesignedDesign ? " apollo-design-redesign" : ""}`} style={v3 && showAudit ? {width:'min(800px, 100vw)'} : undefined}>
+  return <div className={`shell design-check-shell apollo-new${redesignedDesign ? " apollo-design-redesign" : ""}`} style={v3 && showAudit ? {width:'min(800px, var(--apollo-layout-width, 100vw))'} : undefined}>
     <header className="apollo-topbar">
-      <img className="apollo-logo" src={assets.logo} alt="Apollo" />
+      <div ref={setSettingsHost} className="apollo-logo-host" />
       <nav className="apollo-navigation" aria-label="Разделы Apollo">
         <button type="button" aria-label="Проверка" title="Дизайн" aria-pressed={activeScreen === 'check'} onClick={showDesign}>
           <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="m10 2.7 2.9 2.9L10 8.5 7.1 5.6 10 2.7Zm4.4 4.4 2.9 2.9-2.9 2.9-2.9-2.9 2.9-2.9Zm-8.8 0L8.5 10l-2.9 2.9L2.7 10l2.9-2.9Zm4.4 4.4 2.9 2.9-2.9 2.9-2.9-2.9 2.9-2.9Z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round"/></svg><span className="apollo-nav-label" aria-hidden="true">Дизайн</span>
@@ -348,7 +385,10 @@ function DesignCheckShell({ controller, slots, dataOptions }: { controller: Cont
         </button>
         <button type="button" aria-label="Тулзы" title="Тулзы" aria-pressed={activeScreen === 'skills'} onClick={() => { setTextToolOpen(false); controller.setMode('skills'); }}><span className="apollo-skill-nav-icon" aria-hidden="true"><span className="apollo-nav-icon" style={{maskImage:`url(${assets.tools})`,WebkitMaskImage:`url(${assets.tools})`}} /></span><span className="apollo-nav-label" aria-hidden="true">Тулзы</span></button>
       </nav>
-      <div ref={setSettingsHost} className="apollo-settings-host" />
+      <div className="apollo-settings-host">
+        <div ref={setPlatformHost} />
+        {dataOptions.resizeWindow && <WindowSizeButton resizeWindow={dataOptions.resizeWindow} />}
+      </div>
     </header>
     <div className={`design-check-background${!showTextTool && compatibilityNotice ? ' has-compatibility-notice' : ''}`}>
       {!showTextTool && compatibilityNotice}
@@ -361,7 +401,7 @@ function DesignCheckShell({ controller, slots, dataOptions }: { controller: Cont
               <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="m10 5-7 7 7 7M3 12h18" /></svg>
               {groupId === 'base' ? 'База' : selectedGroup?.title}
             </button>
-            {groupId !== 'icons' && <nav className="apollo-categories" aria-label="Категории проверки">{categoryButtons(primaryCategories)}</nav>}
+            {groupId !== 'icons' && primaryCategories.length > 0 && <nav className="apollo-categories" aria-label="Категории проверки">{categoryButtons(primaryCategories)}</nav>}
           </div>}
           {(!groupId || v3) && <AuditOverview progress={progress} summary={summary} busy={actionBusy}
             selectedScope={actionBusy ? pendingScope.current?.name ?? scope : scope}
@@ -371,7 +411,7 @@ function DesignCheckShell({ controller, slots, dataOptions }: { controller: Cont
               else { setGroupId('base'); setCategoryId(null); controller.setView('audit'); controller.selectTab('themization'); }
             }} />}
           {resultsOpen && <AuditResultsDialog title={groupTitle} onClose={closeResults} toast={toast}
-            categories={groupId !== 'icons' ? categoryButtons(primaryCategories) : null}>
+            categories={groupId !== 'icons' && primaryCategories.length > 0 ? categoryButtons(primaryCategories) : null}>
             <main className="apollo-results" aria-label="Результаты проверки" key={activeCategoryId}>{v3Findings}</main>
           </AuditResultsDialog>}
           {groupId && !v3 && <main className="apollo-results" aria-label="Результаты проверки">
@@ -397,8 +437,6 @@ function DesignCheckShell({ controller, slots, dataOptions }: { controller: Cont
         <section className="design-check-view-pane apollo-skills-screen" hidden={activeScreen !== 'skills'} aria-label="Тулзы">
           <SkillsPanel client={dataOptions.skillsClient} scopeName={scope}>
             {dataOptions.reglyphClient && <ReglyphSkill client={dataOptions.reglyphClient} openRequest={reglyphOpenRequest} />}
-            {dataOptions.figmaAuditClient && <FigmaAuditSkill client={dataOptions.figmaAuditClient} />}
-            {dataOptions.patternAuditClient && <PatternAuditSkill client={dataOptions.patternAuditClient} scopeName={scope} />}
             <button ref={textToolCard} className="apollo-skill-card" type="button" aria-labelledby="apollo-text-tool-card-title"
               aria-describedby="apollo-text-tool-agent apollo-text-tool-description" aria-haspopup="dialog"
               onClick={() => setTextToolOpen(true)}>

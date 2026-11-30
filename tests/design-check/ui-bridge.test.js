@@ -55,7 +55,7 @@ test('closed UI main bridge serializes storage and bounds both window sizes', as
   await bridge.flush();
   assert.deepEqual(messages.map(m => m.requestId), ['get-1', 'set-1', 'get-2', 'resize-1', 'resize-2']);
   assert.equal(messages[0].result, null); assert.deepEqual(messages[2].result, source('codex'));
-  assert.deepEqual(writes, [[SOURCE_KEY, source('codex')]]); assert.deepEqual(sizes, [[400, 860], [800, 860]]);
+  assert.deepEqual(writes, [[SOURCE_KEY, source('codex')]]); assert.deepEqual(sizes, [[600, 645], [800, 860]]);
 });
 test('malformed UI requests never reach storage or resize', async () => {
   let calls = 0; const messages = [];
@@ -107,7 +107,13 @@ test('UI reload request identities isolate delayed main replies', async () => {
   await p1; await p2;
 });
 test('resize response must match the requested compact state', async () => {
-  let request; const client=createUiClient(m=>{request=m;}); const pending=client.resize(false);
-  client.accept({type:'design-check-ui-result',schemaVersion:UI_SCHEMA,requestId:request.requestId,operation:'resize',result:{width:400,height:860}});
+  let request; const client=createUiClient(m=>{request=m;}); const pending=client.resize(true);
+  client.accept({type:'design-check-ui-result',schemaVersion:UI_SCHEMA,requestId:request.requestId,operation:'resize',result:{width:600,height:860}});
   await assert.rejects(pending,/неверные значения/);
+  const compact = client.resize(true);
+  client.accept({type:'design-check-ui-result',schemaVersion:UI_SCHEMA,requestId:request.requestId,operation:'resize',result:{width:600,height:645}});
+  assert.deepEqual(await compact,{width:600,height:645});
+  const full = client.resize(false);
+  client.accept({type:'design-check-ui-result',schemaVersion:UI_SCHEMA,requestId:request.requestId,operation:'resize',result:{width:800,height:860,scale:1}});
+  await assert.rejects(full,/неверные значения/);
 });

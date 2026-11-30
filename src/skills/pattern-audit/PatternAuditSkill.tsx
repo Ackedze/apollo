@@ -11,15 +11,16 @@ const tabs=[{id:'errors',label:'Нарушения'},{id:'warnings',label:'Ре�
 const {patternGroups}=require('./model');
 
 function PatternTabs({groups,active,id,onSelect}:{groups:any;active:string;id:string;onSelect:(id:string)=>void}){
+ const available=tabs.filter(tab=>groups[tab.id].length);
  return <div className="apollo-text-tabs" role="tablist" aria-label="Результаты проверки паттернов">
-  {tabs.map(tab=><button key={tab.id} type="button" role="tab" id={id+'-'+tab.id} aria-controls={id+'-panel'}
-   aria-selected={active===tab.id} disabled={!groups[tab.id].length} tabIndex={active===tab.id?0:-1} onClick={()=>onSelect(tab.id)}
+  {available.map(tab=><button key={tab.id} type="button" role="tab" id={id+'-'+tab.id} aria-controls={id+'-panel'}
+   aria-label={tab.label+' · '+groups[tab.id].length} aria-selected={active===tab.id} tabIndex={active===tab.id?0:-1} onClick={()=>onSelect(tab.id)}
    onKeyDown={event=>{
     if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;
-    event.preventDefault();const available=tabs.filter(t=>groups[t.id].length);if(!available.length)return;
+    event.preventDefault();
     const index=available.findIndex(t=>t.id===active),next=available[event.key==='Home'?0:event.key==='End'?available.length-1:(index+(event.key==='ArrowLeft'?-1:1)+available.length)%available.length];
     onSelect(next.id);document.getElementById(id+'-'+next.id)?.focus();
-   }}>{tab.label}{groups[tab.id].length>0&&<> · <span>{groups[tab.id].length}</span></>}</button>)}
+   }}><span>{tab.label}</span><span className="apollo-chip-count">{groups[tab.id].length}</span></button>)}
  </div>;
 }
 function PatternFindings({checks,names,canFocus,focus}:{checks:any[];names:Map<string,string>;canFocus:boolean;focus:(id:string)=>void}){

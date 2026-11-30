@@ -102,7 +102,9 @@ test('floating footer uses its own intrinsic width and table reserves at most tw
   assert.equal(footer.maxWidth,'calc(100% - 16px)');assert.equal(footer.left,'50%');assert.equal(footer.transform,'translateX(-50%)');
   const rules=Array.from(h.d.styleSheets[0].cssRules),reserveAt=max=>{
     const media=rules.find(r=>r.conditionText?.replace(/\s/g,'')===`(max-width:${max}px)`);assert.ok(media,'reserve breakpoint '+max);
-    return parseFloat(Array.from(media.cssRules).find(r=>r.selectorText==='.apollo-skill-content').style.getPropertyValue('padding-bottom'));
+    const selector=max===799?':root:not([data-apollo-compact]) .apollo-skill-content':'.apollo-skill-content';
+    const reserve=Array.from(media.cssRules).find(r=>r.selectorText===selector);assert.ok(reserve,'reserve selector '+selector);
+    return parseFloat(reserve.style.getPropertyValue('padding-bottom'));
   };
   const buttonHeight=Math.max(...Array.from(h.d.querySelectorAll('footer button')).map(b=>parseFloat(style(b).minHeight))),gap=parseFloat(actions.gap),padding=parseFloat(actions.paddingTop)+parseFloat(actions.paddingBottom)+parseFloat(actions.borderTopWidth)+parseFloat(actions.borderBottomWidth),bottom=parseFloat(footer.bottom);
   const needed=rows=>rows*buttonHeight+(rows-1)*gap+padding+bottom;

@@ -2,6 +2,9 @@
 const UI_SCHEMA = 'apollo.design-check-ui-bridge.v1';
 const SOURCE_SCHEMA = 'apollo.design-check-agent-source.v1';
 const SOURCE_KEY = 'apollo-v4-agent-source';
+function windowSize(compact) {
+  return compact ? { width: 600, height: 645 } : { width: 800, height: 860 };
+}
 const sources = ['langflow', 'codex'];
 const closed = (value, keys) => value && typeof value === 'object' && !Array.isArray(value)
   && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
@@ -36,7 +39,7 @@ function createUiMainBridge({ storage, resize, post }) {
         await storage.setAsync(SOURCE_KEY, message.payload);
         result = message.payload;
       } else {
-        const width = message.payload.compact ? 400 : 800, height = 860;
+        const { width, height } = windowSize(message.payload.compact);
         resize(width, height); result = { width, height };
       }
       post({ type: 'design-check-ui-result', schemaVersion: UI_SCHEMA, requestId: message.requestId, operation: message.operation, result });
@@ -45,4 +48,4 @@ function createUiMainBridge({ storage, resize, post }) {
     return true;
   }, flush: () => queue };
 }
-module.exports = { UI_SCHEMA, SOURCE_SCHEMA, SOURCE_KEY, validSource, validRequest, createUiMainBridge };
+module.exports = { UI_SCHEMA, SOURCE_SCHEMA, SOURCE_KEY, validSource, validRequest, createUiMainBridge, windowSize };

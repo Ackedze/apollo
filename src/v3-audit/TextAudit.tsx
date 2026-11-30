@@ -11,16 +11,17 @@ const icons=require('../skills/layer-names/assets');
 const {textTabs,textReviewGroups,textReplacements}=require('./text-review-model');
 
 function TextReviewTabs({groups,active,onSelect}:{groups:any;active:string;onSelect:(id:string)=>void}){
+ const available=textTabs.filter((tab:any)=>groups[tab.id].length);
  return <div className="apollo-text-tabs" role="tablist" aria-label="Замечания к текстам">
-  {textTabs.map((tab:any)=><button key={tab.id} type="button" role="tab" id={'text-tab-'+tab.id} aria-controls="text-review-panel"
-   aria-selected={active===tab.id&&groups[tab.id].length>0} disabled={!groups[tab.id].length} tabIndex={active===tab.id?0:-1}
+  {available.map((tab:any)=><button key={tab.id} type="button" role="tab" id={'text-tab-'+tab.id} aria-controls="text-review-panel"
+   aria-label={tab.label+' · '+groups[tab.id].length} aria-selected={active===tab.id} tabIndex={active===tab.id?0:-1}
    onClick={()=>onSelect(tab.id)} onKeyDown={event=>{
     if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;
-    event.preventDefault();const available=textTabs.filter((item:any)=>groups[item.id].length);
+    event.preventDefault();
     const index=available.findIndex((item:any)=>item.id===active);
     const next=available[event.key==='Home'?0:event.key==='End'?available.length-1:(index+(event.key==='ArrowLeft'?-1:1)+available.length)%available.length];
     if(next){onSelect(next.id);document.getElementById('text-tab-'+next.id)?.focus();}
-   }}>{tab.label}{groups[tab.id].length>0&&<> · <span>{groups[tab.id].length}</span></>}</button>)}
+   }}><span>{tab.label}</span><span className="apollo-chip-count">{groups[tab.id].length}</span></button>)}
  </div>;
 }
 
@@ -36,19 +37,20 @@ function TextReviewFooter({checking,stopping,showResults,modelFailed,startDisabl
   </div></footer>;
 }
 
-function TextReviewContent({state,client,active,groups,canFocus,focus,canReplace,hasTarget}:{
- state:any;client:any;active:string;groups:any;canFocus:(id:string)=>boolean;focus:(id:string)=>void;canReplace:(id:string)=>boolean;hasTarget:(id:string)=>boolean;
+function TextReviewContent({state,client,active,groups,canFocus,focus,canReplace,hasTarget,hasFindings}:{
+ state:any;client:any;active:string;groups:any;canFocus:(id:string)=>boolean;focus:(id:string)=>void;canReplace:(id:string)=>boolean;hasTarget:(id:string)=>boolean;hasFindings:boolean;
 }){
  const texts=state.texts,result=texts.result,busy=state.busy||state.operation?.busy;
  const message=state.error||(state.operation?.status==='error'?state.operation.message:'')||state.agentInput?.error||state.notice;
- return <section className="apollo-text-results" id="text-review-panel" role="tabpanel" aria-labelledby={'text-tab-'+active} tabIndex={0}>
+ return <section className="apollo-text-results" id="text-review-panel" role={hasFindings?'tabpanel':undefined}
+   aria-labelledby={hasFindings?'text-tab-'+active:undefined} tabIndex={hasFindings?0:undefined}>
    {texts.stale&&<p className="design-check-note" role="status">Показан предыдущий результат. Повтори проверку текстов перед применением исправлений.</p>}
    {message&&<p className="design-check-note" role={state.error||state.operation?.status==='error'?'alert':'status'}>{message}</p>}
    {result.skillId==='ux-writer-v2'?<TextReviewTable findings={active==='unchecked'?groups.unchecked.map((row:any)=>({nodeId:row.nodeId,priority:'info',category:'Не проверено',message:row.reason,replacement:null,sources:[]})):groups[active]} facts={texts.capture?.textReport?.facts?.texts??[]}
       canFocus={canFocus} focus={focus} drafts={texts.drafts||{}} edit={(id,text)=>client.editText(id,text)}
       applied={texts.applied||{}} canEdit={!busy&&!texts.stale} canReplace={canReplace} replace={id=>void client.replaceTexts([id])}/>
     :<LegacyTextFindings result={Object.assign({},result,{findings:groups[active]})} hasTarget={hasTarget} canFocus={canFocus} focus={focus}/>}
-   {!Object.values(groups).some((items:any)=>items.length)&&<p className="design-check-note">Замечаний нет.</p>}
+   {!hasFindings&&<p className="design-check-note">Замечаний нет.</p>}
   </section>;
 }
 
@@ -62,6 +64,7 @@ export function TextAudit({state,client,onStart,onStop,onClose,startDisabled,sco
  const appliedCount=Object.keys(texts.applied||{}).length;
  const successToast=state.operation!==openedOperation&&state.operation?.status==='success'&&!texts.stale&&appliedCount>0&&state.operation.message;
  const groups=textReviewGroups(result,texts.applied),active=groups[selected].length?selected:textTabs.find((tab:any)=>groups[tab.id].length)?.id||'errors';
+ const hasFindings=groups[active].length>0;
  const showResults=!!result&&!checking&&!modelFailed,operationBusy=!!state.operation?.busy,busy=state.busy||operationBusy;
  const targets=new Map((texts.capture?.textTargets||[]).map((target:any)=>[target.nodeId,target.focusActionId]));
  const canFocus=(id:string)=>targets.has(id)&&!busy;
@@ -70,15 +73,15 @@ export function TextAudit({state,client,onStart,onStop,onClose,startDisabled,sco
  const canReplace=(id:string)=>showResults&&!busy&&eligibleTargets.has(targets.get(id));
  const message=state.error||state.operation?.message||state.agentInput?.error||state.notice;
  return <>
-  <header className={'apollo-skill-header apollo-text-header'+(showResults?' has-tabs':'')}>
+  <header className={'apollo-skill-header apollo-text-header'+(showResults&&hasFindings?' has-tabs':'')}>
    <h2 id="apollo-text-tool-title">Проверка текстов</h2>
    <button className="apollo-skill-close" type="button" aria-label="Закрыть проверку текстов" onClick={onClose}><img src={icons.close} alt="" /></button>
-   {showResults&&<TextReviewTabs groups={groups} active={active} onSelect={setSelected}/>}
+   {showResults&&hasFindings&&<TextReviewTabs groups={groups} active={active} onSelect={setSelected}/>}
   </header>
   {notice}
   {checking&&<p className="design-check-sr-only" role="status">{state.progress}</p>}
   {showResults?<TextReviewContent state={state} client={client} active={active} groups={groups} canFocus={canFocus} focus={focus}
-   canReplace={canReplace} hasTarget={id=>targets.has(id)}/>:<div className="apollo-text-stage" aria-busy={checking}>
+   canReplace={canReplace} hasTarget={id=>targets.has(id)} hasFindings={hasFindings}/>:<div className="apollo-text-stage" aria-busy={checking}>
    <SkillStage idle={!checking} message={checking?state.progress||'Проверяем тексты…':<>Проверю орфографию, типографику<br/> и соответствие текстов правилам Альфа-Бизнеса</>}
     description={<p className="apollo-skill-scope-name" title={scopeName||undefined} role="status">{scopeName||(checking?'Выбранная область':'Выбери область и запусти проверку')}</p>} announce={!checking} />
    {message&&!checking&&<p className="apollo-text-stage-message" role={state.error?'alert':'status'}>{message}</p>}

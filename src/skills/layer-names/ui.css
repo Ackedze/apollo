@@ -1,4 +1,4 @@
-.apollo-skills-screen { display:flex; flex-direction:column; min-height:0; max-width:calc(100vw - 16px); overflow:hidden; }
+.apollo-skills-screen { display:flex; flex-direction:column; min-height:0; max-width:calc(var(--apollo-layout-width, 100vw) - 16px); overflow:hidden; }
 .apollo-skills { --apollo-text:rgba(3,3,6,.88); --apollo-muted:rgba(4,4,19,.55); display:flex; flex:1; min-width:0; min-height:0; flex-direction:column; overflow:hidden; font-size:14px; line-height:20px; }
 .apollo-skills-catalog { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; padding:20px; overflow:auto; }
 .apollo-navigation button[aria-label="Тулзы"][aria-pressed="true"] { padding-inline:12px; gap:4px; }
@@ -12,9 +12,9 @@
 .apollo-skill-copy strong { font-size:16px; line-height:24px; letter-spacing:-.05px; font-weight:500; }
 .apollo-skill-copy > span:not(.apollo-skill-title) { max-width:400px; color:var(--apollo-muted); font-size:14px; line-height:20px; }
 .apollo-skill-title { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; }
-.apollo-skill-agent-label { padding:2px 8px; border-radius:8px; background:rgba(4,4,19,.07); color:var(--apollo-text); font-size:12px; line-height:16px; }
+.apollo-skill-agent-label { padding:2px 8px; border-radius:999px; background:#705bdb; color:#fff; font-size:12px; line-height:16px; }
 .apollo-skill-chevron { width:24px; height:24px; flex:0 0 24px; }
-.apollo-skill-dialog { --apollo-text:rgba(3,3,6,.88); --apollo-muted:rgba(4,4,19,.55); box-sizing:border-box; position:fixed; inset:8px; margin:0; width:calc(100vw - 16px); height:calc(100dvh - 16px); max-width:none; max-height:none; min-width:0; padding:0; border:0; border-radius:36px; background:#fff; color:var(--apollo-text); font-family:"Apollo Alfa",sans-serif; font-size:14px; line-height:20px; letter-spacing:-.08px; overflow:hidden; }
+.apollo-skill-dialog { --apollo-text:rgba(3,3,6,.88); --apollo-muted:rgba(4,4,19,.55); box-sizing:border-box; position:fixed; inset:8px; margin:0; width:calc(var(--apollo-layout-width, 100vw) - 16px); height:calc(var(--apollo-layout-height, 100dvh) - 16px); max-width:none; max-height:none; min-width:0; padding:0; border:0; border-radius:36px; background:#fff; color:var(--apollo-text); font-family:"Apollo Alfa",sans-serif; font-size:14px; line-height:20px; letter-spacing:-.08px; overflow:hidden; }
 .apollo-skill-dialog[open] { display:flex; flex-direction:column; }
 .apollo-skill-dialog::backdrop { background:rgba(0,0,0,.6); }
 .apollo-skill-dialog button,.apollo-skill-dialog input { font-family:inherit; }
@@ -80,9 +80,9 @@
 .apollo-rename-focus:hover { text-decoration:underline; text-underline-offset:3px; }
 .apollo-rename-optional { color:var(--apollo-muted); }
 /* Leave room below the last row when the two actions wrap. */
-@media (max-width:799px) { .apollo-skill-content { padding-bottom:160px; } }
+@media (max-width:799px) { :root:not([data-apollo-compact]) .apollo-skill-content { padding-bottom:160px; } }
 @media (max-width:500px) { .apollo-skills-catalog { grid-template-columns:minmax(0,1fr); } .apollo-skill-content { padding-inline:20px; padding-bottom:160px; } .apollo-skill-header { padding-left:20px; } .apollo-skill-stage { padding-inline:20px; } .apollo-skill-wide-break { display:none; } .apollo-skills-actions button { padding-inline:16px; } .apollo-skills-actions { border-radius:28px; } .apollo-rename-table th,.apollo-rename-table td { padding-right:12px; } .apollo-rename-table th:last-child,.apollo-rename-table td:last-child { padding-right:0; } }
 @media (prefers-reduced-motion:reduce) { .apollo-skill-dialog [class*="loader"] { animation:none; } }
 
 /* Keep the common loading illustration anchored while diagnostics grow below it. */
-.apollo-skill-stage.is-running .apollo-skill-running { align-self:start; margin-top:calc(50dvh + 39px); }
+.apollo-skill-stage.is-running .apollo-skill-running { align-self:start; margin-top:calc(var(--apollo-layout-half-height, 50dvh) + 39px); }

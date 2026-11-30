@@ -200,8 +200,8 @@
   position: fixed;
   z-index: 1000;
   width: 195px;
-  max-width: calc(100vw - 16px);
-  max-height: calc(100dvh - 16px);
+  max-width: calc(var(--apollo-layout-width, 100vw) - 16px);
+  max-height: calc(var(--apollo-layout-height, 100dvh) - 16px);
   font-family: "Apollo Alfa", sans-serif;
   color: rgba(3, 3, 6, 0.88);
 }

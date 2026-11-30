@@ -1,4 +1,4 @@
-const { UI_SCHEMA, SOURCE_SCHEMA, validSource } = require("./ui-protocol");
+const { UI_SCHEMA, SOURCE_SCHEMA, validSource, windowSize } = require("./ui-protocol");
 const { PREFERENCE_VERSION } = require("./definitions");
 const { createOpaqueId } = require("./opaque-id");
 function createUiClient(send, { timeoutMs = 10000 } = {}) {
@@ -26,8 +26,9 @@ function createUiClient(send, { timeoutMs = 10000 } = {}) {
     else if (typeof message.error === 'string') ticket.reject(new Error(message.error));
     else {
       const result = message.result;
-      const valid = ticket.operation === 'resize' ? result && Object.keys(result).sort().join(',') === 'height,width'
-        && result.width === (ticket.payload.compact ? 400 : 800) && result.height === 860
+      const size = ticket.operation === 'resize' ? windowSize(ticket.payload.compact) : null;
+      const valid = size ? result && Object.keys(result).sort().join(',') === 'height,width'
+        && result.width === size.width && result.height === size.height
         : ticket.operation === 'agent-source-get' && result === null || validSource(result);
       if (valid) ticket.resolve(result); else ticket.reject(new Error('Ответ настройки интерфейса содержит неверные значения.'));
     }

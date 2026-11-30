@@ -23,6 +23,8 @@ const externalKey = '1234567890'.repeat(4);
 const getFixtureIndex=()=>createOfflineAuditIndex(embedded.payload,embedded.dataId);
 const compactPath='/v1/audit-data/compact-index';
 const repositoryPath='/design-system_ab/JSONS/apollo/indexes/athena-audit.json';
+const legacyComponentsPath='/v1/audit-data/legacy-components';
+const pagesRegistryPath='/design-system_ab/JSONS/apollo/indexes/liquid-glass-registry.json';
 
 async function until(fn) {
   for (let i=0;i<400;i++) {
@@ -641,6 +643,101 @@ test('a missing compact-index route or file uses the repository',async t=>{
     assert.deepEqual(h.calls,[compactPath,repositoryPath]);
     assert.deepEqual(h.progress.filter(message=>/^(Качаем|Подготавливаем) индексы/.test(message)),['Подготавливаем индексы']);
   }
+});
+
+function liquidGlassRegistry(indexId=embedded.dataId){
+  const registry={schemaVersion:'apollo.legacy-components.v1',platform:'iOS',sourceIndexDataId:indexId,
+    families:[{key:legacyKey,name:'Fixture',variantKeys:[],variantCondition:null}]};
+  return Object.assign(registry,{registryId:createHash('sha256').update(JSON.stringify(registry)).digest('hex')});
+}
+const pagesRegistries=registries=>Response.json({schemaVersion:'apollo.liquid-glass-pages.v1',registries});
+
+test('Liquid Glass prefers the Proxy and uses GitHub Pages for a missing route, policy or Proxy',async t=>{
+  const registry=liquidGlassRegistry(),otherId='1'.repeat(64);
+  for(const [proxy,fromPages,indexFromPages] of [
+    [()=>Response.json(Object.assign({},registry,{policySource:'package'})),false,false],
+    [()=>new Response('<!DOCTYPE html>',{status:404}),true,false],
+    [()=>Response.json({error:'AUDIT_LEGACY_COMPONENTS_NOT_CONFIGURED'},{status:503}),true,false],
+    [()=>{throw Error('ECONNREFUSED');},true,true],
+  ]){
+    const h=fixture(t,{delivery:(pathname,options)=>{
+      if(pathname===compactPath){if(indexFromPages)throw Error('ECONNREFUSED');return Response.json(embedded);}
+      if(pathname===repositoryPath)return Response.json(embedded);
+      if(pathname===legacyComponentsPath)return proxy();
+      assert.equal(pathname,pagesRegistryPath);
+      assert.equal(options.credentials,'omit');
+      assert.equal(options.redirect,'error');
+      return pagesRegistries({[otherId]:liquidGlassRegistry(otherId),[embedded.dataId]:registry});
+    }});
+    assert(h.controller.updateSetting('pickerLabel','iOS'));
+    const result=await h.run();
+    assert(result.hasAcceptedResult,result.lastAttempt?.error);
+    assert.equal(result.originalPayload.liquidGlass.status,'connected');
+    assert.equal(result.originalPayload.liquidGlass.source,fromPages?'repository':'package');
+    assert.equal(result.originalPayload.report.liquidGlass.findings.length,1);
+    assert.equal(result.dataId,embedded.dataId);
+    assert.equal(h.posts.find(message=>message.operation==='legacy-components')?.dataId,embedded.dataId);
+    const expected=[compactPath];
+    if(indexFromPages)expected.push(repositoryPath);
+    expected.push(legacyComponentsPath);
+    if(fromPages)expected.push(pagesRegistryPath);
+    assert.deepEqual(h.calls,expected);
+  }
+});
+
+test('Liquid Glass refuses incompatible or invalid Pages registries while accepting the rest of the audit',async t=>{
+  const otherId='1'.repeat(64);
+  for(const [pages,error] of [
+    [()=>pagesRegistries({[otherId]:liquidGlassRegistry(otherId)}),'AUDIT_LIQUID_GLASS_INDEX_NOT_PUBLISHED'],
+    [()=>pagesRegistries({[embedded.dataId]:liquidGlassRegistry(otherId)}),'AUDIT_LIQUID_GLASS_DATA_INVALID'],
+    [()=>pagesRegistries({[embedded.dataId]:Object.assign(liquidGlassRegistry(),{registryId:otherId})}),'AUDIT_LIQUID_GLASS_DATA_INVALID'],
+    [()=>new Response(null,{status:404}),'AUDIT_LIQUID_GLASS_PAGES_UNAVAILABLE'],
+  ]){
+    const h=fixture(t,{delivery:pathname=>{
+      if(pathname===compactPath)return Response.json(embedded);
+      if(pathname===legacyComponentsPath)return new Response(null,{status:404});
+      assert.equal(pathname,pagesRegistryPath);return pages();
+    }});
+    assert(h.controller.updateSetting('pickerLabel','iOS'));
+    const result=await h.run();
+    assert(result.hasAcceptedResult,result.lastAttempt?.error);
+    assert.equal(result.originalPayload.liquidGlass.status,'unavailable');
+    assert.equal(result.originalPayload.liquidGlass.error,error);
+    assert.equal(result.originalPayload.report.liquidGlass.findings.length,0);
+    assert.equal(result.dataId,embedded.dataId);
+  }
+});
+
+test('Liquid Glass does not switch sources when Proxy reports an invalid registry',async t=>{
+  const error='AUDIT_LEGACY_COMPONENTS_CONFIG_INVALID';
+  const h=fixture(t,{delivery:pathname=>{
+    if(pathname===compactPath)return Response.json(embedded);
+    assert.equal(pathname,legacyComponentsPath);
+    return Response.json({error},{status:503});
+  }});
+  assert(h.controller.updateSetting('pickerLabel','iOS'));
+  const result=await h.run();
+  assert(result.hasAcceptedResult,result.lastAttempt?.error);
+  assert.equal(result.originalPayload.liquidGlass.error,error);
+  assert.deepEqual(h.calls,[compactPath,legacyComponentsPath]);
+});
+
+test('Stop aborts the GitHub Pages Liquid Glass request',async t=>{
+  let signal;
+  const h=fixture(t,{delivery:(pathname,options)=>{
+    if(pathname===compactPath)return Response.json(embedded);
+    if(pathname===legacyComponentsPath)return new Response(null,{status:404});
+    assert.equal(pathname,pagesRegistryPath);
+    signal=options.signal;
+    return new Promise((_,reject)=>signal.addEventListener('abort',()=>reject(Error('aborted')),{once:true}));
+  }});
+  assert(h.controller.updateSetting('pickerLabel','iOS'));
+  assert(await h.controller.startAudit());
+  await until(()=>!!signal);
+  assert(h.controller.stopAudit());
+  await until(()=>!h.ui.busy());
+  assert(signal.aborted);
+  assert.equal(h.ui.snapshot().lastAttempt.cancelled,true);
 });
 
 test('a corrupt index is refused from either source',async t=>{

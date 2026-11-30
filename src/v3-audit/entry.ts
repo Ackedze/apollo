@@ -389,7 +389,8 @@ async function runOfflineComponentAudit(options:V3AuditRunOptions,index:OfflineA
     },
   },true);guard();
   const liquidGlass={status:options.channel!=='iOS'?'not-applicable':options.liquidGlass?.registry?'connected':'unavailable',
-    error:options.liquidGlass?.error??null,registryId:options.liquidGlass?.registry?.registryId??null,localRules:['deleted-switch-name']};
+    error:options.liquidGlass?.error??null,registryId:options.liquidGlass?.registry?.registryId??null,
+    source:options.liquidGlass?.registry?.policySource??null,localRules:['deleted-switch-name']};
   if(glyph26Services)for(const item of state.glyph26Entries)Object.assign(item,{glyph26Status:'warning',glyph26Reason:'service-pattern-required'});
   if(glyph26Services)for(const finding of glyph26Findings)if(finding.classification==='violation'){finding.classification='warning';finding.ruleId=glyph26RuleIds.manual;finding.reason='service-pattern-required';}
   const glyph26={status:!['iOS','Android'].includes(options.channel)?'not-applicable':!glyphCheck||glyph26Unknown.length?'incomplete':'complete',

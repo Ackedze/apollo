@@ -54,7 +54,8 @@ export function createV3NativePort(options:{post(message:any):void;readRevision(
    const trace=traceFor(scope);trace.add('data-request',{dataRequestId:requestId,resource:kind,dataId,assetId:fileId});
    const timer=setTimeout(()=>{if(!pending.has(requestId))return;trace.add('data-timeout',{dataRequestId:requestId,code:'AUDIT_DATA_READ_TIMEOUT'},true);pending.delete(requestId);post({type:'v3-audit-data-cancel',schemaVersion:p.VERSION,requestId,ownerRequestId});reject(Error('AUDIT_DATA_READ_TIMEOUT'));},45000);
    pending.set(requestId,{resolve,reject,timer,ownerRequestId,guard:scope.guard,trace});
-   post(Object.assign({type:'v3-audit-data-request',schemaVersion:p.VERSION,requestId,ownerRequestId,operation:kind},kind==='asset'?{dataId,fileId}:{}));
+   post(Object.assign({type:'v3-audit-data-request',schemaVersion:p.VERSION,requestId,ownerRequestId,operation:kind},
+    kind==='asset'?{dataId,fileId}:kind==='legacy-components'?{dataId}:{}));
   });
  }
  function sourceGuard(scope:any){if(closed||scope.invalidated||figma.currentPage.id!==scope.pageId||options.readRevision()!==scope.revision)throw Error('AUDIT_SOURCE_CHANGED');}
@@ -93,7 +94,7 @@ export function createV3NativePort(options:{post(message:any):void;readRevision(
    }
    scope.guard();scope.compactSummary=compactIndex.summary;
    if(message.channel==='iOS'){
-    try{scope.liquidGlass=await readLiquidGlassRegistry(await request(scope,'legacy-components'),compactIndex.index.dataId,scope.guard);}
+    try{scope.liquidGlass=await readLiquidGlassRegistry(await request(scope,'legacy-components',compactIndex.index.dataId),compactIndex.index.dataId,scope.guard);}
     catch(error){scope.guard();scope.liquidGlass={registry:null,error:(error as Error).message};}
    }
    scope.trace.add('data-index-ready',{dataId:compactIndex.summary.dataId,resource:compactIndex.summary.source});

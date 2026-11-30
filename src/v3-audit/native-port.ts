@@ -9,6 +9,7 @@ import { readOfflineAuditIndex, type OfflineAuditIndex } from './embedded-data';
 import {createComponentTimings} from './component-timings';
 import {readLiquidGlassRegistry} from './liquid-glass';
 import {readTrackedGlyph26} from './glyph26';
+import {readTrackedLiquidGlass} from './liquid-glass-live';
 declare const __APOLLO_NATIVE_BUILD_INPUTS_SHA__: string;
 const p=require('./transport');
 const {createRunTrace}=require('./run-trace');
@@ -39,6 +40,23 @@ export function createV3NativePort(options:{post(message:any):void;readRevision(
     scope.glyph26LastSync=payload;
     post({type:'v3-audit-glyph26-sync',schemaVersion:p.BRIDGE,runId:scope.message.requestId,sequence:serial,updates});
    }catch(error){if(current()&&(error as Error).message==='AUDIT_BUSY')queueGlyph26Sync(scope);}
+  },80);
+ }
+ function queueLiquidGlassSync(scope:any){
+  if(closed||!scope.liquidGlassTracked?.size)return;
+  const serial=scope.liquidGlassSyncSerial=(scope.liquidGlassSyncSerial||0)+1;
+  clearTimeout(scope.liquidGlassSyncTimer);
+  scope.liquidGlassSyncTimer=setTimeout(async()=>{
+   const current=()=>!closed&&accepted.get(scope.message.requestId)===scope&&scope.liquidGlassSyncSerial===serial&&figma.currentPage.id===scope.pageId&&(figma.fileKey||null)===scope.fileKey;
+   if(!current())return;
+   if(busy()||options.isUnavailable()){queueLiquidGlassSync(scope);return;}
+   const guard=()=>{if(!current())throw Error('AUDIT_CANCELLED');if(busy()||options.isUnavailable())throw Error('AUDIT_BUSY');};
+   try{
+    const updates=await readTrackedLiquidGlass(Array.from(scope.liquidGlassTracked),scope.rootIds,scope.pageId,scope.liquidGlass,guard);guard();
+    const payload=JSON.stringify(updates);if(payload===scope.liquidGlassLastSync)return;
+    scope.liquidGlassLastSync=payload;
+    post({type:'v3-audit-liquid-glass-sync',schemaVersion:p.BRIDGE,runId:scope.message.requestId,sequence:serial,updates});
+   }catch(error){if(current()&&(error as Error).message==='AUDIT_BUSY')queueLiquidGlassSync(scope);}
   },80);
  }
  const traceFor=(scope:any)=>operation?.scope===scope?operation.trace:scope.trace;
@@ -182,12 +200,20 @@ export function createV3NativePort(options:{post(message:any):void;readRevision(
       candidates:(message.result.visibleViews?.glyph26||[]).map((item:any)=>({id:item.id,key:item.componentKey})),
       servicePattern:(message.result.glyph26?.findings||[]).some((item:any)=>item.reason==='service-pattern-required'),
      };
+     if(scope.message.kind==='components'&&scope.message.channel==='iOS')scope.liquidGlassReview={
+      candidates:(message.result.visibleViews?.liquidGlass||[]).map((item:any)=>({id:item.id,key:item.componentKey||null})),
+     };
+     scope.liquidGlassTracked=new Set<string>();scope.liquidGlassWatch=new Set<string>(scope.rootIds);
+     for(const item of scope.liquidGlassReview?.candidates||[]){
+      let node=scope.observation.observedNode(item.id);
+      while(node&&node.type!=='PAGE'&&node.type!=='DOCUMENT'){scope.liquidGlassWatch.add(node.id);node=node.parent;}
+     }
      scope.glyph26Tracked=new Set<string>();scope.glyph26Watch=new Set<string>(scope.rootIds);
      for(const item of scope.glyph26Review?.candidates||[]){
       let node=scope.observation.observedNode(item.id);
       while(node&&node.type!=='PAGE'&&node.type!=='DOCUMENT'){scope.glyph26Watch.add(node.id);node=node.parent;}
      }
-     for(const[id,old]of accepted)if(old.message.kind===scope.message.kind){clearTimeout(old.glyph26SyncTimer);accepted.delete(id);}
+     for(const[id,old]of accepted)if(old.message.kind===scope.message.kind){clearTimeout(old.glyph26SyncTimer);clearTimeout(old.liquidGlassSyncTimer);accepted.delete(id);}
      accepted.set(scope.message.requestId,scope);capture=null;
     }else if(['v3-audit-error','v3-audit-cancelled'].includes(message.type)){abortData(scope.ownerRequestId,message.code);capture=null;}
     const reply=message.code==='AUDIT_SOURCE_CHANGED'?Object.assign({},message,{sourceChange:sourceChange(scope,'capture')}):Object.assign({},message);
@@ -376,6 +402,41 @@ export function createV3NativePort(options:{post(message:any):void;readRevision(
  }
  return{
   busy,
+  async loadLiquidGlassPolicy(guard:()=>void){
+   if(closed||busy())throw Error('AUDIT_BUSY');
+   const requestId='glassur-data-'+(++seq);
+   const scope:any={ownerRequestId:requestId,guard,trace:createRunTrace({requestId,runId:requestId,kind:'components',side:'native',pluginVersion:options.pluginVersion})};
+   try{
+    guard();
+    const value=await request(scope,'legacy-components');guard();
+    // Proxy compiles and hashes this registry against its accepted index; a cold skill needs no full Athena download.
+    const data=await readLiquidGlassRegistry(value,compactIndex?.index.dataId||value?.sourceIndexDataId,guard);guard();
+    if(!data.registry)throw Error('AUDIT_LIQUID_GLASS_DATA_INVALID');
+    return data.registry;
+   }finally{abortData(requestId,'AUDIT_CANCELLED');}
+  },
+  recordLiquidGlassReplacements(ids:string[]){
+   if(!ids.length)return;
+   for(const scope of accepted.values()){
+    // A container swap can also resolve nested findings or absorb a sibling SegmentedControl.
+    for(const item of scope.liquidGlassReview?.candidates||[])scope.liquidGlassTracked.add(item.id);
+    queueLiquidGlassSync(scope);
+   }
+  },
+  async liquidGlassReview(runId:string,platform:string){
+   const scope=accepted.get(runId);
+   const guard=()=>{
+    if(closed||busy()||accepted.get(runId)!==scope||!scope?.liquidGlassReview||platform!=='iOS'||scope.message.channel!==platform||!scope.liquidGlass?.registry)throw Error('Результат ревью недоступен. Повтори проверку в Apollo.');
+    if((figma.fileKey||null)!==scope.fileKey||figma.currentPage.id!==scope.pageId)throw Error('Открыт другой макет. Вернись к проверенной области.');
+   };
+   guard();const roots:SceneNode[]=[];
+   for(const id of scope.rootIds){
+    const node=await figma.getNodeByIdAsync(id);guard();let parent=node;while(parent&&parent.type!=='PAGE')parent=parent.parent;
+    if(!node||node.removed||node.type==='PAGE'||node.type==='DOCUMENT'||parent?.id!==scope.pageId)throw Error('Проверенная область недоступна. Повтори проверку в Apollo.');
+    roots.push(node as SceneNode);
+   }
+   return {page:figma.currentPage,roots,candidates:scope.liquidGlassReview.candidates,registry:scope.liquidGlass.registry};
+  },
   recordGlyph26Replacements(ids:string[]){
    for(const scope of accepted.values()){
     const allowed=new Set((scope.glyph26Review?.candidates||[]).map((item:any)=>item.id));
@@ -400,6 +461,7 @@ export function createV3NativePort(options:{post(message:any):void;readRevision(
    return {page:figma.currentPage,roots,candidates:scope.glyph26Review.candidates,servicePattern:scope.glyph26Review.servicePattern};
   },
   observeChange(event:NodeChangeEvent){
+   for(const scope of accepted.values())if(event.nodeChanges?.some(change=>scope.liquidGlassWatch?.has(change.id)))queueLiquidGlassSync(scope);
    for(const scope of accepted.values())if(event.nodeChanges?.some(change=>scope.glyph26Watch?.has(change.id)))queueGlyph26Sync(scope);
    const scopes=new Set<any>(Array.from(accepted.values()).concat(capture?[capture]:[],operation?[operation.scope]:[]));
    for(const scope of scopes){
@@ -442,7 +504,7 @@ export function createV3NativePort(options:{post(message:any):void;readRevision(
    if(capture)capture.bridge.invalidate();
    if(operation&&!operation.started){operation.reject(Error('AUDIT_SOURCE_CHANGED'));abortData(operation.requestId,'AUDIT_SOURCE_CHANGED');}
   },
-  close(){closed=true;for(const scope of accepted.values())clearTimeout(scope.glyph26SyncTimer);focusing?.cancel();capture?.bridge.cancel();if(operation){operation.cancelled=true;if(!operation.started)operation.reject(Error('AUDIT_CANCELLED'));}for(const task of pending.values()){clearTimeout(task.timer);task.reject(Error('AUDIT_CANCELLED'));}pending.clear();accepted.clear();},
+  close(){closed=true;for(const scope of accepted.values()){clearTimeout(scope.glyph26SyncTimer);clearTimeout(scope.liquidGlassSyncTimer);}focusing?.cancel();capture?.bridge.cancel();if(operation){operation.cancelled=true;if(!operation.started)operation.reject(Error('AUDIT_CANCELLED'));}for(const task of pending.values()){clearTimeout(task.timer);task.reject(Error('AUDIT_CANCELLED'));}pending.clear();accepted.clear();},
   accept(message:any){
    if(message?.type==='v3-audit-data-response'){
     const task=pending.get(message.requestId);if(!task)return true;

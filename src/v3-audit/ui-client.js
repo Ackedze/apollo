@@ -30,7 +30,7 @@ function downloadJson(name,content){
 }
 function createV3UiClient({send,request=(...args)=>fetch(...args),endpoint='http://localhost:3001',onChange=()=>{},statistics=null,onStart=()=>{},pollDelay=700}){
  let sequence=0,closed=false,active=null,operation=null;
- let glyph26History=null;
+ let glyph26History=null,liquidGlassHistory=null;
  let agentInputAccess=null;
  const listeners=new Set(),reads=new Map(),operations=new Map();
  const traces={components:[],texts:[]},droppedTraces={components:0,texts:0};
@@ -297,6 +297,28 @@ function createV3UiClient({send,request=(...args)=>fetch(...args),endpoint='http
     const task=reads.get(message.requestId);if(task?.ownerRequestId===message.ownerRequestId){relayTrace(task.ownerRequestId)?.add('data-relay-cancelled',{dataRequestId:message.requestId});reads.delete(message.requestId);task.abort.abort();}return true;
    }
    if(!message?.type?.startsWith('v3-audit-')||message.schemaVersion!==p.BRIDGE)return false;
+   if(message.type==='v3-audit-liquid-glass-sync'){
+    const history=liquidGlassHistory;
+    if(!history||message.runId!==state.runId||message.runId!==history.runId||!state.result||!Number.isSafeInteger(message.sequence)||message.sequence<=history.sequence||!Array.isArray(message.updates)||message.updates.length>history.entries.size)return true;
+    const ids=new Set();
+    for(const update of message.updates){
+     if(!history.entries.has(update?.id)||ids.has(update.id)||!['legacy','current','unknown'].includes(update.status)||update.status==='legacy'&&(update.classification!=='violation'||!['reason','matchBasis','source'].every(key=>update[key]===null||typeof update[key]==='string'&&update[key].length<=160)))return true;
+     ids.add(update.id);
+    }
+    history.sequence=message.sequence;
+    const entries=new Map((state.result.visibleViews.liquidGlass||[]).map(item=>[item.id,item]));
+    const resolved=new Set(state.result.liquidGlass?.resolvedNodeIds||[]);
+    for(const update of message.updates){
+     if(update.status==='unknown'){history.unknown.add(update.id);continue;}
+     history.unknown.delete(update.id);
+     if(update.status==='current'){entries.delete(update.id);resolved.add(update.id);continue;}
+     entries.set(update.id,Object.assign({},history.entries.get(update.id),{liquidGlassStatus:update.classification,liquidGlassReason:update.reason,liquidGlassMatchBasis:update.matchBasis,liquidGlassSource:update.source}));resolved.delete(update.id);
+    }
+    const ordered=Array.from(history.entries.keys()).filter(id=>entries.has(id)).map(id=>entries.get(id));
+    const liquidGlass=Object.assign({},state.result.liquidGlass,{syncUnknownIds:Array.from(history.unknown),resolvedNodeIds:Array.from(resolved)});
+    emit({stale:true,result:Object.assign({},state.result,{liquidGlass,visibleViews:Object.assign({},state.result.visibleViews,{liquidGlass:ordered}),report:Object.assign({},state.result.report,{liquidGlass:Object.assign({},liquidGlass,{findings:ordered})})})});
+    return true;
+   }
    if(message.type==='v3-audit-glyph26-sync'){
     const history=glyph26History;
     if(!history||message.runId!==state.runId||message.runId!==history.runId||!Number.isSafeInteger(message.sequence)||message.sequence<=history.sequence||!Array.isArray(message.updates)||message.updates.length>history.entries.size)return true;
@@ -354,6 +376,7 @@ function createV3UiClient({send,request=(...args)=>fetch(...args),endpoint='http
     else{
      const staleActionIds=Array.isArray(message.staleActionIds)?message.staleActionIds.filter(p.id):[];
      statistics?.finish(work.requestId,'native-document',nativeMetrics(result,work.settings));
+     liquidGlassHistory={runId:work.requestId,sequence:0,unknown:new Set(),entries:new Map((result.visibleViews?.liquidGlass||[]).map(item=>[item.id,item]))};
      glyph26History={runId:work.requestId,sequence:0,status:result.glyph26?.status||'incomplete',unknown:new Set(),entries:new Map((result.visibleViews?.glyph26||[]).map(item=>[item.id,item])),findings:new Map((result.glyph26?.findings||[]).map(item=>[item.nodeId,item]))};
      emit({result,runId:work.requestId,resultSettings:work.settings,stale:false,staleActionIds,paintFixes:[],sourceChange:sourceChange(message.sourceChange)});
      finish(work);

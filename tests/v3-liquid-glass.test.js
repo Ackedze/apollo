@@ -19,7 +19,7 @@ function policy(){
   {key:local,name:'Local supplement',fileKey:'OtherLibrary',allowLocalSupplement:true},
  ]};
  // Wire fixture for the Apollo consumer; real Proxy compilation is exercised in the paired Proxy suite.
- const registry={schemaVersion:'apollo.legacy-components.v1',status:'draft',platform:'iOS',sourceIndexDataId:index.dataId,
+ const registry={schemaVersion:'apollo.legacy-components.v1',status:'draft',scope:require('./fixtures/liquid-glass-scope.json'),platform:'iOS',sourceIndexDataId:index.dataId,
   families:config.families.map(family=>Object.assign({},family,{source:family.allowLocalSupplement?'local-supplement':'catalog',
    variantKeys:family.key===legacy?[oldVariant]:family.key===conditional?[falseVariant]:[]}))};
  registry.registryId=crypto.createHash('sha256').update(JSON.stringify(registry)).digest('hex');
@@ -121,12 +121,13 @@ test('ResultScreen uses readable instance state over recorded variants and disti
 
 test('deleted Switch is matched by exact component or instance name, without marking its wrapper or internal layer',async()=>{
  const input={platform:'iOS',nodeType:'INSTANCE',name:'❌Switch'};
- const absent={registry:null,error:'AUDIT_LEGACY_COMPONENTS_NOT_CONFIGURED'};
- const yes=identifyLegacyComponent(null,input);assert.equal(yes.status,'legacy');assert.equal(yes.matchBasis,'instance-name');
- assert.equal(yes.source,'local-rule');assert.equal(yes.familyKey,undefined);
- for(const name of ['.❌Switch','Toggle','Switch','SelectionWrapper','❌Switch custom'])assert.notEqual(identifyLegacyComponent(null,Object.assign({},input,{name})).status,'legacy');
- for(const nodeType of ['FRAME','TEXT','COMPONENT'])assert.notEqual(identifyLegacyComponent(null,Object.assign({},input,{nodeType})).status,'legacy');
- assert.notEqual(identifyLegacyComponent(null,Object.assign({},input,{platform:'Android'})).status,'legacy');
+ const registry=policy().registry,absent={registry,error:null};
+ assert.equal(identifyLegacyComponent(null,input).status,'not-applicable');
+ const yes=identifyLegacyComponent(registry,input);assert.equal(yes.status,'legacy');assert.equal(yes.matchBasis,'instance-name');
+ assert.equal(yes.source,'proxy-rule');assert.equal(yes.familyKey,undefined);
+ for(const name of ['.❌Switch','Toggle','Switch','SelectionWrapper','❌Switch custom'])assert.notEqual(identifyLegacyComponent(registry,Object.assign({},input,{name})).status,'legacy');
+ for(const nodeType of ['FRAME','TEXT','COMPONENT'])assert.notEqual(identifyLegacyComponent(registry,Object.assign({},input,{nodeType})).status,'legacy');
+ assert.notEqual(identifyLegacyComponent(registry,Object.assign({},input,{platform:'Android'})).status,'legacy');
  const {evaluateLiquidGlass}=runtime.exports;
  const deleted={id:'deleted',type:'INSTANCE',name:'❌Switch',variantProperties:{}};
  const found=await evaluateLiquidGlass(deleted,null,absent,'iOS');assert.equal(found.assessment.matchBasis,'instance-name');
@@ -139,7 +140,7 @@ test('deleted Switch is matched by exact component or instance name, without mar
 });
 
 
-test('native traversal reports nested deleted Switch once with focus, counts and name evidence, even without a registry',async t=>{
+test('native traversal reports nested deleted Switch once with focus, counts and name evidence, using the Proxy name rule',async t=>{
  const {index}=policy();
  const page={id:'switch-page',type:'PAGE',name:'Fixture',parent:null,children:[],explicitVariableModes:{}};
  const all=[];
@@ -157,16 +158,16 @@ test('native traversal reports nested deleted Switch once with focus, counts and
  globalThis.figma={fileKey:'fixture',currentPage:page,currentUser:null,root:{name:'Fixture'},editorType:'figma',mixed:Symbol('mixed'),variables:{getVariableCollectionByIdAsync:async()=>null},
   getNodeByIdAsync:async id=>all.find(n=>n.id===id)||null,viewport:{scrollAndZoomIntoView(){}}};
  t.after(()=>delete globalThis.figma);
- const result=await runV3Audit({runId:'switches',channel:'iOS',offlineIndex:createOfflineAuditIndex(index.payload,index.dataId),liquidGlass:{registry:null,error:'missing'},pageType:null,shellAuditEnabled:false,pluginVersion:'test',selection:page.children,assertCurrent(){},onProgress(){}});
+ const result=await runV3Audit({runId:'switches',channel:'iOS',offlineIndex:createOfflineAuditIndex(index.payload,index.dataId),liquidGlass:{registry:policy().registry,error:null},pageType:null,shellAuditEnabled:false,pluginVersion:'test',selection:page.children,assertCurrent(){},onProgress(){}});
  const findings=result.views.visibleViews.liquidGlass;
  assert.deepEqual(findings.map(n=>n.id).sort(),['nested-switch','standalone-switch']);
- assert(findings.every(n=>n.liquidGlassMatchBasis==='instance-name'&&n.liquidGlassSource==='local-rule'));
+ assert(findings.every(n=>n.liquidGlassMatchBasis==='instance-name'&&n.liquidGlassSource==='proxy-rule'));
  assert.equal(result.report.liquidGlass.findings.length,2);
  const session=await createAuditSession(result,{get:()=>null,values:()=>[]},page.id,()=>{});
  assert(findings.every(n=>typeof n.focusActionId==='string'));
  const ui=auditResultForUi(result),category=buildV3Groups(ui,{pickerLabel:'iOS'}).groups.find(g=>g.id==='components').categories.find(c=>c.id==='liquidGlass');
  assert.equal(category.issues.filter(row=>row.classification==='violation').length,2);
- assert.equal(category.incomplete,true,'local Switch detection cannot claim the unavailable family registry is complete');
+ assert.equal(category.incomplete,false);
  await session.focus(findings[0].focusActionId,()=>{});
  const connected=await runV3Audit({runId:'switches-connected',channel:'iOS',offlineIndex:createOfflineAuditIndex(index.payload,index.dataId),liquidGlass:{registry:policy().registry,error:null},pageType:null,shellAuditEnabled:false,pluginVersion:'test',selection:page.children,assertCurrent(){},onProgress(){}});
  const connectedGroup=buildV3Groups(auditResultForUi(connected),{pickerLabel:'iOS'}).groups.find(g=>g.id==='components');
@@ -183,4 +184,17 @@ test('withdrawn SexyOverlay families stay outside findings even when an older re
   const main={key:'c'.repeat(40),type:'COMPONENT',parent:{type:'COMPONENT_SET',key,name:'Withdrawn family'}};
   assert.equal(await runtime.exports.evaluateLiquidGlass({type:'INSTANCE',name:'Renamed',variantProperties:{}},main,{registry:older,error:null},'iOS'),null);
  }
+});
+
+test('shared exceptions and migration data must be valid and covered by the registry hash',async()=>{
+ const {index,registry}=policy();
+ for(const change of [r=>r.scope.excludedFamilies.push('1'.repeat(40)),r=>r.scope.nameRules[0].names.push('Other'),r=>{r.migration={schemaVersion:'invalid'};}]){
+  const value=structuredClone(registry);change(value);await assert.rejects(readLiquidGlassRegistry(value,index.dataId,()=>{}),/DATA_INVALID/);
+ }
+ const absent=await runtime.exports.evaluateLiquidGlass({type:'INSTANCE',name:'❌Switch',variantProperties:{}},null,{registry:null,error:'missing'},'iOS');assert.equal(absent,null);
+});
+
+test('an older Proxy registry without shared scope is rejected instead of losing owner exclusions',async()=>{
+ const {registry,index}=policy();delete registry.scope;delete registry.registryId;registry.registryId=crypto.createHash('sha256').update(JSON.stringify(registry)).digest('hex');
+ await assert.rejects(readLiquidGlassRegistry(registry,index.dataId,()=>{}),/DATA_INVALID/);
 });

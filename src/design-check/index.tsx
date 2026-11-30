@@ -1,3 +1,4 @@
+import {SkillCheckGate} from '../skills/shared/SkillCheckGate';
 import {AuditToast} from './AuditToast';
 import {Button} from './v3/ui-app/components/Button';
 import {V3Findings} from '../v3-audit/V3Findings';
@@ -24,6 +25,7 @@ import assets from "./assets";
 import skillSharedAssets from "../skills/shared/assets.json";
 import {SkillsPanel} from "../skills/layer-names/SkillsPanel";
 import {FigmaAuditSkill} from "../figma-audit/FigmaAuditSkill";
+import {GlassurSkill} from '../skills/glassur/GlassurSkill';
 import {ReglyphSkill} from "../skills/reglyph/ReglyphSkill";
 import { ProgressBarPilot } from './ProgressBarPilot';
 const { createProgressBarClient } = require('./progressbar-client');
@@ -33,7 +35,7 @@ const skillIcons = require("../skills/layer-names/assets");
 const textToolTitle = 'Проверка текстов';
 
 type Controller = ReturnType<typeof createDesignCheckController>;
-type DataOptions = { v3Client?:any; patternAuditClient?: any; taskPassportClient?: any; figmaAuditClient?: any; skillsClient?: any; reglyphClient?: any; statisticsClient?: any; auditStatisticsClient?: any; readContractData?: () => Promise<import('./ContractDataModal').ContractData> };
+type DataOptions = { v3Client?:any; patternAuditClient?: any; taskPassportClient?: any; figmaAuditClient?: any; skillsClient?: any; reglyphClient?: any; glassurClient?:any; statisticsClient?: any; auditStatisticsClient?: any; readContractData?: () => Promise<import('./ContractDataModal').ContractData> };
 type Slots = { setup?: HTMLElement; audit?: HTMLElement; auditDiagnostics?: HTMLElement; generation?: HTMLElement; patterns?: HTMLElement; texts?: HTMLElement };
 const readReasonLabels:Record<string,string>={'access-denied':'нет доступа','not-found-or-unpublished':'не найден или не опубликован',network:'ошибка соединения',timeout:'таймаут','invalid-response':'некорректный ответ',unavailable:'источник недоступен',cancelled:'чтение отменено',unknown:'причина не определена'};
 
@@ -211,6 +213,7 @@ function DesignCheckShell({ controller, slots, dataOptions }: { controller: Cont
   const pendingScope = useRef<{ name: string; audit: unknown; native: unknown; v3?:string|null } | null>(null);
   const [categoryId, setCategoryId] = useState<string | null>(null);
   const [reglyphOpenRequest,setReglyphOpenRequest]=useState(0);
+  const [glassurOpenRequest,setGlassurOpenRequest]=useState(0);
   function selectedScopeName() {
     const selection = document.getElementById('selection');
     if (selection?.dataset.validSelection === 'false') return '';
@@ -328,7 +331,9 @@ function DesignCheckShell({ controller, slots, dataOptions }: { controller: Cont
       onExampleCapture={controller.captureExample} />
   </footer>;
   const activeFindingCategory = categories.find((category: any) => category.id === activeCategoryId);
-  const v3Findings = v3 && <V3Findings onOpenGlyph26={dataOptions.reglyphClient?()=>{
+  const v3Findings = v3 && <V3Findings onOpenLiquidGlass={dataOptions.glassurClient&&v3.resultSettings?.pickerLabel==='iOS'?()=>{
+    if(dataOptions.glassurClient.openReview(v3.runId))setGlassurOpenRequest(value=>value+1);
+  }:undefined} onOpenGlyph26={dataOptions.reglyphClient?()=>{
     dataOptions.reglyphClient.openReview(v3.runId);setReglyphOpenRequest(value=>value+1);
   }:undefined} category={activeFindingCategory} client={dataOptions.v3Client} runId={v3.runId} stale={v3.stale}
     staleActionIds={v3.staleActionIds} busy={actionBusy} mutationAvailable={v3.result?.mutationAvailable===true}/>;
@@ -395,7 +400,8 @@ function DesignCheckShell({ controller, slots, dataOptions }: { controller: Cont
 
         </section>
         <section className="design-check-view-pane apollo-skills-screen" hidden={activeScreen !== 'skills'} aria-label="Тулзы">
-          <SkillsPanel client={dataOptions.skillsClient} scopeName={scope}>
+          <SkillCheckGate client={dataOptions.v3Client} state={v3} checks={[dataOptions.reglyphClient,dataOptions.glassurClient,dataOptions.skillsClient,dataOptions.figmaAuditClient,dataOptions.patternAuditClient].filter(Boolean)}><SkillsPanel client={dataOptions.skillsClient} scopeName={scope}>
+            {dataOptions.glassurClient && <GlassurSkill client={dataOptions.glassurClient} openRequest={glassurOpenRequest} />}
             {dataOptions.reglyphClient && <ReglyphSkill client={dataOptions.reglyphClient} openRequest={reglyphOpenRequest} />}
             {dataOptions.figmaAuditClient && <FigmaAuditSkill client={dataOptions.figmaAuditClient} />}
             {dataOptions.patternAuditClient && <PatternAuditSkill client={dataOptions.patternAuditClient} scopeName={scope} />}
@@ -412,7 +418,7 @@ function DesignCheckShell({ controller, slots, dataOptions }: { controller: Cont
               <img className="apollo-skill-chevron" src={skillIcons['chevron-right']} alt="" />
             </button>
             {dataOptions.taskPassportClient && <TaskPassportSkill client={dataOptions.taskPassportClient} />}
-          </SkillsPanel>
+          </SkillsPanel></SkillCheckGate>
           {v3 && <details className="apollo-sources apollo-text-diagnostics">
             <summary>Диагностика проверки текстов</summary>
             {failureHistory}

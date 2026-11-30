@@ -262,6 +262,7 @@ async function runOfflineComponentAudit(options:V3AuditRunOptions,index:OfflineA
     const node=await pending;guard();return node;
   };
   const liquidGlassFamilies=new Map<string,string>();
+  const patternCheck=require('../skills/shared/liquid-glass-patterns').createLiquidGlassPatternEvaluator(figma,options.liquidGlass?.registry,guard);
   timings?.start();
   await collectAuditTargets(options.selection,state,options.channel,traversal,{shellAuditEnabled:options.shellAuditEnabled,dependencyConcurrency:4},{
     getComponentKeyCached:getKey,buildNodeSegments,getNodeById,throwIfCancelled:guard,indexed:{
@@ -355,7 +356,12 @@ async function runOfflineComponentAudit(options:V3AuditRunOptions,index:OfflineA
     },
   }).finally(()=>timings?.finish());
   guard();
-  state.liquidGlassEntries=excludeResultNavigationBars(state.liquidGlassEntries,liquidGlassFamilies,traversal.sceneNodeById);
+  if(options.channel==='iOS')for(const node of traversal.sceneNodeById.values()){
+   guard();if(node.type!=='FRAME'||snapshot?.isVisible(node)===false)continue;
+   const assessment=await patternCheck.identify(node);guard();
+   if(assessment&&assessment.status!=='current')state.liquidGlassEntries.push({id:node.id,name:node.name,nodeType:node.type,pageName:getPageName(node),pathSegments:buildNodeSegments(node),fullPath:buildNodePath(node),componentKey:null,reference:null,relevance:'current',diffs:[],librarySource:assessment.source.library,liquidGlassStatus:assessment.status==='legacy'?'violation':'unknown',liquidGlassReason:assessment.reason,liquidGlassPatternId:assessment.ruleId,liquidGlassMatchBasis:'pattern',liquidGlassSource:'proxy-pattern'} as any);
+  }
+  state.liquidGlassEntries=excludeResultNavigationBars(state.liquidGlassEntries,liquidGlassFamilies,traversal.sceneNodeById,options.liquidGlass?.registry);
   state.relevanceBuckets.current=state.relevanceBuckets.current.filter(item=>!item.isLocal);
   options.onProgress({stage:'base',message:'Проверяем тему и шрифт страницы…'});
   const baseChecks=await checkPageBase(figma,options.channel,options.selection,guard,Array.from(traversal.sceneNodeById.values()),snapshot?.shouldSkipShared);guard();
@@ -389,7 +395,7 @@ async function runOfflineComponentAudit(options:V3AuditRunOptions,index:OfflineA
     },
   },true);guard();
   const liquidGlass={status:options.channel!=='iOS'?'not-applicable':options.liquidGlass?.registry?'connected':'unavailable',
-    error:options.liquidGlass?.error??null,registryId:options.liquidGlass?.registry?.registryId??null,localRules:['deleted-switch-name']};
+    error:options.liquidGlass?.error??null,registryId:options.liquidGlass?.registry?.registryId??null,localRules:[]};
   if(glyph26Services)for(const item of state.glyph26Entries)Object.assign(item,{glyph26Status:'warning',glyph26Reason:'service-pattern-required'});
   if(glyph26Services)for(const finding of glyph26Findings)if(finding.classification==='violation'){finding.classification='warning';finding.ruleId=glyph26RuleIds.manual;finding.reason='service-pattern-required';}
   const glyph26={status:!['iOS','Android'].includes(options.channel)?'not-applicable':!glyphCheck||glyph26Unknown.length?'incomplete':'complete',

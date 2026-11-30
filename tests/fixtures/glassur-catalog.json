@@ -1,0 +1,4648 @@
+{
+  "features": {
+    "sheetMigration": false
+  },
+  "targets": [
+    {
+      "id": "11417:3624",
+      "key": "f4be532c44c35b7630a7a76f44ff09f841627f17",
+      "name": "(n)Alert",
+      "library": "Продуктовые компоненты и пресеты АБМ · Liquid Glass",
+      "definitions": {
+        "Message#11537:39": {
+          "type": "BOOLEAN",
+          "defaultValue": true
+        },
+        "ViewType": {
+          "type": "VARIANT",
+          "defaultValue": "AlertMessage",
+          "variantOptions": [
+            "AlertMessage",
+            "AlertInput",
+            "AlertRating",
+            "AlertImage"
+          ]
+        }
+      },
+      "variants": [
+        {
+          "id": "11537:6830",
+          "key": "11303b6c72b88448e0c52dcc70ef22d732e3b557",
+          "name": "ViewType=AlertMessage",
+          "properties": {
+            "ViewType": "AlertMessage"
+          },
+          "width": 393,
+          "height": 852
+        },
+        {
+          "id": "11537:7020",
+          "key": "9b47bf5bd0ebf92ef178145d7135493c4c371102",
+          "name": "ViewType=AlertRating",
+          "properties": {
+            "ViewType": "AlertRating"
+          },
+          "width": 393,
+          "height": 852
+        },
+        {
+          "id": "11537:6850",
+          "key": "3c07c1593301ae1288f5f6f4569f70b76e2caa8f",
+          "name": "ViewType=AlertInput",
+          "properties": {
+            "ViewType": "AlertInput"
+          },
+          "width": 393,
+          "height": 852
+        },
+        {
+          "id": "11537:7030",
+          "key": "d46b1b6ce1fa829098a7a5f488186adc2e725b3c",
+          "name": "ViewType=AlertImage",
+          "properties": {
+            "ViewType": "AlertImage"
+          },
+          "width": 393,
+          "height": 852
+        }
+      ],
+      "defaultId": "11537:6830"
+    },
+    {
+      "id": "9035:11864",
+      "key": "cee56ba73dc601144b312b770623e59fc48b77b1",
+      "name": "(n)NavBar / Default",
+      "library": "Продуктовые компоненты и пресеты АБМ · Liquid Glass",
+      "definitions": {
+        "Buttons#9035:0": {
+          "type": "BOOLEAN",
+          "defaultValue": true
+        },
+        "Type": {
+          "type": "VARIANT",
+          "defaultValue": "Empty",
+          "variantOptions": [
+            "Empty",
+            "Title",
+            "TitleSubtitle",
+            "TitleSubtitleBadgeLeft",
+            "TitleSubtitleBadgeRight"
+          ]
+        },
+        "LongTitle": {
+          "type": "VARIANT",
+          "defaultValue": "False",
+          "variantOptions": [
+            "False",
+            "True"
+          ]
+        },
+        "👻 Scroll": {
+          "type": "VARIANT",
+          "defaultValue": "False",
+          "variantOptions": [
+            "False",
+            "True"
+          ]
+        },
+        "👻 SegmentedControl": {
+          "type": "VARIANT",
+          "defaultValue": "False",
+          "variantOptions": [
+            "True",
+            "False"
+          ]
+        }
+      },
+      "variants": [
+        {
+          "id": "9035:11863",
+          "key": "3b882e04febe4b7d4ab9f46a6f12d04f7f0dac29",
+          "name": "Type=Empty, LongTitle=False, 👻 Scroll=True, 👻 SegmentedControl=False",
+          "properties": {
+            "Type": "Empty",
+            "LongTitle": "False",
+            "👻 Scroll": "True",
+            "👻 SegmentedControl": "False"
+          },
+          "width": 393,
+          "height": 116
+        },
+        {
+          "id": "11263:1460",
+          "key": "d5b2402b96737f2ac71d38748cc5aad32a46c17c",
+          "name": "Type=Empty, LongTitle=False, 👻 Scroll=True, 👻 SegmentedControl=True",
+          "properties": {
+            "Type": "Empty",
+            "LongTitle": "False",
+            "👻 Scroll": "True",
+            "👻 SegmentedControl": "True"
+          },
+          "width": 393,
+          "height": 164
+        },
+        {
+          "id": "10860:17392",
+          "key": "f0b206538709853868f6413ecb7b7bc1c90ccfd5",
+          "name": "Type=Empty, LongTitle=True, 👻 Scroll=True, 👻 SegmentedControl=False",
+          "properties": {
+            "Type": "Empty",
+            "LongTitle": "True",
+            "👻 Scroll": "True",
+            "👻 SegmentedControl": "False"
+          },
+          "width": 393,
+          "height": 116
+        },
+        {
+          "id": "11263:781",
+          "key": "f76cb40ef86d132dcbd0de79b5c65bea4f3b6350",
+          "name": "Type=Empty, LongTitle=True, 👻 Scroll=True, 👻 SegmentedControl=True",
+          "properties": {
+            "Type": "Empty",
+            "LongTitle": "True",
+            "👻 Scroll": "True",
+            "👻 SegmentedControl": "True"
+          },
+          "width": 393,
+          "height": 164
+        },
+        {
+          "id": "10809:8958",
+          "key": "516c59aff88f2ad22b7a5584b53d8ea3b5193db3",
+          "name": "Type=Empty, LongTitle=False, 👻 Scroll=False, 👻 SegmentedControl=False",
+          "properties": {
+            "Type": "Empty",
+            "LongTitle": "False",
+            "👻 Scroll": "False",
+            "👻 SegmentedControl": "False"
+          },
+          "width": 393,
+          "height": 116
+        },
+        {
+          "id": "11263:1477",
+          "key": "a09fdc613a2b726245fbd9fb44dd977b76b71d78",
+          "name": "Type=Empty, LongTitle=False, 👻 Scroll=False, 👻 SegmentedControl=True",
+          "properties": {
+            "Type": "Empty",
+            "LongTitle": "False",
+            "👻 Scroll": "False",
+            "👻 SegmentedControl": "True"
+          },
+          "width": 393,
+          "height": 164
+        },
+        {
+          "id": "10860:16982",
+          "key": "6db6606af6bfb1f1cb9fc32b7bb2635bfafa900b",
+          "name": "Type=Empty, LongTitle=True, 👻 Scroll=False, 👻 SegmentedControl=False",
+          "properties": {
+            "Type": "Empty",
+            "LongTitle": "True",
+            "👻 Scroll": "False",
+            "👻 SegmentedControl": "False"
+          },
+          "width": 393,
+          "height": 116
+        },
+        {
+          "id": "11263:798",
+          "key": "3072adc3b3bbd8fcc95d6ae0b46a344862606220",
+          "name": "Type=Empty, LongTitle=True, 👻 Scroll=False, 👻 SegmentedControl=True",
+          "properties": {
+            "Type": "Empty",
+            "LongTitle": "True",
+            "👻 Scroll": "False",
+            "👻 SegmentedControl": "True"
+          },
+          "width": 393,
+          "height": 164
+        },
+        {
+          "id": "9056:7861",
+          "key": "534bfc05936955191eac2ebb0ebdd42a3a598376",
+          "name": "Type=Title, LongTitle=False, 👻 Scroll=True, 👻 SegmentedControl=False",
+          "properties": {
+            "Type": "Title",
+            "LongTitle": "False",
+            "👻 Scroll": "True",
+            "👻 SegmentedControl": "False"
+          },
+          "width": 393,
+          "height": 116
+        },
+        {
+          "id": "11263:1493",
+          "key": "11982bea344dbb56edc372718afcb5cf4776404e",
+          "name": "Type=Title, LongTitle=False, 👻 Scroll=True, 👻 SegmentedControl=True",
+          "properties": {
+            "Type": "Title",
+            "LongTitle": "False",
+            "👻 Scroll": "True",
+            "👻 SegmentedControl": "True"
+          },
+          "width": 393,
+          "height": 164
+        },
+        {
+          "id": "10860:17409",
+          "key": "54c7c2519f8e5335e3e14bab14cbaecd785b4e35",
+          "name": "Type=Title, LongTitle=True, 👻 Scroll=True, 👻 SegmentedControl=False",
+          "properties": {
+            "Type": "Title",
+            "LongTitle": "True",
+            "👻 Scroll": "True",
+            "👻 SegmentedControl": "False"
+          },
+          "width": 393,
+          "height": 116
+        },
+        {
+          "id": "11263:814",
+          "key": "31f0150027b8524647c55df517c0ba0f7cdb42dd",
+          "name": "Type=Title, LongTitle=True, 👻 Scroll=True, 👻 SegmentedControl=True",
+          "properties": {
+            "Type": "Title",
+            "LongTitle": "True",
+            "👻 Scroll": "True",
+            "👻 SegmentedControl": "True"
+          },
+          "width": 393,
+          "height": 164
+        },
+        {
+          "id": "10809:8977",
+          "key": "8c3d26f472440b96269dac190103cdfa4635de86",
+          "name": "Type=Title, LongTitle=False, 👻 Scroll=False, 👻 SegmentedControl=False",
+          "properties": {
+            "Type": "Title",
+            "LongTitle": "False",
+            "👻 Scroll": "False",
+            "👻 SegmentedControl": "False"
+          },
+          "width": 393,
+          "height": 116
+        },
+        {
+          "id": "11263:1510",
+          "key": "2d1821abe9931a8c8b2b6baa992998c91a2aa1c1",
+          "name": "Type=Title, LongTitle=False, 👻 Scroll=False, 👻 SegmentedControl=True",
+          "properties": {
+            "Type": "Title",
+            "LongTitle": "False",
+            "👻 Scroll": "False",
+            "👻 SegmentedControl": "True"
+          },
+          "width": 393,
+          "height": 164
+        },
+        {
+          "id": "10860:16999",
+          "key": "f71bc0c0ca1acc29335ea455704803f4d5b6efc7",
+          "name": "Type=Title, LongTitle=True, 👻 Scroll=False, 👻 SegmentedControl=False",
+          "properties": {
+            "Type": "Title",
+            "LongTitle": "True",
+            "👻 Scroll": "False",
+            "👻 SegmentedControl": "False"
+          },
+          "width": 393,
+          "height": 116
+        },
+        {
+          "id": "11263:831",
+          "key": "01167c08180bac9fa45c77de7ab13857d7f8831d",
+          "name": "Type=Title, LongTitle=True, 👻 Scroll=False, 👻 SegmentedControl=True",
+          "properties": {
+            "Type": "Title",
+            "LongTitle": "True",
+            "👻 Scroll": "False",
+            "👻 SegmentedControl": "True"
+          },
+          "width": 393,
+          "height": 164
+        },
+        {
+          "id": "9057:4616",
+          "key": "b7df45b0f180e98c4a704570fa1dcf14eccace98",
+          "name": "Type=TitleSubtitle, LongTitle=False, 👻 Scroll=True, 👻 SegmentedControl=False",
+          "properties": {
+            "Type": "TitleSubtitle",
+            "LongTitle": "False",
+            "👻 Scroll": "True",
+            "👻 SegmentedControl": "False"
+          },
+          "width": 393,
+          "height": 116
+        },
+        {
+          "id": "11263:1526",
+          "key": "2baf763b6f6d87c2d21693294aef48f3759a4a5d",
+          "name": "Type=TitleSubtitle, LongTitle=False, 👻 Scroll=True, 👻 SegmentedControl=True",
+          "properties": {
+            "Type": "TitleSubtitle",
+            "LongTitle": "False",
+            "👻 Scroll": "True",
+            "👻 SegmentedControl": "True"
+          },
+          "width": 393,
+          "height": 164
+        },
+        {
+          "id": "10860:17426",
+          "key": "7b736764c564ca3cf81cb54d8f62799c2329a3e2",
+          "name": "Type=TitleSubtitle, LongTitle=True, 👻 Scroll=True, 👻 SegmentedControl=False",
+          "properties": {
+            "Type": "TitleSubtitle",
+            "LongTitle": "True",
+            "👻 Scroll": "True",
+            "👻 SegmentedControl": "False"
+          },
+          "width": 393,
+          "height": 116
+        },
+        {
+          "id": "11263:847",
+          "key": "fd3a1b41f09532cc17cd34bc549e959caf05ec38",
+          "name": "Type=TitleSubtitle, LongTitle=True, 👻 Scroll=True, 👻 SegmentedControl=True",
+          "properties": {
+            "Type": "TitleSubtitle",
+            "LongTitle": "True",
+            "👻 Scroll": "True",
+            "👻 SegmentedControl": "True"
+          },
+          "width": 393,
+          "height": 164
+        },
+        {
+          "id": "10809:8996",
+          "key": "1720be93a6f502cb6d20dedcf9361f57b9c434a1",
+          "name": "Type=TitleSubtitle, LongTitle=False, 👻 Scroll=False, 👻 SegmentedControl=False",
+          "properties": {
+            "Type": "TitleSubtitle",
+            "LongTitle": "False",
+            "👻 Scroll": "False",
+            "👻 SegmentedControl": "False"
+          },
+          "width": 393,
+          "height": 116
+        },
+        {
+          "id": "11263:1543",
+          "key": "ceff3aadef5cd5c302d6a37f035b4178a649642b",
+          "name": "Type=TitleSubtitle, LongTitle=False, 👻 Scroll=False, 👻 SegmentedControl=True",
+          "properties": {
+            "Type": "TitleSubtitle",
+            "LongTitle": "False",
+            "👻 Scroll": "False",
+            "👻 SegmentedControl": "True"
+          },
+          "width": 393,
+          "height": 164
+        },
+        {
+          "id": "10860:17016",
+          "key": "b0bb5a77192cc9927f949615a9588b6dce1d498e",
+          "name": "Type=TitleSubtitle, LongTitle=True, 👻 Scroll=False, 👻 SegmentedControl=False",
+          "properties": {
+            "Type": "TitleSubtitle",
+            "LongTitle": "True",
+            "👻 Scroll": "False",
+            "👻 SegmentedControl": "False"
+          },
+          "width": 393,
+          "height": 116
+        },
+        {
+          "id": "11263:864",
+          "key": "84b11c61db103b3ad59ca1a90aa2b1720abcbf9b",
+          "name": "Type=TitleSubtitle, LongTitle=True, 👻 Scroll=False, 👻 SegmentedControl=True",
+          "properties": {
+            "Type": "TitleSubtitle",
+            "LongTitle": "True",
+            "👻 Scroll": "False",
+            "👻 SegmentedControl": "True"
+          },
+          "width": 393,
+          "height": 164
+        },
+        {
+          "id": "9057:4643",
+          "key": "bd74542f0e05779957bc62783cf554b366e1cec3",
+          "name": "Type=TitleSubtitleBadgeLeft, LongTitle=False, 👻 Scroll=True, 👻 SegmentedControl=False",
+          "properties": {
+            "Type": "TitleSubtitleBadgeLeft",
+            "LongTitle": "False",
+            "👻 Scroll": "True",
+            "👻 SegmentedControl": "False"
+          },
+          "width": 393,
+          "height": 116
+        },
+        {
+          "id": "11263:1559",
+          "key": "43ee76b878542e7b01d60b632b40f74893b01a18",
+          "name": "Type=TitleSubtitleBadgeLeft, LongTitle=False, 👻 Scroll=True, 👻 SegmentedControl=True",
+          "properties": {
+            "Type": "TitleSubtitleBadgeLeft",
+            "LongTitle": "False",
+            "👻 Scroll": "True",
+            "👻 SegmentedControl": "True"
+          },
+          "width": 393,
+          "height": 164
+        },
+        {
+          "id": "10860:17443",
+          "key": "7a65d06b2f68ea6ee985b9995d5837d591b02fdb",
+          "name": "Type=TitleSubtitleBadgeLeft, LongTitle=True, 👻 Scroll=True, 👻 SegmentedControl=False",
+          "properties": {
+            "Type": "TitleSubtitleBadgeLeft",
+            "LongTitle": "True",
+            "👻 Scroll": "True",
+            "👻 SegmentedControl": "False"
+          },
+          "width": 393,
+          "height": 116
+        },
+        {
+          "id": "11263:880",
+          "key": "c7f61cbee53a83b9ec8221503af7a036c9c8c3a0",
+          "name": "Type=TitleSubtitleBadgeLeft, LongTitle=True, 👻 Scroll=True, 👻 SegmentedControl=True",
+          "properties": {
+            "Type": "TitleSubtitleBadgeLeft",
+            "LongTitle": "True",
+            "👻 Scroll": "True",
+            "👻 SegmentedControl": "True"
+          },
+          "width": 393,
+          "height": 164
+        },
+        {
+          "id": "10809:9015",
+          "key": "6cca485686650a0b9c4e8c7272bc2a8d4982a14f",
+          "name": "Type=TitleSubtitleBadgeLeft, LongTitle=False, 👻 Scroll=False, 👻 SegmentedControl=False",
+          "properties": {
+            "Type": "TitleSubtitleBadgeLeft",
+            "LongTitle": "False",
+            "👻 Scroll": "False",
+            "👻 SegmentedControl": "False"
+          },
+          "width": 393,
+          "height": 116
+        },
+        {
+          "id": "11263:1576",
+          "key": "eb97b78bb19b9f5f631d762d2bec48ed2c741bfe",
+          "name": "Type=TitleSubtitleBadgeLeft, LongTitle=False, 👻 Scroll=False, 👻 SegmentedControl=True",
+          "properties": {
+            "Type": "TitleSubtitleBadgeLeft",
+            "LongTitle": "False",
+            "👻 Scroll": "False",
+            "👻 SegmentedControl": "True"
+          },
+          "width": 393,
+          "height": 164
+        },
+        {
+          "id": "10860:17033",
+          "key": "4112299107fef0700dd037f875aa2cf24b4db4ab",
+          "name": "Type=TitleSubtitleBadgeLeft, LongTitle=True, 👻 Scroll=False, 👻 SegmentedControl=False",
+          "properties": {
+            "Type": "TitleSubtitleBadgeLeft",
+            "LongTitle": "True",
+            "👻 Scroll": "False",
+            "👻 SegmentedControl": "False"
+          },
+          "width": 393,
+          "height": 116
+        },
+        {
+          "id": "11263:897",
+          "key": "3aba1d30fe6622f24a891acd0fae8d2cb7f659d6",
+          "name": "Type=TitleSubtitleBadgeLeft, LongTitle=True, 👻 Scroll=False, 👻 SegmentedControl=True",
+          "properties": {
+            "Type": "TitleSubtitleBadgeLeft",
+            "LongTitle": "True",
+            "👻 Scroll": "False",
+            "👻 SegmentedControl": "True"
+          },
+          "width": 393,
+          "height": 164
+        },
+        {
+          "id": "9057:4668",
+          "key": "62a58bde71eb15fd47378bc8521236ffd11395b8",
+          "name": "Type=TitleSubtitleBadgeRight, LongTitle=False, 👻 Scroll=True, 👻 SegmentedControl=False",
+          "properties": {
+            "Type": "TitleSubtitleBadgeRight",
+            "LongTitle": "False",
+            "👻 Scroll": "True",
+            "👻 SegmentedControl": "False"
+          },
+          "width": 393,
+          "height": 116
+        },
+        {
+          "id": "11263:1592",
+          "key": "b1ba017045bd487ae1b478ac5851ce67522a06a0",
+          "name": "Type=TitleSubtitleBadgeRight, LongTitle=False, 👻 Scroll=True, 👻 SegmentedControl=True",
+          "properties": {
+            "Type": "TitleSubtitleBadgeRight",
+            "LongTitle": "False",
+            "👻 Scroll": "True",
+            "👻 SegmentedControl": "True"
+          },
+          "width": 393,
+          "height": 164
+        },
+        {
+          "id": "10860:17460",
+          "key": "f08fdce51a7624e52c48f16b69e1a8fff9b24f56",
+          "name": "Type=TitleSubtitleBadgeRight, LongTitle=True, 👻 Scroll=True, 👻 SegmentedControl=False",
+          "properties": {
+            "Type": "TitleSubtitleBadgeRight",
+            "LongTitle": "True",
+            "👻 Scroll": "True",
+            "👻 SegmentedControl": "False"
+          },
+          "width": 393,
+          "height": 116
+        },
+        {
+          "id": "11263:913",
+          "key": "5358e35e64c49ee260f5b2645923020a42dc4bda",
+          "name": "Type=TitleSubtitleBadgeRight, LongTitle=True, 👻 Scroll=True, 👻 SegmentedControl=True",
+          "properties": {
+            "Type": "TitleSubtitleBadgeRight",
+            "LongTitle": "True",
+            "👻 Scroll": "True",
+            "👻 SegmentedControl": "True"
+          },
+          "width": 393,
+          "height": 164
+        },
+        {
+          "id": "10809:9034",
+          "key": "b58ffdcab5e47eff673ecfadac0051205da821ec",
+          "name": "Type=TitleSubtitleBadgeRight, LongTitle=False, 👻 Scroll=False, 👻 SegmentedControl=False",
+          "properties": {
+            "Type": "TitleSubtitleBadgeRight",
+            "LongTitle": "False",
+            "👻 Scroll": "False",
+            "👻 SegmentedControl": "False"
+          },
+          "width": 393,
+          "height": 116
+        },
+        {
+          "id": "11263:1609",
+          "key": "7a367e640d387a1435014df88659dcf2e6eccba2",
+          "name": "Type=TitleSubtitleBadgeRight, LongTitle=False, 👻 Scroll=False, 👻 SegmentedControl=True",
+          "properties": {
+            "Type": "TitleSubtitleBadgeRight",
+            "LongTitle": "False",
+            "👻 Scroll": "False",
+            "👻 SegmentedControl": "True"
+          },
+          "width": 393,
+          "height": 164
+        },
+        {
+          "id": "10860:16734",
+          "key": "6ad7ee55e1f76c5b728c68d129aaaf99db7100df",
+          "name": "Type=TitleSubtitleBadgeRight, LongTitle=True, 👻 Scroll=False, 👻 SegmentedControl=False",
+          "properties": {
+            "Type": "TitleSubtitleBadgeRight",
+            "LongTitle": "True",
+            "👻 Scroll": "False",
+            "👻 SegmentedControl": "False"
+          },
+          "width": 393,
+          "height": 116
+        },
+        {
+          "id": "11263:930",
+          "key": "576abf31e3c2ff7edee13e2f0acff6443215e766",
+          "name": "Type=TitleSubtitleBadgeRight, LongTitle=True, 👻 Scroll=False, 👻 SegmentedControl=True",
+          "properties": {
+            "Type": "TitleSubtitleBadgeRight",
+            "LongTitle": "True",
+            "👻 Scroll": "False",
+            "👻 SegmentedControl": "True"
+          },
+          "width": 393,
+          "height": 164
+        }
+      ],
+      "defaultId": "10809:8958"
+    },
+    {
+      "id": "11270:808",
+      "key": "c4d0453bb48aff0aaaed1f8122167d3338ae0440",
+      "name": "(n)NavBar / Modal",
+      "library": "Продуктовые компоненты и пресеты АБМ · Liquid Glass",
+      "definitions": {
+        "Type": {
+          "type": "VARIANT",
+          "defaultValue": "Empty",
+          "variantOptions": [
+            "Empty",
+            "Title",
+            "TitleSubtitle"
+          ]
+        },
+        "👻 Scroll": {
+          "type": "VARIANT",
+          "defaultValue": "False",
+          "variantOptions": [
+            "False",
+            "True"
+          ]
+        }
+      },
+      "variants": [
+        {
+          "id": "11270:809",
+          "key": "624eb73b4e2bee3bd5e81db7061ec89ae9b74198",
+          "name": "Type=Empty, 👻 Scroll=True",
+          "properties": {
+            "Type": "Empty",
+            "👻 Scroll": "True"
+          },
+          "width": 393,
+          "height": 116
+        },
+        {
+          "id": "11270:879",
+          "key": "179643eaeec75b9a5b09e12e089b154c981b1f14",
+          "name": "Type=Empty, 👻 Scroll=False",
+          "properties": {
+            "Type": "Empty",
+            "👻 Scroll": "False"
+          },
+          "width": 393,
+          "height": 116
+        },
+        {
+          "id": "11270:945",
+          "key": "71c6d4891696860bf7b47c108abfc7c866e812f3",
+          "name": "Type=Title, 👻 Scroll=True",
+          "properties": {
+            "Type": "Title",
+            "👻 Scroll": "True"
+          },
+          "width": 393,
+          "height": 116
+        },
+        {
+          "id": "11270:1015",
+          "key": "dc719701e791970675ba5f1b703ac92c2117c4b7",
+          "name": "Type=Title, 👻 Scroll=False",
+          "properties": {
+            "Type": "Title",
+            "👻 Scroll": "False"
+          },
+          "width": 393,
+          "height": 116
+        },
+        {
+          "id": "11270:1081",
+          "key": "6d5ba7e4755b043c515f30e3668077f03d590e70",
+          "name": "Type=TitleSubtitle, 👻 Scroll=True",
+          "properties": {
+            "Type": "TitleSubtitle",
+            "👻 Scroll": "True"
+          },
+          "width": 393,
+          "height": 116
+        },
+        {
+          "id": "11270:1151",
+          "key": "b9ed73a794eda7f737f562e5b2d5605d13824d77",
+          "name": "Type=TitleSubtitle, 👻 Scroll=False",
+          "properties": {
+            "Type": "TitleSubtitle",
+            "👻 Scroll": "False"
+          },
+          "width": 393,
+          "height": 116
+        }
+      ],
+      "defaultId": "11270:879"
+    },
+    {
+      "id": "9544:6958",
+      "key": "6cc059866423e58d9efb9fb3349567c52361f696",
+      "name": "(n)Keyboard",
+      "library": "Продуктовые компоненты и пресеты АБМ · Liquid Glass",
+      "definitions": {
+        "TopBar#9557:0": {
+          "type": "BOOLEAN",
+          "defaultValue": true
+        },
+        "Type": {
+          "type": "VARIANT",
+          "defaultValue": "alphabetic",
+          "variantOptions": [
+            "punctuation",
+            "numeric",
+            "alphabetic",
+            "email"
+          ]
+        }
+      },
+      "variants": [
+        {
+          "id": "9544:6957",
+          "key": "029801606822a420fd0df235284c0582cbee7def",
+          "name": "Type=alphabetic",
+          "properties": {
+            "Type": "alphabetic"
+          },
+          "width": 393,
+          "height": 341
+        },
+        {
+          "id": "9544:6956",
+          "key": "7f0622bd6eca44f58539db6baffbd5d26950f059",
+          "name": "Type=punctuation",
+          "properties": {
+            "Type": "punctuation"
+          },
+          "width": 393,
+          "height": 341
+        },
+        {
+          "id": "11065:1214",
+          "key": "3563826d99e40abd9ea043bd0e17b916aa6b04dc",
+          "name": "Type=email",
+          "properties": {
+            "Type": "email"
+          },
+          "width": 393,
+          "height": 341
+        },
+        {
+          "id": "9544:6955",
+          "key": "7e6eb20d1fa7f49c1170a4a4bf9e9cbe445c1a7f",
+          "name": "Type=numeric",
+          "properties": {
+            "Type": "numeric"
+          },
+          "width": 393,
+          "height": 341
+        }
+      ],
+      "defaultId": "9544:6957"
+    },
+    {
+      "id": "9088:1598",
+      "key": "c22853a9141da109b05e3192650dc91a5be6f4e4",
+      "name": "(n)SegmentedControl",
+      "library": "Продуктовые компоненты и пресеты АБМ · Liquid Glass",
+      "definitions": {
+        "Segments": {
+          "type": "VARIANT",
+          "defaultValue": "2",
+          "variantOptions": [
+            "2",
+            "3",
+            "4",
+            "5"
+          ]
+        }
+      },
+      "variants": [
+        {
+          "id": "9088:1588",
+          "key": "58d317c690bd3fd8936a27a5bfa7e94a6bb770c8",
+          "name": "Segments=2",
+          "properties": {
+            "Segments": "2"
+          },
+          "width": 393,
+          "height": 48
+        },
+        {
+          "id": "9088:1597",
+          "key": "c39425147cd623598657733bdc7f205545e730e7",
+          "name": "Segments=3",
+          "properties": {
+            "Segments": "3"
+          },
+          "width": 393,
+          "height": 48
+        },
+        {
+          "id": "9088:1768",
+          "key": "e5852f310e72149ce3d0dd5fdcb0c7f8d649e4cb",
+          "name": "Segments=4",
+          "properties": {
+            "Segments": "4"
+          },
+          "width": 393,
+          "height": 48
+        },
+        {
+          "id": "9088:1776",
+          "key": "c9288fa3d43408539381c830e13a0980391b2bdd",
+          "name": "Segments=5",
+          "properties": {
+            "Segments": "5"
+          },
+          "width": 393,
+          "height": 48
+        }
+      ],
+      "defaultId": "9088:1588"
+    },
+    {
+      "id": "10241:1733",
+      "key": "ad2adef525270848e85cd184746a39bc002a07f7",
+      "name": "Presets / TabBar",
+      "library": "Продуктовые компоненты и пресеты АБМ · Liquid Glass",
+      "definitions": {
+        "👻 Type": {
+          "type": "VARIANT",
+          "defaultValue": "Default",
+          "variantOptions": [
+            "Default",
+            "Holding",
+            "LPR"
+          ]
+        },
+        "👻 Scroll": {
+          "type": "VARIANT",
+          "defaultValue": "False",
+          "variantOptions": [
+            "False",
+            "True"
+          ]
+        }
+      },
+      "variants": [
+        {
+          "id": "10241:1734",
+          "key": "5bc18206ef832f062bd48da0fc71c8f207d981bb",
+          "name": "👻 Type=Default, 👻 Scroll=False",
+          "properties": {
+            "👻 Type": "Default",
+            "👻 Scroll": "False"
+          },
+          "width": 393,
+          "height": 95
+        },
+        {
+          "id": "10796:2592",
+          "key": "ba504f36596ee15abfe081f8dd7cde5dbaa0c93f",
+          "name": "👻 Type=Default, 👻 Scroll=True",
+          "properties": {
+            "👻 Type": "Default",
+            "👻 Scroll": "True"
+          },
+          "width": 393,
+          "height": 95
+        },
+        {
+          "id": "10358:1288",
+          "key": "d2a8f4892bb33e538cc1f12191cea2f9c3cf06b6",
+          "name": "👻 Type=LPR, 👻 Scroll=False",
+          "properties": {
+            "👻 Type": "LPR",
+            "👻 Scroll": "False"
+          },
+          "width": 393,
+          "height": 95
+        },
+        {
+          "id": "10796:2602",
+          "key": "8b2491f072686774272f94c23f05a8e259de6ffe",
+          "name": "👻 Type=LPR, 👻 Scroll=True",
+          "properties": {
+            "👻 Type": "LPR",
+            "👻 Scroll": "True"
+          },
+          "width": 393,
+          "height": 95
+        },
+        {
+          "id": "10241:1754",
+          "key": "be70ec888f290316e4ffa55b509a397ea3c1d022",
+          "name": "👻 Type=Holding, 👻 Scroll=False",
+          "properties": {
+            "👻 Type": "Holding",
+            "👻 Scroll": "False"
+          },
+          "width": 393,
+          "height": 95
+        },
+        {
+          "id": "10796:2612",
+          "key": "fbb0495096fd061a3611aaa27bc5adfa941ab1f3",
+          "name": "👻 Type=Holding, 👻 Scroll=True",
+          "properties": {
+            "👻 Type": "Holding",
+            "👻 Scroll": "True"
+          },
+          "width": 393,
+          "height": 95
+        }
+      ],
+      "defaultId": "10241:1734"
+    },
+    {
+      "id": "9085:2135",
+      "key": "12f3ac9f1db3235165c53b60bb41a9af6686f546",
+      "name": "(n)Toggle",
+      "library": "Продуктовые компоненты и пресеты АБМ · Liquid Glass",
+      "definitions": {
+        "Show AX Label#9085:3": {
+          "type": "BOOLEAN",
+          "defaultValue": true
+        },
+        "IsSelected": {
+          "type": "VARIANT",
+          "defaultValue": "True",
+          "variantOptions": [
+            "True",
+            "False"
+          ]
+        },
+        "IsEnabled": {
+          "type": "VARIANT",
+          "defaultValue": "True",
+          "variantOptions": [
+            "True",
+            "False"
+          ]
+        }
+      },
+      "variants": [
+        {
+          "id": "9085:2134",
+          "key": "f50e2919049614b49e1d520ba9d4d17824e0e2bd",
+          "name": "IsSelected=True, IsEnabled=True",
+          "properties": {
+            "IsSelected": "True",
+            "IsEnabled": "True"
+          },
+          "width": 64,
+          "height": 28
+        },
+        {
+          "id": "12569:3046",
+          "key": "988db611f39798e61ebc776f8514e20e26f1ffdb",
+          "name": "IsSelected=True, IsEnabled=False",
+          "properties": {
+            "IsSelected": "True",
+            "IsEnabled": "False"
+          },
+          "width": 64,
+          "height": 28
+        },
+        {
+          "id": "9085:2133",
+          "key": "344c04f21485b855c946707915af3f09a7142fc7",
+          "name": "IsSelected=False, IsEnabled=True",
+          "properties": {
+            "IsSelected": "False",
+            "IsEnabled": "True"
+          },
+          "width": 64,
+          "height": 28
+        },
+        {
+          "id": "12569:3055",
+          "key": "07ae420e5df1a965eca3c21ea289a65fbcc1307f",
+          "name": "IsSelected=False, IsEnabled=False",
+          "properties": {
+            "IsSelected": "False",
+            "IsEnabled": "False"
+          },
+          "width": 64,
+          "height": 28
+        }
+      ],
+      "defaultId": "9085:2134"
+    },
+    {
+      "id": "110611:33476",
+      "key": "dd134e78b30b144f5fa9471e40367f51d7a1128d",
+      "name": "ResultScreen",
+      "library": "iOS · Modules",
+      "fileKey": "S1MywyqXOFripEsvMJ1zrz",
+      "definitions": {
+        "LottieView#117425:0": {
+          "type": "BOOLEAN",
+          "defaultValue": false
+        },
+        "CloseButton#121984:0": {
+          "type": "BOOLEAN",
+          "defaultValue": true
+        },
+        "👻 Preset": {
+          "type": "VARIANT",
+          "defaultValue": "Default",
+          "variantOptions": [
+            "AutoPayment",
+            "SBP",
+            "SBPAndCommission",
+            "Success",
+            "SuccessAndActionButtons",
+            "Transfer",
+            "TransferAndCommission",
+            "Error",
+            "Default"
+          ]
+        },
+        "BlurEffect": {
+          "type": "VARIANT",
+          "defaultValue": "default",
+          "variantOptions": [
+            "default",
+            "systemThickMaterial"
+          ]
+        },
+        "👻 LiquidGlassEffect": {
+          "type": "VARIANT",
+          "defaultValue": "False",
+          "variantOptions": [
+            "False",
+            "True"
+          ]
+        }
+      },
+      "defaultId": "121776:19624",
+      "variants": [
+        {
+          "id": "121776:19624",
+          "key": "b4f1f06675c453138aee62db4cd3fc7acba85f36",
+          "name": "👻 Preset=Default, BlurEffect=default, 👻 LiquidGlassEffect=True",
+          "properties": {
+            "👻 Preset": "Default",
+            "BlurEffect": "default",
+            "👻 LiquidGlassEffect": "True"
+          },
+          "width": 375,
+          "height": 812
+        },
+        {
+          "id": "121776:19632",
+          "key": "55be11d2386e16bbbd0a1b6ffaf2182b181dad7c",
+          "name": "👻 Preset=SBPAndCommission, BlurEffect=default, 👻 LiquidGlassEffect=True",
+          "properties": {
+            "👻 Preset": "SBPAndCommission",
+            "BlurEffect": "default",
+            "👻 LiquidGlassEffect": "True"
+          },
+          "width": 375,
+          "height": 812
+        },
+        {
+          "id": "121776:19640",
+          "key": "d080b7411a1cf33e19b2134468c4189f5eb1d81f",
+          "name": "👻 Preset=SBP, BlurEffect=default, 👻 LiquidGlassEffect=True",
+          "properties": {
+            "👻 Preset": "SBP",
+            "BlurEffect": "default",
+            "👻 LiquidGlassEffect": "True"
+          },
+          "width": 375,
+          "height": 812
+        },
+        {
+          "id": "121776:19648",
+          "key": "8c290aa757e692ce69226142d668fb333ba3b932",
+          "name": "👻 Preset=TransferAndCommission, BlurEffect=default, 👻 LiquidGlassEffect=True",
+          "properties": {
+            "👻 Preset": "TransferAndCommission",
+            "BlurEffect": "default",
+            "👻 LiquidGlassEffect": "True"
+          },
+          "width": 375,
+          "height": 812
+        },
+        {
+          "id": "121776:19656",
+          "key": "94985951b6506a175169d00ffc9a3d7487e881cc",
+          "name": "👻 Preset=Transfer, BlurEffect=default, 👻 LiquidGlassEffect=True",
+          "properties": {
+            "👻 Preset": "Transfer",
+            "BlurEffect": "default",
+            "👻 LiquidGlassEffect": "True"
+          },
+          "width": 375,
+          "height": 812
+        },
+        {
+          "id": "121776:19664",
+          "key": "274bee22fbef6771dfc8011fc81bde2e3b64bcf6",
+          "name": "👻 Preset=AutoPayment, BlurEffect=default, 👻 LiquidGlassEffect=True",
+          "properties": {
+            "👻 Preset": "AutoPayment",
+            "BlurEffect": "default",
+            "👻 LiquidGlassEffect": "True"
+          },
+          "width": 375,
+          "height": 812
+        },
+        {
+          "id": "121776:19672",
+          "key": "8de20e7f6fd889501e86066e02fa0f24d8ec146e",
+          "name": "👻 Preset=SuccessAndActionButtons, BlurEffect=default, 👻 LiquidGlassEffect=True",
+          "properties": {
+            "👻 Preset": "SuccessAndActionButtons",
+            "BlurEffect": "default",
+            "👻 LiquidGlassEffect": "True"
+          },
+          "width": 375,
+          "height": 812
+        },
+        {
+          "id": "121776:19680",
+          "key": "0a323e53b4d182e41fa28c1fbfec08aba50d304b",
+          "name": "👻 Preset=Success, BlurEffect=default, 👻 LiquidGlassEffect=True",
+          "properties": {
+            "👻 Preset": "Success",
+            "BlurEffect": "default",
+            "👻 LiquidGlassEffect": "True"
+          },
+          "width": 375,
+          "height": 812
+        },
+        {
+          "id": "121776:19688",
+          "key": "5f1bf6aaac902486a55d9ef8652e923ecea1dc68",
+          "name": "👻 Preset=Error, BlurEffect=default, 👻 LiquidGlassEffect=True",
+          "properties": {
+            "👻 Preset": "Error",
+            "BlurEffect": "default",
+            "👻 LiquidGlassEffect": "True"
+          },
+          "width": 375,
+          "height": 812
+        },
+        {
+          "id": "121776:19695",
+          "key": "0992c26d31e4ffec74f791dd0d016c4731b68fcd",
+          "name": "👻 Preset=Default, BlurEffect=systemThickMaterial, 👻 LiquidGlassEffect=True",
+          "properties": {
+            "👻 Preset": "Default",
+            "BlurEffect": "systemThickMaterial",
+            "👻 LiquidGlassEffect": "True"
+          },
+          "width": 375,
+          "height": 812
+        },
+        {
+          "id": "121776:19703",
+          "key": "5609601263a4efae1871125403b68bbb23f8b8da",
+          "name": "👻 Preset=SBPAndCommission, BlurEffect=systemThickMaterial, 👻 LiquidGlassEffect=True",
+          "properties": {
+            "👻 Preset": "SBPAndCommission",
+            "BlurEffect": "systemThickMaterial",
+            "👻 LiquidGlassEffect": "True"
+          },
+          "width": 375,
+          "height": 812
+        },
+        {
+          "id": "121776:19711",
+          "key": "093769ff54542c8c2ffe9f3dd9aa077369b6c5d5",
+          "name": "👻 Preset=SBP, BlurEffect=systemThickMaterial, 👻 LiquidGlassEffect=True",
+          "properties": {
+            "👻 Preset": "SBP",
+            "BlurEffect": "systemThickMaterial",
+            "👻 LiquidGlassEffect": "True"
+          },
+          "width": 375,
+          "height": 812
+        },
+        {
+          "id": "121776:19719",
+          "key": "52a7ffd76cf505626f602a83497b56ff202a0dc1",
+          "name": "👻 Preset=TransferAndCommission, BlurEffect=systemThickMaterial, 👻 LiquidGlassEffect=True",
+          "properties": {
+            "👻 Preset": "TransferAndCommission",
+            "BlurEffect": "systemThickMaterial",
+            "👻 LiquidGlassEffect": "True"
+          },
+          "width": 375,
+          "height": 812
+        },
+        {
+          "id": "121776:19727",
+          "key": "010bacd8b25d1e0d6464ca59b32e32a9421c34cb",
+          "name": "👻 Preset=Transfer, BlurEffect=systemThickMaterial, 👻 LiquidGlassEffect=True",
+          "properties": {
+            "👻 Preset": "Transfer",
+            "BlurEffect": "systemThickMaterial",
+            "👻 LiquidGlassEffect": "True"
+          },
+          "width": 375,
+          "height": 812
+        },
+        {
+          "id": "121776:19735",
+          "key": "ac6538503ce75bac2a17c2296248e0802d5b7900",
+          "name": "👻 Preset=AutoPayment, BlurEffect=systemThickMaterial, 👻 LiquidGlassEffect=True",
+          "properties": {
+            "👻 Preset": "AutoPayment",
+            "BlurEffect": "systemThickMaterial",
+            "👻 LiquidGlassEffect": "True"
+          },
+          "width": 375,
+          "height": 812
+        },
+        {
+          "id": "121776:19743",
+          "key": "bb6938103448808a36bea504cb185713d88f624f",
+          "name": "👻 Preset=SuccessAndActionButtons, BlurEffect=systemThickMaterial, 👻 LiquidGlassEffect=True",
+          "properties": {
+            "👻 Preset": "SuccessAndActionButtons",
+            "BlurEffect": "systemThickMaterial",
+            "👻 LiquidGlassEffect": "True"
+          },
+          "width": 375,
+          "height": 812
+        },
+        {
+          "id": "121776:19751",
+          "key": "b51267d3b3f2bf8eeead84024970a245370540f8",
+          "name": "👻 Preset=Success, BlurEffect=systemThickMaterial, 👻 LiquidGlassEffect=True",
+          "properties": {
+            "👻 Preset": "Success",
+            "BlurEffect": "systemThickMaterial",
+            "👻 LiquidGlassEffect": "True"
+          },
+          "width": 375,
+          "height": 812
+        },
+        {
+          "id": "121776:19759",
+          "key": "b4d8a1619dc4dc7bebde6ae5d928aef8df5f5f09",
+          "name": "👻 Preset=Error, BlurEffect=systemThickMaterial, 👻 LiquidGlassEffect=True",
+          "properties": {
+            "👻 Preset": "Error",
+            "BlurEffect": "systemThickMaterial",
+            "👻 LiquidGlassEffect": "True"
+          },
+          "width": 375,
+          "height": 812
+        }
+      ]
+    }
+  ],
+  "sources": [
+    {
+      "key": "90cccd270b983b15f57c140b8d65a2aa4875f43e",
+      "name": "(n)Alert",
+      "family": "alerts",
+      "library": "iOS · Views",
+      "variants": [
+        {
+          "key": "176fa93000ab37cde1ded26403eff20676b38198",
+          "properties": {
+            "ViewType": "AlertMessage"
+          }
+        },
+        {
+          "key": "4e5a1293e646e8cd6f116bbe45ee8a3b462ca1c3",
+          "properties": {
+            "ViewType": "AlertInput"
+          }
+        },
+        {
+          "key": "e1cba5926c593aa3037a1eb0f2624fe49636f24f",
+          "properties": {
+            "ViewType": "AlertRating"
+          }
+        },
+        {
+          "key": "3a461abf86eaf1d416c5daeb4acf8d6e03164dee",
+          "properties": {
+            "ViewType": "AlertImage"
+          }
+        }
+      ]
+    },
+    {
+      "key": "c8a826001cce9c58d983fdbb3ec8e984d5d6c96e",
+      "name": "(n)AlertMessage",
+      "family": "alerts",
+      "library": "iOS · Views",
+      "variants": [
+        {
+          "key": "6bd684d4fd6e679e72ea7a09b317da4499d2b4b7",
+          "properties": {
+            "Message": "True",
+            "Count of Actions": "1 Value",
+            "Theme": "Light"
+          }
+        },
+        {
+          "key": "60dcf6471520a27b37a54cf7dd8d67b3382ab54c",
+          "properties": {
+            "Message": "False",
+            "Count of Actions": "1 Value",
+            "Theme": "Light"
+          }
+        },
+        {
+          "key": "70ac9bf7d77f33f7667ef4f63834aae4bfb9c2d5",
+          "properties": {
+            "Message": "True",
+            "Count of Actions": "2 Values",
+            "Theme": "Light"
+          }
+        },
+        {
+          "key": "ccd374e1d246a393db50c08c36e3157bf95dcb18",
+          "properties": {
+            "Message": "False",
+            "Count of Actions": "2 Values",
+            "Theme": "Light"
+          }
+        },
+        {
+          "key": "9f15271600bd3ed1c8dd85518a9f7209e00f3af4",
+          "properties": {
+            "Message": "True",
+            "Count of Actions": "3 Values",
+            "Theme": "Light"
+          }
+        },
+        {
+          "key": "3923f29d5b2ce529008e7f480e55f0a65ea1d341",
+          "properties": {
+            "Message": "False",
+            "Count of Actions": "3 Values",
+            "Theme": "Light"
+          }
+        },
+        {
+          "key": "e85aa2c1aefaaec3217ffc53bbc86c7e6ed1293f",
+          "properties": {
+            "Message": "True",
+            "Count of Actions": "1 Value",
+            "Theme": "Dark"
+          }
+        },
+        {
+          "key": "d1ee71584565bb666678732cae432d3556a02ab1",
+          "properties": {
+            "Message": "False",
+            "Count of Actions": "1 Value",
+            "Theme": "Dark"
+          }
+        },
+        {
+          "key": "27e9d4693b4a6532fa8adb045b0c0903a5ae9bcf",
+          "properties": {
+            "Message": "True",
+            "Count of Actions": "2 Values",
+            "Theme": "Dark"
+          }
+        },
+        {
+          "key": "40d0a4b7dc925717136f90153e915fc192930c00",
+          "properties": {
+            "Message": "False",
+            "Count of Actions": "2 Values",
+            "Theme": "Dark"
+          }
+        },
+        {
+          "key": "107d60c82b6d568a12e845da0aa8c745e71a6e95",
+          "properties": {
+            "Message": "True",
+            "Count of Actions": "3 Values",
+            "Theme": "Dark"
+          }
+        },
+        {
+          "key": "e28a7a554732e2dc751d500199244d357b4c4dea",
+          "properties": {
+            "Message": "False",
+            "Count of Actions": "3 Values",
+            "Theme": "Dark"
+          }
+        }
+      ]
+    },
+    {
+      "key": "d31e36ee7e3f35dcd00efbe9e0cc2af4842a4578",
+      "name": "(n)AlertInput",
+      "family": "alerts",
+      "library": "iOS · Views",
+      "variants": [
+        {
+          "key": "7a4da1671cf494265da84a7773026c629b818a9a",
+          "properties": {
+            "Message": "True",
+            "Placeholder State": "Default",
+            "Theme": "Light"
+          }
+        },
+        {
+          "key": "214320b017cc9828f7e962e357dece4425022866",
+          "properties": {
+            "Message": "True",
+            "Placeholder State": "Filled",
+            "Theme": "Light"
+          }
+        },
+        {
+          "key": "2a80cba9e68053c09088e5dc440f6a4614aa5abf",
+          "properties": {
+            "Message": "False",
+            "Placeholder State": "Default",
+            "Theme": "Light"
+          }
+        },
+        {
+          "key": "b3eeac59ff2eb09d9a709a30dab5e02348b7a394",
+          "properties": {
+            "Message": "False",
+            "Placeholder State": "Filled",
+            "Theme": "Light"
+          }
+        },
+        {
+          "key": "7940202923acd6fa4ccb53094f23790dbd831ae5",
+          "properties": {
+            "Message": "True",
+            "Placeholder State": "Default",
+            "Theme": "Dark"
+          }
+        },
+        {
+          "key": "436a7973528fa1c807a093510dbd563e4876de02",
+          "properties": {
+            "Message": "True",
+            "Placeholder State": "Filled",
+            "Theme": "Dark"
+          }
+        },
+        {
+          "key": "1156234c42afca18bba255c64058aaf4fcea32a1",
+          "properties": {
+            "Message": "False",
+            "Placeholder State": "Default",
+            "Theme": "Dark"
+          }
+        },
+        {
+          "key": "ade28094cbe8c96a974d523943fcc3bbb99a1a2a",
+          "properties": {
+            "Message": "False",
+            "Placeholder State": "Filled",
+            "Theme": "Dark"
+          }
+        }
+      ]
+    },
+    {
+      "key": "c8390e39a0230190dd49b6e23858dd5719eda268",
+      "name": "(n)AlertRating",
+      "family": "alerts",
+      "library": "iOS · Views",
+      "variants": [
+        {
+          "key": "5c35f818037ccfec1d60d93597b7f2be0448589c",
+          "properties": {
+            "Rating State": "Default",
+            "Count of Actions": "2 Values",
+            "Theme": "Light"
+          }
+        },
+        {
+          "key": "65d5e6839a5f5acb99a1e69ea9a580dc7a5b21d4",
+          "properties": {
+            "Rating State": "Default",
+            "Count of Actions": "1 Values",
+            "Theme": "Light"
+          }
+        },
+        {
+          "key": "25941c0cc6fd5699bebc912e82d58db8c18ac92c",
+          "properties": {
+            "Rating State": "Filled",
+            "Count of Actions": "2 Values",
+            "Theme": "Light"
+          }
+        },
+        {
+          "key": "b4fcf9cf98680f8e230cfa9a4441cb77abe7412f",
+          "properties": {
+            "Rating State": "Rating State5",
+            "Count of Actions": "1 Values",
+            "Theme": "Light"
+          }
+        },
+        {
+          "key": "f702a23ba1e532f7a1e4604e2a27c38e65f33b5e",
+          "properties": {
+            "Rating State": "Send",
+            "Count of Actions": "2 Values",
+            "Theme": "Light"
+          }
+        },
+        {
+          "key": "785ceb32a3521482662d5cb2215c221c9966212a",
+          "properties": {
+            "Rating State": "Send",
+            "Count of Actions": "1 Values",
+            "Theme": "Light"
+          }
+        },
+        {
+          "key": "90eb43ffd3ab14f40a89c49ffe3ce874cf527e45",
+          "properties": {
+            "Rating State": "Default",
+            "Count of Actions": "2 Values",
+            "Theme": "Dark"
+          }
+        },
+        {
+          "key": "d593da48caf47747541e1abae759e571d82d41f4",
+          "properties": {
+            "Rating State": "Default",
+            "Count of Actions": "1 Values",
+            "Theme": "Dark"
+          }
+        },
+        {
+          "key": "0f4a488e5d738bb8d849981a91d1a374317d7374",
+          "properties": {
+            "Rating State": "Filled",
+            "Count of Actions": "2 Values",
+            "Theme": "Dark"
+          }
+        },
+        {
+          "key": "2dc2dfe7ed4428d3ba7970728485feca02d8cb99",
+          "properties": {
+            "Rating State": "Rating State5",
+            "Count of Actions": "1 Values",
+            "Theme": "Dark"
+          }
+        },
+        {
+          "key": "186a7c242d6f0fba17ac2259d44b75753ca6626b",
+          "properties": {
+            "Rating State": "Send",
+            "Count of Actions": "2 Values",
+            "Theme": "Dark"
+          }
+        },
+        {
+          "key": "c92b74108921e5e3b389bfc0b00cacef228694c8",
+          "properties": {
+            "Rating State": "Send",
+            "Count of Actions": "1 Values",
+            "Theme": "Dark"
+          }
+        }
+      ]
+    },
+    {
+      "key": "718ddc676bbf1d2381dbd0c08774f3e85d8b79fb",
+      "name": "(n)AlertImage",
+      "family": "alerts",
+      "library": "iOS · Views",
+      "variants": [
+        {
+          "key": "eedc5b9605b0fdbf1eb785e49817be75a421b33c",
+          "properties": {
+            "Message": "True",
+            "Count of Actions": "3 Values",
+            "Theme": "Light"
+          }
+        },
+        {
+          "key": "86093a944c030d9ce483dab510b2c7bc7b49eecd",
+          "properties": {
+            "Message": "False",
+            "Count of Actions": "3 Values",
+            "Theme": "Light"
+          }
+        },
+        {
+          "key": "2fc769da9d39bd8585720c8366361c50db077b92",
+          "properties": {
+            "Message": "True",
+            "Count of Actions": "3 Values",
+            "Theme": "Dark"
+          }
+        },
+        {
+          "key": "a7c3af49e19792e49902ef446af8b2f40b782400",
+          "properties": {
+            "Message": "False",
+            "Count of Actions": "3 Values",
+            "Theme": "Dark"
+          }
+        }
+      ]
+    },
+    {
+      "key": "51e7714f7ffd6c06f354ebf3cf79092d8726cc7a",
+      "name": "(n)Toast ",
+      "family": "alerts",
+      "library": "iOS · Views",
+      "variants": [
+        {
+          "key": "51e7714f7ffd6c06f354ebf3cf79092d8726cc7a",
+          "properties": null
+        }
+      ]
+    },
+    {
+      "key": "f8a8ba211321a315455c756dae0f640e69bdf055",
+      "name": "TabBarV2 ABM",
+      "family": "tabbars",
+      "library": "iOS · Controls",
+      "variants": [
+        {
+          "key": "931bd1740ea3e00e288e048d0f0c368002a434d2",
+          "properties": {
+            "👻 Type": "default",
+            "👻 SelectedTab": "1"
+          }
+        },
+        {
+          "key": "9fae7394659c4a6c818cef3fc157cac1bce2ee97",
+          "properties": {
+            "👻 Type": "default",
+            "👻 SelectedTab": "2"
+          }
+        },
+        {
+          "key": "88424420772f0535d913117ad544fdfb76aad27c",
+          "properties": {
+            "👻 Type": "default",
+            "👻 SelectedTab": "3"
+          }
+        },
+        {
+          "key": "7651a8feb8673f5798eb4d3cab8942cfb3e1f3cc",
+          "properties": {
+            "👻 Type": "default",
+            "👻 SelectedTab": "4"
+          }
+        },
+        {
+          "key": "9ecbbe69186b21dd8931dac5a04a63423709808e",
+          "properties": {
+            "👻 Type": "default",
+            "👻 SelectedTab": "5"
+          }
+        },
+        {
+          "key": "fafdd7b85275df8dc1a2e893144bf74e02ba556a",
+          "properties": {
+            "👻 Type": "LPR",
+            "👻 SelectedTab": "1"
+          }
+        },
+        {
+          "key": "3c04343d05325ac1f16efcdf1405783bbfa71fd9",
+          "properties": {
+            "👻 Type": "LPR",
+            "👻 SelectedTab": "2"
+          }
+        },
+        {
+          "key": "e583c4958cccd84d0ede4d1cf7f130d8ed51af9d",
+          "properties": {
+            "👻 Type": "LPR",
+            "👻 SelectedTab": "3"
+          }
+        },
+        {
+          "key": "8153cfacf170ec76c3fd59528052ab7cbca77551",
+          "properties": {
+            "👻 Type": "Holding",
+            "👻 SelectedTab": "1"
+          }
+        },
+        {
+          "key": "bfabee3845805ec60fb5bc96c9d74eeb1a7735a4",
+          "properties": {
+            "👻 Type": "Holding",
+            "👻 SelectedTab": "2"
+          }
+        },
+        {
+          "key": "6d96c17110a2beee8c971203416b364cda1aa34a",
+          "properties": {
+            "👻 Type": "Holding",
+            "👻 SelectedTab": "3"
+          }
+        },
+        {
+          "key": "5e6b1860ce9c060890e759d06fcad64eac18c167",
+          "properties": {
+            "👻 Type": "LPR",
+            "👻 SelectedTab": "4"
+          }
+        },
+        {
+          "key": "c7bb6b9208bcd613b88d96381359a040706464fa",
+          "properties": {
+            "👻 Type": "LPR",
+            "👻 SelectedTab": "5"
+          }
+        }
+      ]
+    },
+    {
+      "key": "ef5db8137e0079aa3ab24a3a1d8fdd1e997bab97",
+      "name": "TabBarV2",
+      "family": "tabbars",
+      "library": "iOS · Controls",
+      "variants": [
+        {
+          "key": "1d138855b71dd4b54436c6b6eb71ca0f24565829",
+          "properties": {
+            "👻 showEvent": "false"
+          }
+        },
+        {
+          "key": "a05514d3217c3bc19d3828e8c7e10f7597f673f9",
+          "properties": {
+            "👻 showEvent": "true"
+          }
+        }
+      ]
+    },
+    {
+      "key": "d2f928b1c81a6039ff97b83dde9b2574fc5de59e",
+      "name": "🔁 (n)TabBar",
+      "family": "tabbars",
+      "library": "iOS · Controls",
+      "variants": [
+        {
+          "key": "cf3d17940a223f0955b2262aa72dc8311603cc64",
+          "properties": {
+            "👻 ActiveTab": "1",
+            "👻 App": "AM"
+          }
+        },
+        {
+          "key": "d6cfcfa639bfa533a4eeb8c72c4b3b596c1126ed",
+          "properties": {
+            "👻 ActiveTab": "2",
+            "👻 App": "AM"
+          }
+        },
+        {
+          "key": "c8ba2600bc549eae7b089f01ed24c4c3277025d4",
+          "properties": {
+            "👻 ActiveTab": "3",
+            "👻 App": "AM"
+          }
+        },
+        {
+          "key": "06fbb30c2654c5560c206c5fc2a70998f1461f79",
+          "properties": {
+            "👻 ActiveTab": "4",
+            "👻 App": "AM"
+          }
+        },
+        {
+          "key": "0384c3c7e979c9fed2017c59eb78da249389ba9f",
+          "properties": {
+            "👻 ActiveTab": "5",
+            "👻 App": "AM"
+          }
+        },
+        {
+          "key": "8b8533e1da7bcb6b93a73e1277bed59e31e6f628",
+          "properties": {
+            "👻 ActiveTab": "1",
+            "👻 App": "Investments"
+          }
+        },
+        {
+          "key": "eb61b9af3797226ec9b14981ae3a126a7dcca1ca",
+          "properties": {
+            "👻 ActiveTab": "2",
+            "👻 App": "Investments"
+          }
+        },
+        {
+          "key": "01c9f7762693fe401f2bb22fea1d967e9277ac24",
+          "properties": {
+            "👻 ActiveTab": "3",
+            "👻 App": "Investments"
+          }
+        },
+        {
+          "key": "684dc597174ac0ad68485f2786f712641aa1aac0",
+          "properties": {
+            "👻 ActiveTab": "4",
+            "👻 App": "Investments"
+          }
+        },
+        {
+          "key": "e3bab08bd92f989371b0204bc985139e7b930c44",
+          "properties": {
+            "👻 ActiveTab": "5",
+            "👻 App": "Investments"
+          }
+        },
+        {
+          "key": "34c8f5214b860b1483ec36353c08a320a951afed",
+          "properties": {
+            "👻 ActiveTab": "1",
+            "👻 App": "ABM"
+          }
+        },
+        {
+          "key": "05e6905f5e265c9febb92e14b2d45abb9e687fba",
+          "properties": {
+            "👻 ActiveTab": "2",
+            "👻 App": "ABM"
+          }
+        },
+        {
+          "key": "8e1d1d9ccf53e0595ef394053306418f72b37737",
+          "properties": {
+            "👻 ActiveTab": "3",
+            "👻 App": "ABM"
+          }
+        },
+        {
+          "key": "2f4fe1f600221553f8a8958ec0a82c5f0f740c66",
+          "properties": {
+            "👻 ActiveTab": "4",
+            "👻 App": "ABM"
+          }
+        },
+        {
+          "key": "c1bfc17fd1b092fbe9f1e28de262482d2304f2fa",
+          "properties": {
+            "👻 ActiveTab": "5",
+            "👻 App": "ABM"
+          }
+        }
+      ]
+    },
+    {
+      "key": "3ae55d27c7f8ef135fe7e359299ca4c491165752",
+      "name": "(n)TabBar",
+      "family": "tabbars",
+      "library": "iOS · Controls",
+      "variants": [
+        {
+          "key": "3ae55d27c7f8ef135fe7e359299ca4c491165752",
+          "properties": null
+        }
+      ]
+    },
+    {
+      "key": "a1d3a6a24501532c3bfa7ab24e229b408b65ad5a",
+      "name": "(n)TabBar / ⚙ AM",
+      "family": "tabbars",
+      "library": "iOS · Controls",
+      "variants": [
+        {
+          "key": "a1d3a6a24501532c3bfa7ab24e229b408b65ad5a",
+          "properties": null
+        }
+      ]
+    },
+    {
+      "key": "150c83fd3c4d29f2a3a91e16ce319042add8874e",
+      "name": "(n)TabBar / ⚙ ABM",
+      "family": "tabbars",
+      "library": "iOS · Controls",
+      "variants": [
+        {
+          "key": "150c83fd3c4d29f2a3a91e16ce319042add8874e",
+          "properties": null
+        }
+      ]
+    },
+    {
+      "key": "186dbc109ee5c7ffc69303011cea4179de7676ac",
+      "name": "(n)TabBar / ⚙ Investments",
+      "family": "tabbars",
+      "library": "iOS · Controls",
+      "variants": [
+        {
+          "key": "186dbc109ee5c7ffc69303011cea4179de7676ac",
+          "properties": null
+        }
+      ]
+    },
+    {
+      "key": "63ebc76450fc4eca2e3580eeec8951336937c046",
+      "name": "NavigationBar / Default",
+      "family": "navigation-bars",
+      "library": "iOS · Controls",
+      "variants": [
+        {
+          "key": "e9fa622380a1877bd23de47543239336e1fdcb22",
+          "properties": {
+            "Type": "Empty",
+            "Actions": "Empty",
+            "Theme": "Dynamic",
+            "Usecase": "PageHeader"
+          }
+        },
+        {
+          "key": "360d22b64a310a186b7193cd5039dd097d0acc03",
+          "properties": {
+            "Type": "Empty",
+            "Actions": "1 Icon",
+            "Theme": "Dynamic",
+            "Usecase": "PageHeader"
+          }
+        },
+        {
+          "key": "a795caa559f08f11fabf5a4709b33eac82e7f336",
+          "properties": {
+            "Type": "Empty",
+            "Actions": "2 Icons",
+            "Theme": "Dynamic",
+            "Usecase": "PageHeader"
+          }
+        },
+        {
+          "key": "06a35193a5797f4f56e49aae4295ad9beb72eb62",
+          "properties": {
+            "Type": "Empty",
+            "Actions": "TextAction",
+            "Theme": "Dynamic",
+            "Usecase": "PageHeader"
+          }
+        },
+        {
+          "key": "9af23eb97f72a7eedd7fbc6a6f6dc924963402d7",
+          "properties": {
+            "Type": "Title",
+            "Actions": "Empty",
+            "Theme": "Dynamic",
+            "Usecase": "PageHeader"
+          }
+        },
+        {
+          "key": "00cde5bd6514ac3e04e288f04747045ba1995c10",
+          "properties": {
+            "Type": "Title",
+            "Actions": "1 Icon",
+            "Theme": "Dynamic",
+            "Usecase": "PageHeader"
+          }
+        },
+        {
+          "key": "7f389343fbac17b232e960ad9c2f8139b602086e",
+          "properties": {
+            "Type": "Title",
+            "Actions": "2 Icons",
+            "Theme": "Dynamic",
+            "Usecase": "PageHeader"
+          }
+        },
+        {
+          "key": "b6e80dedf8711042dec11abafdc7682a644f47b7",
+          "properties": {
+            "Type": "Title",
+            "Actions": "TextAction",
+            "Theme": "Dynamic",
+            "Usecase": "PageHeader"
+          }
+        },
+        {
+          "key": "821390580c5cb5c68700018fe65c98f5065f7684",
+          "properties": {
+            "Type": "TitleSubtitle",
+            "Actions": "Empty",
+            "Theme": "Dynamic",
+            "Usecase": "PageHeader"
+          }
+        },
+        {
+          "key": "1c7c6d864c0b9d41f7ddc4d6e04f57a69c9bbc7c",
+          "properties": {
+            "Type": "TitleSubtitle",
+            "Actions": "1 Icon",
+            "Theme": "Dynamic",
+            "Usecase": "PageHeader"
+          }
+        },
+        {
+          "key": "6d7f9fab4c7f1d00e39af5c46f904c6b24baa513",
+          "properties": {
+            "Type": "TitleSubtitle",
+            "Actions": "2 Icons",
+            "Theme": "Dynamic",
+            "Usecase": "PageHeader"
+          }
+        },
+        {
+          "key": "e5fca1a4701785b20a362eeaa5a2c2f856d46524",
+          "properties": {
+            "Type": "TitleSubtitle",
+            "Actions": "TextAction",
+            "Theme": "Dynamic",
+            "Usecase": "PageHeader"
+          }
+        },
+        {
+          "key": "61a13a685ca2ada8967f916ab53d60f74563eeb1",
+          "properties": {
+            "Type": "TitleSubtitleBadgeLeft",
+            "Actions": "Empty",
+            "Theme": "Dynamic",
+            "Usecase": "PageHeader"
+          }
+        },
+        {
+          "key": "db4daee8601a25a3f9a7bea46c5a7aba4d8e9e35",
+          "properties": {
+            "Type": "TitleSubtitleBadgeLeft",
+            "Actions": "1 Icon",
+            "Theme": "Dynamic",
+            "Usecase": "PageHeader"
+          }
+        },
+        {
+          "key": "bc72b018a13dc85b774bd0229de84cefbbccd869",
+          "properties": {
+            "Type": "TitleSubtitleBadgeLeft",
+            "Actions": "2 Icons",
+            "Theme": "Dynamic",
+            "Usecase": "PageHeader"
+          }
+        },
+        {
+          "key": "97bde68e39bdfe139de15baa85e43c12e7381298",
+          "properties": {
+            "Type": "TitleSubtitleBadgeLeft",
+            "Actions": "TextAction",
+            "Theme": "Dynamic",
+            "Usecase": "PageHeader"
+          }
+        },
+        {
+          "key": "6d5da23c79e384e60396ab3a6c108fd07aa4bc64",
+          "properties": {
+            "Type": "SegmentControl",
+            "Actions": "Empty",
+            "Theme": "Dynamic",
+            "Usecase": "PageHeader"
+          }
+        },
+        {
+          "key": "7153eeb56c89e78b889c19a543c96572388f0e52",
+          "properties": {
+            "Type": "SegmentControl",
+            "Actions": "1 Icon",
+            "Theme": "Dynamic",
+            "Usecase": "PageHeader"
+          }
+        },
+        {
+          "key": "e901c8507d7623d5f7b3e54f46a378b9521db6c8",
+          "properties": {
+            "Type": "TitleSubtitleBadgeRight",
+            "Actions": "Empty",
+            "Theme": "Dynamic",
+            "Usecase": "PageHeader"
+          }
+        },
+        {
+          "key": "91e2ccbd343e79ebc1555cd3788b1419fc1c5df1",
+          "properties": {
+            "Type": "TitleSubtitleBadgeRight",
+            "Actions": "1 Icon",
+            "Theme": "Dynamic",
+            "Usecase": "PageHeader"
+          }
+        },
+        {
+          "key": "b5835cf719ae0fd649ca82f31f5a1b35fde151e0",
+          "properties": {
+            "Type": "TitleSubtitleBadgeRight",
+            "Actions": "2 Icons",
+            "Theme": "Dynamic",
+            "Usecase": "PageHeader"
+          }
+        },
+        {
+          "key": "fa1695def27093166c07fa4cec848e9b2b43fed1",
+          "properties": {
+            "Type": "Stories",
+            "Actions": "Empty",
+            "Theme": "Dynamic",
+            "Usecase": "Component"
+          }
+        },
+        {
+          "key": "611df3776a83a35af2c0394b368858d59ee8deba",
+          "properties": {
+            "Type": "Stories",
+            "Actions": "1 Icon",
+            "Theme": "Dynamic",
+            "Usecase": "Component"
+          }
+        },
+        {
+          "key": "27b207ade30967b5f9e170bbebf1b4f94023a8c8",
+          "properties": {
+            "Type": "Stories",
+            "Actions": "TextAction",
+            "Theme": "Dynamic",
+            "Usecase": "Component"
+          }
+        },
+        {
+          "key": "3d0dcadfd51d1344559da46d2b0daccb2a51435e",
+          "properties": {
+            "Type": "Empty",
+            "Actions": "Empty",
+            "Theme": "Static",
+            "Usecase": "PageHeader"
+          }
+        },
+        {
+          "key": "637edd9775d1eab57aedad4557399e4f12486f5d",
+          "properties": {
+            "Type": "Empty",
+            "Actions": "1 Icon",
+            "Theme": "Static",
+            "Usecase": "PageHeader"
+          }
+        },
+        {
+          "key": "bb4dadf4c188b69c863889fb9bb62f920e590e4b",
+          "properties": {
+            "Type": "Empty",
+            "Actions": "2 Icons",
+            "Theme": "Static",
+            "Usecase": "PageHeader"
+          }
+        },
+        {
+          "key": "82a2c06012bb7d15b563e1a149db3effa1a757e5",
+          "properties": {
+            "Type": "Empty",
+            "Actions": "TextAction",
+            "Theme": "Static",
+            "Usecase": "PageHeader"
+          }
+        },
+        {
+          "key": "303435a601094ee8cdd6eb7cb1579dd61622bb1d",
+          "properties": {
+            "Type": "Title",
+            "Actions": "Empty",
+            "Theme": "Static",
+            "Usecase": "PageHeader"
+          }
+        },
+        {
+          "key": "832563f295642984d6e8d968ffde578518d55559",
+          "properties": {
+            "Type": "Title",
+            "Actions": "1 Icon",
+            "Theme": "Static",
+            "Usecase": "PageHeader"
+          }
+        },
+        {
+          "key": "e08f7a6887851c5ecaf6d9da4f7105cac43f3efa",
+          "properties": {
+            "Type": "Title",
+            "Actions": "2 Icons",
+            "Theme": "Static",
+            "Usecase": "PageHeader"
+          }
+        },
+        {
+          "key": "bde5e68d2208c7525589f82271696d284603a256",
+          "properties": {
+            "Type": "Title",
+            "Actions": "TextAction",
+            "Theme": "Static",
+            "Usecase": "PageHeader"
+          }
+        },
+        {
+          "key": "235b356b434cbd6545f81cb2ba6f09a7796f4d6d",
+          "properties": {
+            "Type": "Stories",
+            "Actions": "Empty",
+            "Theme": "Static",
+            "Usecase": "Component"
+          }
+        },
+        {
+          "key": "0150e145ce6b773424edd21a8c6d2907948311b0",
+          "properties": {
+            "Type": "Stories",
+            "Actions": "1 Icon",
+            "Theme": "Static",
+            "Usecase": "Component"
+          }
+        },
+        {
+          "key": "6bde109dafc45011db7c622cba15ecf650c39697",
+          "properties": {
+            "Type": "Stories",
+            "Actions": "TextAction",
+            "Theme": "Static",
+            "Usecase": "Component"
+          }
+        }
+      ]
+    },
+    {
+      "key": "77c445f317d8357563aa26774162e1d9a7468f17",
+      "name": "NavigationBar / Modal",
+      "family": "navigation-bars",
+      "library": "iOS · Controls",
+      "variants": [
+        {
+          "key": "662e4b36ce344e2a43c284abaaf95e5011aefaf5",
+          "properties": {
+            "Type": "Empty",
+            "Theme": "Light",
+            "UseCases": "PageHeader"
+          }
+        },
+        {
+          "key": "0a9f35a177a48e9885bd011b6d07cdd5136f56a8",
+          "properties": {
+            "Type": "Title",
+            "Theme": "Light",
+            "UseCases": "PageHeader"
+          }
+        },
+        {
+          "key": "b9cd3670e17b5af8819d6f0d4113ef8c336e792e",
+          "properties": {
+            "Type": "TitleSubtitle",
+            "Theme": "Light",
+            "UseCases": "PageHeader"
+          }
+        },
+        {
+          "key": "dc87683540ab0e7c27f6cb72af9086fe37115424",
+          "properties": {
+            "Type": "Actions",
+            "Theme": "Light",
+            "UseCases": "PageHeader"
+          }
+        },
+        {
+          "key": "910ff30d5d181346825c04e84b53cd36ebc68957",
+          "properties": {
+            "Type": "Search",
+            "Theme": "Light",
+            "UseCases": "PageHeader"
+          }
+        },
+        {
+          "key": "3a13dd23b00f5ae7cd4a7fe1bdb9c3a23a111484",
+          "properties": {
+            "Type": "Empty",
+            "Theme": "Static",
+            "UseCases": "PageHeader"
+          }
+        },
+        {
+          "key": "e3f7304c58ffbc1d4b11961baa29ba45248522e6",
+          "properties": {
+            "Type": "Stories",
+            "Theme": "Static",
+            "UseCases": "Component"
+          }
+        }
+      ]
+    },
+    {
+      "key": "cb36704b6a173c7b5e427ecce10b93c4be43c911",
+      "name": "NavigationBar / MapHeader",
+      "family": "navigation-bars",
+      "library": "iOS · Controls",
+      "variants": [
+        {
+          "key": "990e53510b5d20484a18665d0fdc9ddcc5b3f3b4",
+          "properties": {
+            "Type": "ActionOnly",
+            "Style": "Back",
+            "Theme": "Light",
+            "State": "Open"
+          }
+        },
+        {
+          "key": "c41efe0b2f5e3e6bb995446d5a3fe02117d2a8cb",
+          "properties": {
+            "Type": "ActionOnly",
+            "Style": "Back",
+            "Theme": "Light",
+            "State": "Merged"
+          }
+        },
+        {
+          "key": "7b4d22dcfcd99d5f2175521eea9d97351b83d62d",
+          "properties": {
+            "Type": "Text",
+            "Style": "Back",
+            "Theme": "Light",
+            "State": "Merged"
+          }
+        },
+        {
+          "key": "1f6343522b44e05b9704d873ba77cfcd0f10c337",
+          "properties": {
+            "Type": "ActionOnly",
+            "Style": "Collapse",
+            "Theme": "Light",
+            "State": "Open"
+          }
+        },
+        {
+          "key": "6cd2a241498c4ecb787e86f3b72a77c50f825fa2",
+          "properties": {
+            "Type": "ActionOnly",
+            "Style": "Collapse",
+            "Theme": "Light",
+            "State": "Merged"
+          }
+        },
+        {
+          "key": "2b80a33ebec2964965def7d3b720962bd4a9f8f4",
+          "properties": {
+            "Type": "Text",
+            "Style": "Collapse",
+            "Theme": "Light",
+            "State": "Merged"
+          }
+        },
+        {
+          "key": "172e80125608f07d59eaf3d1d2596ece7c406508",
+          "properties": {
+            "Type": "ActionOnly",
+            "Style": "Close",
+            "Theme": "Light",
+            "State": "Open"
+          }
+        },
+        {
+          "key": "650fc152d781d905611a8712695bbac66fcc6916",
+          "properties": {
+            "Type": "ActionOnly",
+            "Style": "Close",
+            "Theme": "Light",
+            "State": "Merged"
+          }
+        },
+        {
+          "key": "05c9d3b7fcbce9cd8207ccd9d0e6551df2bf1f7b",
+          "properties": {
+            "Type": "Text",
+            "Style": "Close",
+            "Theme": "Light",
+            "State": "Merged"
+          }
+        },
+        {
+          "key": "c0d9d12e1185827780c1497391419d7e3860488a",
+          "properties": {
+            "Type": "Search",
+            "Style": "1 action",
+            "Theme": "Light",
+            "State": "Open"
+          }
+        },
+        {
+          "key": "b1b93da2d5c53ba80546b4cebe12268b14f84b12",
+          "properties": {
+            "Type": "Search",
+            "Style": "1 action",
+            "Theme": "Light",
+            "State": "Merged"
+          }
+        },
+        {
+          "key": "ff036e4b437d01d5171a6e3808e67deed64869ee",
+          "properties": {
+            "Type": "Search",
+            "Style": "NoAction",
+            "Theme": "Light",
+            "State": "Open"
+          }
+        },
+        {
+          "key": "ca20cf6052f58a381d70023a51983028da7cd928",
+          "properties": {
+            "Type": "Search",
+            "Style": "NoAction",
+            "Theme": "Light",
+            "State": "Merged"
+          }
+        },
+        {
+          "key": "d71f88a10c078f5e423b20957ce72575efb2c8f8",
+          "properties": {
+            "Type": "Search+Workload",
+            "Style": "NoAction",
+            "Theme": "Light",
+            "State": "Open"
+          }
+        },
+        {
+          "key": "3b5c48d9312160fddfef24a391ddb07c37075aa8",
+          "properties": {
+            "Type": "Search+Workload",
+            "Style": "NoAction",
+            "Theme": "Light",
+            "State": "Merged"
+          }
+        }
+      ]
+    },
+    {
+      "key": "8c8ae4e7db5243b1409559c3833f20ce71553100",
+      "name": "NavigationBar / Template",
+      "family": "navigation-bars",
+      "library": "iOS · Controls",
+      "variants": [
+        {
+          "key": "05885e2e9d31658402c58eaa9ae0e3fed62259da",
+          "properties": {
+            "Type": "SegmentControl",
+            "Page": "Default"
+          }
+        },
+        {
+          "key": "f15fb01ee4b93bf5e9523f2d8f6d84f7c52d23b5",
+          "properties": {
+            "Type": "SegmentControl + Search",
+            "Page": "Modal"
+          }
+        },
+        {
+          "key": "838c5ffe4e38ec409e04db0caea8ed8e092570a8",
+          "properties": {
+            "Type": "Searh",
+            "Page": "Default"
+          }
+        },
+        {
+          "key": "421befaf84a9b4e7967cda567365a93930993399",
+          "properties": {
+            "Type": "SegmentControl",
+            "Page": "Modal"
+          }
+        },
+        {
+          "key": "a771fe0c4c79da8cdd6c49ec9e02cf671080a7f6",
+          "properties": {
+            "Type": "Searh",
+            "Page": "Modal"
+          }
+        },
+        {
+          "key": "bcbdba50743a6bc0b2eba8b095a54fe30d511805",
+          "properties": {
+            "Type": "Payments",
+            "Page": "Default"
+          }
+        }
+      ]
+    },
+    {
+      "key": "864e50494144d5cc1bb2d4b79a75ec07825943c0",
+      "name": "(n)Keyboard",
+      "family": "keyboards",
+      "library": "iOS · Views",
+      "variants": [
+        {
+          "key": "48378b4b41af1fc017a10156317efab13663b9d7",
+          "properties": {
+            "Type": "alphabetic"
+          }
+        },
+        {
+          "key": "2f134362515a4d38e42e285bd1dd6fee8ebbbbab",
+          "properties": {
+            "Type": "numeric"
+          }
+        },
+        {
+          "key": "ba04efe2c83cfc6fcb1d303a3f3db6d7ba4b93d6",
+          "properties": {
+            "Type": "punctuation"
+          }
+        }
+      ]
+    },
+    {
+      "key": "f1a3dc0af632cb70b557117ac3c727352d19dfdd",
+      "name": "(n)SegmentedControl",
+      "family": "segmented",
+      "library": "iOS · Views",
+      "variants": [
+        {
+          "key": "0616db2fa3401b351c7a9c71f3a9bed998e3dfce",
+          "properties": {
+            "Count of Options": "2 Values",
+            "Separator": "True",
+            "Theme": "Light"
+          }
+        },
+        {
+          "key": "38a799c068820f3e9f4016288e1f3ee35b982801",
+          "properties": {
+            "Count of Options": "3 Values",
+            "Separator": "True",
+            "Theme": "Light"
+          }
+        },
+        {
+          "key": "8f18963e0380fe1bf0c4f5a876a6e3e334359996",
+          "properties": {
+            "Count of Options": "4 Values",
+            "Separator": "True",
+            "Theme": "Light"
+          }
+        },
+        {
+          "key": "6b26f66015d04247f5e6634e025416ce152f18be",
+          "properties": {
+            "Count of Options": "5 Values",
+            "Separator": "True",
+            "Theme": "Light"
+          }
+        },
+        {
+          "key": "1956844985f76f4f74f30e4b9694f038f5addb98",
+          "properties": {
+            "Count of Options": "2 Values",
+            "Separator": "True",
+            "Theme": "Dark"
+          }
+        },
+        {
+          "key": "c6f7042fd3a73bbead20d9da0005900bb27e1f3b",
+          "properties": {
+            "Count of Options": "3 Values",
+            "Separator": "True",
+            "Theme": "Dark"
+          }
+        },
+        {
+          "key": "cdc5e244146e3bafa5f9a414c46d1c678725ce59",
+          "properties": {
+            "Count of Options": "4 Values",
+            "Separator": "True",
+            "Theme": "Dark"
+          }
+        },
+        {
+          "key": "a68a6ba605c534205c03cd25ef23be95f6a911a3",
+          "properties": {
+            "Count of Options": "5 Values",
+            "Separator": "True",
+            "Theme": "Dark"
+          }
+        },
+        {
+          "key": "94c7806a35b119b4ccf5a6bb4c215998c69b32f3",
+          "properties": {
+            "Count of Options": "2 Values",
+            "Separator": "False",
+            "Theme": "Light"
+          }
+        },
+        {
+          "key": "0c5976f54696503a8d91f99b20abc9f3ada2828e",
+          "properties": {
+            "Count of Options": "3 Values",
+            "Separator": "False",
+            "Theme": "Light"
+          }
+        },
+        {
+          "key": "730af800ebb669f8cc7a83a8d79655b57d0877e4",
+          "properties": {
+            "Count of Options": "4 Values",
+            "Separator": "False",
+            "Theme": "Light"
+          }
+        },
+        {
+          "key": "e6237d289ddc4e0f11d6647547de216e597a593f",
+          "properties": {
+            "Count of Options": "5 Values",
+            "Separator": "False",
+            "Theme": "Light"
+          }
+        },
+        {
+          "key": "5ba98b1850f365e0f0ddfbefa9877825a3fb8391",
+          "properties": {
+            "Count of Options": "2 Values",
+            "Separator": "False",
+            "Theme": "Dark"
+          }
+        },
+        {
+          "key": "5b2fa42f5b76ae227b124544c35ea1c403acb697",
+          "properties": {
+            "Count of Options": "3 Values",
+            "Separator": "False",
+            "Theme": "Dark"
+          }
+        },
+        {
+          "key": "95167b8abf6be9be4fb002285c70f48aded2c88f",
+          "properties": {
+            "Count of Options": "4 Values",
+            "Separator": "False",
+            "Theme": "Dark"
+          }
+        },
+        {
+          "key": "6ede65be4201ab0639c561d3a748d87af228e4eb",
+          "properties": {
+            "Count of Options": "5 Values",
+            "Separator": "False",
+            "Theme": "Dark"
+          }
+        }
+      ]
+    },
+    {
+      "key": "bf431254c6b74e1cb5aa4e9101c0920ef3c1fd68",
+      "name": "(n)SegmentedControlWrapper",
+      "family": "segmented",
+      "library": "iOS · Views",
+      "variants": [
+        {
+          "key": "bf431254c6b74e1cb5aa4e9101c0920ef3c1fd68",
+          "properties": null
+        }
+      ]
+    },
+    {
+      "key": "30c74300ba4a04fca1aafc0301bb18691c949ea2",
+      "name": "(n)SegmentedControl",
+      "family": "segmented",
+      "library": "iOS · Controls",
+      "variants": [
+        {
+          "key": "f51572521b4531cc47989c701bef0ca1733f3549",
+          "properties": {
+            "Options": "5"
+          }
+        },
+        {
+          "key": "058c24f21611a26d4a045f070f85bbd995b1d5c6",
+          "properties": {
+            "Options": "4"
+          }
+        },
+        {
+          "key": "59c48bed8b998f0865d73cf83ed8ee88168c0c76",
+          "properties": {
+            "Options": "3"
+          }
+        },
+        {
+          "key": "821e20a07cc07dd7a0d35e18fade18be553ed353",
+          "properties": {
+            "Options": "2"
+          }
+        }
+      ]
+    },
+    {
+      "key": "d05f26d022cea432df972a062bba94bb877b5f08",
+      "name": "❌Switch",
+      "family": "toggle",
+      "library": "Switch",
+      "variants": [
+        {
+          "key": "b73c18da2a59b3e843680537668353d36ddf1613",
+          "properties": {
+            "State": "Off",
+            "Enabled": "Disabled"
+          }
+        },
+        {
+          "key": "3b4591fb652756a6e3b9f4be429423769f4a970c",
+          "properties": {
+            "State": "Off",
+            "Enabled": "Enabled"
+          }
+        },
+        {
+          "key": "421363976b31b5beaa44abfb41e3a531d51d30b7",
+          "properties": {
+            "State": "On",
+            "Enabled": "Enabled"
+          }
+        },
+        {
+          "key": "e94239556b0b8031d06eebb67f9f0a08373d1dc5",
+          "properties": {
+            "State": "On",
+            "Enabled": "Disabled"
+          }
+        }
+      ]
+    },
+    {
+      "key": "e08694fa20ccc0a27f5f10c97b7cde6ac0497823",
+      "name": "(n)Toggle",
+      "family": "toggle",
+      "library": "iOS · Controls",
+      "stateModel": "checked-view",
+      "variants": [
+        {
+          "key": "4e7fd39861c0b0ea864efbbc49ec7113e7dcc2d5",
+          "properties": {
+            "View": "Default",
+            "Checked": "True"
+          }
+        },
+        {
+          "key": "7c602c3296cb8d3a09080f4d2e52650cb036531b",
+          "properties": {
+            "View": "Disabled",
+            "Checked": "True"
+          }
+        },
+        {
+          "key": "7235aa5e7c31db95b27e1c88f819461bfdcbdc11",
+          "properties": {
+            "View": "Default",
+            "Checked": "False"
+          }
+        },
+        {
+          "key": "5e0f433e266adbc5a7013d26d1a53585a4df3ee0",
+          "properties": {
+            "View": "Disabled",
+            "Checked": "False"
+          }
+        }
+      ]
+    },
+    {
+      "key": "dd134e78b30b144f5fa9471e40367f51d7a1128d",
+      "name": "ResultScreen",
+      "family": "result-screens",
+      "library": "iOS · Modules",
+      "variants": [
+        {
+          "key": "ff846e4c9200aa5e1428dc75b5279671d0c91296",
+          "properties": {
+            "👻 Preset": "Default",
+            "BlurEffect": "default",
+            "👻 LiquidGlassEffect": "False"
+          }
+        },
+        {
+          "key": "1a9d25481f9437e73112e47b4bbb03f965432c03",
+          "properties": {
+            "👻 Preset": "SBPAndCommission",
+            "BlurEffect": "default",
+            "👻 LiquidGlassEffect": "False"
+          }
+        },
+        {
+          "key": "19269403eaf1df256ab53311f4be6881d431b739",
+          "properties": {
+            "👻 Preset": "SBP",
+            "BlurEffect": "default",
+            "👻 LiquidGlassEffect": "False"
+          }
+        },
+        {
+          "key": "26e57a3679201d1eddbae4ed5b7622df2fafad12",
+          "properties": {
+            "👻 Preset": "TransferAndCommission",
+            "BlurEffect": "default",
+            "👻 LiquidGlassEffect": "False"
+          }
+        },
+        {
+          "key": "a6d730b9090f81e0768c64314b1ec34c54424244",
+          "properties": {
+            "👻 Preset": "Transfer",
+            "BlurEffect": "default",
+            "👻 LiquidGlassEffect": "False"
+          }
+        },
+        {
+          "key": "742f4e26d9cb56eb0ceb43c59effdeeeef3af29c",
+          "properties": {
+            "👻 Preset": "AutoPayment",
+            "BlurEffect": "default",
+            "👻 LiquidGlassEffect": "False"
+          }
+        },
+        {
+          "key": "01467f872f6c6edbe848e1137534a11daa4c504d",
+          "properties": {
+            "👻 Preset": "SuccessAndActionButtons",
+            "BlurEffect": "default",
+            "👻 LiquidGlassEffect": "False"
+          }
+        },
+        {
+          "key": "d1343536d7f1b7af77b0fbb9825c8164f33a89f6",
+          "properties": {
+            "👻 Preset": "Success",
+            "BlurEffect": "default",
+            "👻 LiquidGlassEffect": "False"
+          }
+        },
+        {
+          "key": "e1821b31eb4ff4a6a9668d3dd5f66de58d8b509c",
+          "properties": {
+            "👻 Preset": "Error",
+            "BlurEffect": "default",
+            "👻 LiquidGlassEffect": "False"
+          }
+        },
+        {
+          "key": "00c1e8d399fe21feb672ca739a2eb13cff9463b4",
+          "properties": {
+            "👻 Preset": "Default",
+            "BlurEffect": "systemThickMaterial",
+            "👻 LiquidGlassEffect": "False"
+          }
+        },
+        {
+          "key": "a3449715c1209f2e3177a5b194532a25352493b3",
+          "properties": {
+            "👻 Preset": "SBPAndCommission",
+            "BlurEffect": "systemThickMaterial",
+            "👻 LiquidGlassEffect": "False"
+          }
+        },
+        {
+          "key": "44566c55157900a4afee0a92ea04091a47d87ba2",
+          "properties": {
+            "👻 Preset": "SBP",
+            "BlurEffect": "systemThickMaterial",
+            "👻 LiquidGlassEffect": "False"
+          }
+        },
+        {
+          "key": "5c6707fb300b211c5b6b9bb90fbbdbf866c53a90",
+          "properties": {
+            "👻 Preset": "TransferAndCommission",
+            "BlurEffect": "systemThickMaterial",
+            "👻 LiquidGlassEffect": "False"
+          }
+        },
+        {
+          "key": "3ac20aab13488addc74cd4566553b39657703603",
+          "properties": {
+            "👻 Preset": "Transfer",
+            "BlurEffect": "systemThickMaterial",
+            "👻 LiquidGlassEffect": "False"
+          }
+        },
+        {
+          "key": "bd2155e618881e7941dc1d5541b9b1b8341fb09a",
+          "properties": {
+            "👻 Preset": "AutoPayment",
+            "BlurEffect": "systemThickMaterial",
+            "👻 LiquidGlassEffect": "False"
+          }
+        },
+        {
+          "key": "8f3f60e016efe1b1126c24d2d8db331d0862e01f",
+          "properties": {
+            "👻 Preset": "SuccessAndActionButtons",
+            "BlurEffect": "systemThickMaterial",
+            "👻 LiquidGlassEffect": "False"
+          }
+        },
+        {
+          "key": "6ba7974402f1ba3717f577de42e7c8e5db48d0d2",
+          "properties": {
+            "👻 Preset": "Success",
+            "BlurEffect": "systemThickMaterial",
+            "👻 LiquidGlassEffect": "False"
+          }
+        },
+        {
+          "key": "daaa0ab3fe80079c5b8ffcf6ef9fffad5e7c3489",
+          "properties": {
+            "👻 Preset": "Error",
+            "BlurEffect": "systemThickMaterial",
+            "👻 LiquidGlassEffect": "False"
+          }
+        }
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "key": "5bbf374361c1d1bf03b416b288b8282a6164d9be",
+      "name": "ButtonsGroup",
+      "variants": [
+        {
+          "key": "4627224df97ae66eab035cfebe125492d0bf274d",
+          "properties": {
+            "Buttons": "3 Button"
+          }
+        },
+        {
+          "key": "502ac777707eda44c149b8725eef07d86134a334",
+          "properties": {
+            "Buttons": "2 Button"
+          }
+        },
+        {
+          "key": "450b921676ddf14ce6d9af21ba4f1124838ca18f",
+          "properties": {
+            "Buttons": "1 Button"
+          }
+        }
+      ]
+    },
+    {
+      "key": "b7e2aaa91a5a0257986c88582fe7a71367f07011",
+      "name": "alfa-bank-logo_m",
+      "variants": [
+        {
+          "key": "b7e2aaa91a5a0257986c88582fe7a71367f07011",
+          "properties": {}
+        }
+      ]
+    },
+    {
+      "key": "0f5c7e87fbf6c63a49242c71723f88a01b3a25e7",
+      "name": "TextField",
+      "variants": [
+        {
+          "key": "1b813188dda2ff7c42215f6a8d14fb3b6f348929",
+          "properties": {
+            "Fields": "Double"
+          }
+        },
+        {
+          "key": "26d50b8d6ca8642e7da2fcf6638b537cc82f4a27",
+          "properties": {
+            "Fields": "Single"
+          }
+        }
+      ]
+    },
+    {
+      "key": "823167b385a010cd18d7b92903df3f2e913dc065",
+      "name": "(n)StatusBar",
+      "variants": [
+        {
+          "key": "a842ee1e66a7eb293addb842197bdb434798c01c",
+          "properties": {
+            "Device": "iPhone X"
+          }
+        },
+        {
+          "key": "76e2f6faf43b810d63aedd94a57bd1f3d7904865",
+          "properties": {
+            "Device": "iPhone 12-13 Pro"
+          }
+        },
+        {
+          "key": "cf49a954aceb2690609ce8d6f937663f378b907b",
+          "properties": {
+            "Device": "iPhone 14-15 Pro"
+          }
+        },
+        {
+          "key": "ef16ad00e99768f07f9bf3be6a9a28da704cefe9",
+          "properties": {
+            "Device": "iPhone 17 Pro"
+          }
+        }
+      ]
+    },
+    {
+      "key": "deafb31762209ffc9abb376ab8da6c02fc74ae06",
+      "name": "badge_s",
+      "variants": [
+        {
+          "key": "deafb31762209ffc9abb376ab8da6c02fc74ae06",
+          "properties": {}
+        }
+      ]
+    },
+    {
+      "key": "fc6f082132502fe00c91a573e506c20e38c087e3",
+      "name": "chevron-down",
+      "variants": [
+        {
+          "key": "6db8da427cb8c193cfff2727c12abc17e3eb9896",
+          "properties": {
+            "Size": "m"
+          }
+        },
+        {
+          "key": "b9ce8deb14a4e898cf2909e4c4fe7465b4deca04",
+          "properties": {
+            "Size": "s"
+          }
+        },
+        {
+          "key": "b87b67b7f4274a23a8c5d0a886ed5ac9c89c83ae",
+          "properties": {
+            "Size": "xxl"
+          }
+        }
+      ]
+    },
+    {
+      "key": "75853317316e9d596d5377a80cf9bb32c1c72c0f",
+      "name": "chevron-left",
+      "variants": [
+        {
+          "key": "8f82d07d1b989c5d50a61da7655cba5d51e5d374",
+          "properties": {
+            "Size": "m"
+          }
+        },
+        {
+          "key": "e509096b3c7bbde62000c3df8e6e3094131b071a",
+          "properties": {
+            "Size": "s"
+          }
+        },
+        {
+          "key": "3db52bf94f165e3fb5e5c2fd9daf202cae6f3a04",
+          "properties": {
+            "Size": "xxl"
+          }
+        }
+      ]
+    },
+    {
+      "key": "073805588c8cb337545c17845bfa1ea9cee3170b",
+      "name": "Buttons",
+      "variants": [
+        {
+          "key": "19cd89911798a8606a620603502df3e6fd5bf95f",
+          "properties": {
+            "Type": "Single",
+            "Action": "SingleAction",
+            "Style": "Default"
+          }
+        },
+        {
+          "key": "6a3abed6a12f48b0ae09a58509de55f387158f04",
+          "properties": {
+            "Type": "Single",
+            "Action": "SingleAction",
+            "Style": "Action"
+          }
+        },
+        {
+          "key": "0676eb63df9da0c1c7c5d586cff6121f0d3353a7",
+          "properties": {
+            "Type": "Single",
+            "Action": "MultiAction",
+            "Style": "Default"
+          }
+        },
+        {
+          "key": "ce1d4005b1fcaeb89b1100869d1cc73315f4124d",
+          "properties": {
+            "Type": "Unified",
+            "Action": "SingleAction",
+            "Style": "Default"
+          }
+        },
+        {
+          "key": "5a244a43c27d1ee7ec19ea0aa44fa88c52d3a531",
+          "properties": {
+            "Type": "Single",
+            "Action": "Text",
+            "Style": "Action"
+          }
+        },
+        {
+          "key": "02c21d5e0eda8272e44778fef2529972116acc9a",
+          "properties": {
+            "Type": "Single",
+            "Action": "MultiAction",
+            "Style": "Action"
+          }
+        },
+        {
+          "key": "105a55aac4be7952699e39322f3acf3d2c591d83",
+          "properties": {
+            "Type": "Unified",
+            "Action": "MultiAction",
+            "Style": "Default"
+          }
+        },
+        {
+          "key": "e44b05d731b21dc60e9c94349572be3d3db251a9",
+          "properties": {
+            "Type": "Single",
+            "Action": "Text",
+            "Style": "Default"
+          }
+        },
+        {
+          "key": "3a0604fd28b4f73ceb092486f25b5ab64170b97b",
+          "properties": {
+            "Type": "Separate",
+            "Action": "SingleAction",
+            "Style": "Default"
+          }
+        },
+        {
+          "key": "32f3a9385fdbba9d01016ce573c4716de4366322",
+          "properties": {
+            "Type": "Separate",
+            "Action": "MultiAction",
+            "Style": "Default"
+          }
+        }
+      ]
+    },
+    {
+      "key": "5589aec808946a42d6e3ef4aa286fe79506c4d8d",
+      "name": "cross",
+      "variants": [
+        {
+          "key": "be522fd53d39571fb1f62e0419591a0a93280644",
+          "properties": {
+            "Size": "m"
+          }
+        },
+        {
+          "key": "104f2d783891c7497ccf553053139b5ef02d6bdf",
+          "properties": {
+            "Size": "s"
+          }
+        },
+        {
+          "key": "2ad39bf66207fd0a6787350765f7ac8f5d63dd40",
+          "properties": {
+            "Size": "xxl"
+          }
+        }
+      ]
+    },
+    {
+      "key": "d8f5ee5e048fbd524b85ed76e4a563c0574bec84",
+      "name": "TopBar",
+      "variants": [
+        {
+          "key": "f81b472ad1f0523643222a28a0715f6e4ed5ff10",
+          "properties": {
+            "Type": "suggestions"
+          }
+        },
+        {
+          "key": "26f9b4a98fb2825d58415340b89accddecf10e5a",
+          "properties": {
+            "Type": "email"
+          }
+        },
+        {
+          "key": "8553660d5adf04b3a1473d7dad3a38de7911ee49",
+          "properties": {
+            "Type": "clipboard"
+          }
+        }
+      ]
+    },
+    {
+      "key": "c2199563feff292a24a2263b9b501761ca2b4ef4",
+      "name": "AlphabeticKeyboard",
+      "variants": [
+        {
+          "key": "b2f43879a22afcb51e03f4056e89aab78fae8961",
+          "properties": {
+            "Type": "default",
+            "Language": "en"
+          }
+        },
+        {
+          "key": "e31e572ac89f5ee2f25fb0f7f57cd2e1046ecf69",
+          "properties": {
+            "Type": "default",
+            "Language": "ru"
+          }
+        },
+        {
+          "key": "1ee65db2f85e64a0795bd518bf940fb6bc165116",
+          "properties": {
+            "Type": "email",
+            "Language": "en"
+          }
+        },
+        {
+          "key": "59464f15a052d88b28352942d2e65900f7bc6c75",
+          "properties": {
+            "Type": "email",
+            "Language": "ru"
+          }
+        },
+        {
+          "key": "81cc20d0ac1b3039ec69db9505335526168cadda",
+          "properties": {
+            "Type": "punctuation",
+            "Language": "en"
+          }
+        },
+        {
+          "key": "f718f8ee9b15f442c5b042562d48087942d6ef55",
+          "properties": {
+            "Type": "punctuation",
+            "Language": "ru"
+          }
+        }
+      ]
+    },
+    {
+      "key": "1620e7bc66e08b907f135afe7c5f0e7418509b9f",
+      "name": "SegmentView",
+      "variants": [
+        {
+          "key": "95b884ae8b8022a190e3ab40eef8f05ed9398f61",
+          "properties": {
+            "Property 1": "True"
+          }
+        },
+        {
+          "key": "11e9a38d4e6c376c31b042220d6ee215d48050fc",
+          "properties": {
+            "Property 1": "False"
+          }
+        }
+      ]
+    },
+    {
+      "key": "3d9cbccb05b61dcdc947894c476258fea9fbcad0",
+      "name": "ButtonText",
+      "variants": [
+        {
+          "key": "24c34ec591494ebc67eb25009022ed0b5ac809d0",
+          "properties": {
+            "Selected": "False",
+            "👻 showIndicator": "False"
+          }
+        },
+        {
+          "key": "749ea2eb71b7babca89c7df5090357e711b74e0c",
+          "properties": {
+            "Selected": "True",
+            "👻 showIndicator": "False"
+          }
+        },
+        {
+          "key": "b85d0906db5800d91a4a1f8055b6d4f32ac7e8f4",
+          "properties": {
+            "Selected": "False",
+            "👻 showIndicator": "True"
+          }
+        },
+        {
+          "key": "4398b3fd7c9bdfd09408ae50a265b0bbcda0eda5",
+          "properties": {
+            "Selected": "True",
+            "👻 showIndicator": "True"
+          }
+        }
+      ]
+    },
+    {
+      "key": "2c9ff2852ce78e027b9f8e97faf7a40c6110dd2a",
+      "name": "ScrollBackground",
+      "variants": [
+        {
+          "key": "2c9ff2852ce78e027b9f8e97faf7a40c6110dd2a",
+          "properties": {}
+        }
+      ]
+    },
+    {
+      "key": "02401ba820b524288b1e880c2e8347e911530ac9",
+      "name": "Buttons",
+      "variants": [
+        {
+          "key": "76930d4fb1efd2239b856f8fd49861a54af9f077",
+          "properties": {
+            "Type": "Default"
+          }
+        },
+        {
+          "key": "5efe37f06ffcc6119c82f24f7d6f0a19ff01c162",
+          "properties": {
+            "Type": "Cancel"
+          }
+        },
+        {
+          "key": "e5ef607009cd4a327c3476991d49a3f8c44e8b75",
+          "properties": {
+            "Type": "Destructive"
+          }
+        },
+        {
+          "key": "8d0e915bee80b0624e4694f3a781ce978e48efbb",
+          "properties": {
+            "Type": "None"
+          }
+        }
+      ]
+    },
+    {
+      "key": "4dd3a90ca4d128af1d4b8b9841554773264550cc",
+      "name": "TextFieldContent",
+      "variants": [
+        {
+          "key": "002ec1490c24e7de73ee0c308e4cdd160ceaf0c1",
+          "properties": {
+            "State": "Value"
+          }
+        },
+        {
+          "key": "52f62517e29d49ff5158c892761056e650feb107",
+          "properties": {
+            "State": "Typing"
+          }
+        },
+        {
+          "key": "d4edd71bbb831aa3d76fb6933083733013d53dcd",
+          "properties": {
+            "State": "Focused"
+          }
+        },
+        {
+          "key": "63555d141052d11125191a6e6bd3fd68d5fcfb0c",
+          "properties": {
+            "State": "Placeholder"
+          }
+        }
+      ]
+    },
+    {
+      "key": "4a4f181b5ed7203187270e2ffd7897eeae16d619",
+      "name": "ReturnButton",
+      "variants": [
+        {
+          "key": "ed04b09befc7dc3ef941a36855710b2d3fa89e87",
+          "properties": {
+            "Style": "Action",
+            "Type": "Return"
+          }
+        },
+        {
+          "key": "2a8cbda367774a50b327bb22c5ac1ed85a1e954f",
+          "properties": {
+            "Style": "Action",
+            "Type": "Go"
+          }
+        },
+        {
+          "key": "e580ca42c203a1424fe9da96e44f68b730d64ff6",
+          "properties": {
+            "Style": "Action",
+            "Type": "Search"
+          }
+        },
+        {
+          "key": "2b43882f5646f2fe8853238a4b6904648a2e05b8",
+          "properties": {
+            "Style": "Disabled",
+            "Type": "Return"
+          }
+        },
+        {
+          "key": "a07545339cfcd936db159c298c7e81dff44a1d55",
+          "properties": {
+            "Style": "Disabled",
+            "Type": "Go"
+          }
+        },
+        {
+          "key": "23388b76829deb3c7811148790586ac187f35fcd",
+          "properties": {
+            "Style": "Disabled",
+            "Type": "Search"
+          }
+        },
+        {
+          "key": "47348f4be097f576dcd14e2fe211c7ef78fced9e",
+          "properties": {
+            "Style": "Default",
+            "Type": "Return"
+          }
+        },
+        {
+          "key": "1d3ce303027158cd0260fc587599876f841af9a0",
+          "properties": {
+            "Style": "Default",
+            "Type": "Go"
+          }
+        },
+        {
+          "key": "a664fb04e4f330b847f4e3bd4de823d22fd0d304",
+          "properties": {
+            "Style": "Default",
+            "Type": "Search"
+          }
+        },
+        {
+          "key": "bb368e6a24409341ed6844682cb152d819ff0f6a",
+          "properties": {
+            "Style": "Default",
+            "Type": "Next"
+          }
+        },
+        {
+          "key": "fc46b73a8c0b9f52a9f8011fc8827cae32a7317a",
+          "properties": {
+            "Style": "Action",
+            "Type": "Next"
+          }
+        },
+        {
+          "key": "d47828280dcbdd2429568803948b28be3be3932d",
+          "properties": {
+            "Style": "Disabled",
+            "Type": "Next"
+          }
+        },
+        {
+          "key": "230606ea6c7d425731629e34dfaa5563c1c05da5",
+          "properties": {
+            "Style": "Default",
+            "Type": "Done"
+          }
+        },
+        {
+          "key": "1ca8a833ba253b5cf341f9634cbc1f11b2c7477e",
+          "properties": {
+            "Style": "Action",
+            "Type": "Done"
+          }
+        },
+        {
+          "key": "3f3218ee649f93bbfba7c296673bb53b8ee7775d",
+          "properties": {
+            "Style": "Disabled",
+            "Type": "Done"
+          }
+        }
+      ]
+    },
+    {
+      "key": "81a1a2f89c9cef3d898c3a58ca4a90080703c4bd",
+      "name": "Header",
+      "variants": [
+        {
+          "key": "f8e862d2cc90f6ae6df32e1657246128446e68be",
+          "properties": {
+            "LongTitle": "False",
+            "👻 Labels": "True"
+          }
+        },
+        {
+          "key": "2a918649680a98cd0ab868b6974263fe8e77573d",
+          "properties": {
+            "LongTitle": "True",
+            "👻 Labels": "True"
+          }
+        },
+        {
+          "key": "752336766860f40d5b360e4ae37f65cec07fb341",
+          "properties": {
+            "LongTitle": "False",
+            "👻 Labels": "OnlyTitle"
+          }
+        },
+        {
+          "key": "4a0d1e7a2f074788ce3a35c23ebf0cefe0b2e735",
+          "properties": {
+            "LongTitle": "True",
+            "👻 Labels": "OnlyTitle"
+          }
+        },
+        {
+          "key": "d146cc437112e6689f7e431ea7d7513dd5009eb9",
+          "properties": {
+            "LongTitle": "False",
+            "👻 Labels": "False"
+          }
+        },
+        {
+          "key": "24542c073d7df69c8c093661e5354770530e3010",
+          "properties": {
+            "LongTitle": "True",
+            "👻 Labels": "False"
+          }
+        }
+      ]
+    },
+    {
+      "key": "9217c4fc078ffe96eafee605250783b3e80c8c38",
+      "name": "Header",
+      "variants": [
+        {
+          "key": "c85687ebaeac5d0eb7746c2c198ffedc7fd7e0d0",
+          "properties": {
+            "LongTitle": "False",
+            "👻 Labels": "True"
+          }
+        },
+        {
+          "key": "adfb963cf81b26932cd6b1e242ac6dbeb0cf17d7",
+          "properties": {
+            "LongTitle": "True",
+            "👻 Labels": "True"
+          }
+        },
+        {
+          "key": "a1942ee02280a93b95d6ce56a49bfaf833b3aec8",
+          "properties": {
+            "LongTitle": "False",
+            "👻 Labels": "OnlyTitle"
+          }
+        },
+        {
+          "key": "6916d1a50df7164c7b719ed26f5b0a4f839b72c6",
+          "properties": {
+            "LongTitle": "True",
+            "👻 Labels": "OnlyTitle"
+          }
+        },
+        {
+          "key": "0156076f32e731b7e7613b2c5574ceca6c7151d7",
+          "properties": {
+            "LongTitle": "False",
+            "👻 Labels": "False"
+          }
+        },
+        {
+          "key": "1fb6d7993ad04b0a70466e098ac6d3a14a62107b",
+          "properties": {
+            "LongTitle": "True",
+            "👻 Labels": "False"
+          }
+        }
+      ]
+    },
+    {
+      "key": "5c62643a99818049ddb3f55b7a08145e47619407",
+      "name": "Icon",
+      "variants": [
+        {
+          "key": "5c62643a99818049ddb3f55b7a08145e47619407",
+          "properties": {}
+        }
+      ]
+    },
+    {
+      "key": "528f2032fe2c16765162f3c9c4fe16fb5c5ccd36",
+      "name": "Action",
+      "variants": [
+        {
+          "key": "528f2032fe2c16765162f3c9c4fe16fb5c5ccd36",
+          "properties": {}
+        }
+      ]
+    },
+    {
+      "key": "b4b175373e196f25e247d6be3a0984ea4dade06f",
+      "name": "Spacing 20",
+      "variants": [
+        {
+          "key": "b4b175373e196f25e247d6be3a0984ea4dade06f",
+          "properties": {}
+        }
+      ]
+    }
+  ],
+  "legacyDependencies": [
+    {
+      "key": "864e50494144d5cc1bb2d4b79a75ec07825943c0",
+      "variants": [
+        {
+          "key": "48378b4b41af1fc017a10156317efab13663b9d7"
+        },
+        {
+          "key": "2f134362515a4d38e42e285bd1dd6fee8ebbbbab"
+        },
+        {
+          "key": "ba04efe2c83cfc6fcb1d303a3f3db6d7ba4b93d6"
+        }
+      ]
+    },
+    {
+      "key": "95ffaa49bddc6d71ca5e1de1de446e68601bafd6",
+      "variants": [
+        {
+          "key": "5d747c8664b61c4b4f6fb08a1004cb05a09e528b"
+        },
+        {
+          "key": "83d5b2a520a12758c803c618e716d61f960f10a3"
+        },
+        {
+          "key": "3f9f6afca60a797bcc5ebf7c2ab2a1895a9008f4"
+        },
+        {
+          "key": "1af2d43d881fe1fc26b6708d64c59e3b98f8bbc5"
+        }
+      ]
+    },
+    {
+      "key": "d44d67ccd8b9dede4c1a88753739342f25de1f40",
+      "variants": [
+        {
+          "key": "a03ed6d0fdc6032024dba8250c57ce8a165b2dc5"
+        },
+        {
+          "key": "4f90a74ce0d433ceec4a8568177a9d8e3f6dd77e"
+        },
+        {
+          "key": "2754d1ac2f6660399e32ec1115e8ca5375e9c581"
+        }
+      ]
+    },
+    {
+      "key": "4a92d376080affc2d5a7a8fb0dbc3b30a3f51cea",
+      "variants": [
+        {
+          "key": "96056340bdc7be2f30d674097e6a6e996ae5c806"
+        },
+        {
+          "key": "07a79181d5ab0d3826bccc073f64e91daec257bc"
+        }
+      ]
+    },
+    {
+      "key": "a02f29e13570f80dab5765ed1fc3131a3f68e0ce",
+      "variants": [
+        {
+          "key": "51fc44062bd8aecb44a5822e2d7b3eefe0dafccd"
+        },
+        {
+          "key": "264433675eefce656e7853c26da0417905a48fc7"
+        }
+      ]
+    },
+    {
+      "key": "1c915c09fdb1a1cfbc5948d617e343549aadd4eb",
+      "variants": [
+        {
+          "key": "18f3122ccd7916a70fb14e37cca9f062d0c58de2"
+        },
+        {
+          "key": "0ba59da896e578489e129b337ced101e141a79df"
+        },
+        {
+          "key": "87293b8e084063d50537182ca508341c8244ddff"
+        },
+        {
+          "key": "686b4de9dccd9373a8e4e39eafcca1c2ad775a79"
+        },
+        {
+          "key": "b15b4d7a92bbb464bb11b874175730cf0d98ffc0"
+        },
+        {
+          "key": "a0eced5449925b63c38308291c865ac96a868d0e"
+        },
+        {
+          "key": "c7d9f8027ab80eb5bf56f4dd1cb89c6c516bed5e"
+        },
+        {
+          "key": "17478e0fb729f91854b57ac29296aedf95c7b8cc"
+        }
+      ]
+    },
+    {
+      "key": "1bde21f3f1cc8aad47ae43e8f64c99144fede000",
+      "variants": [
+        {
+          "key": "be2075e8be9a6213fddaeeaf2dda444104f6178f"
+        },
+        {
+          "key": "0a09c5fbe24b3096a5a7cc84366f26c240a3ffd2"
+        }
+      ]
+    },
+    {
+      "key": "61582de5fcbb3d5957921d5b89948f68821782a2",
+      "variants": [
+        {
+          "key": "d5e6c062405a0fbc7aed8112780f375e8e7bac60"
+        },
+        {
+          "key": "a259f87b81ab4a818ffe7f6fccf645a6a106fefb"
+        },
+        {
+          "key": "b2aea04c498726852d9d105eea659605d43ec15d"
+        },
+        {
+          "key": "d9eafb558bbd3f8769703ae19e7a274d855bdf50"
+        },
+        {
+          "key": "a59299ed835e7f0e7749006ac211108629baabda"
+        },
+        {
+          "key": "7d26c56db0af30a420f69e89afacfea918128f54"
+        }
+      ]
+    },
+    {
+      "key": "f1a3dc0af632cb70b557117ac3c727352d19dfdd",
+      "variants": [
+        {
+          "key": "0616db2fa3401b351c7a9c71f3a9bed998e3dfce"
+        },
+        {
+          "key": "38a799c068820f3e9f4016288e1f3ee35b982801"
+        },
+        {
+          "key": "8f18963e0380fe1bf0c4f5a876a6e3e334359996"
+        },
+        {
+          "key": "6b26f66015d04247f5e6634e025416ce152f18be"
+        },
+        {
+          "key": "1956844985f76f4f74f30e4b9694f038f5addb98"
+        },
+        {
+          "key": "c6f7042fd3a73bbead20d9da0005900bb27e1f3b"
+        },
+        {
+          "key": "cdc5e244146e3bafa5f9a414c46d1c678725ce59"
+        },
+        {
+          "key": "a68a6ba605c534205c03cd25ef23be95f6a911a3"
+        },
+        {
+          "key": "94c7806a35b119b4ccf5a6bb4c215998c69b32f3"
+        },
+        {
+          "key": "0c5976f54696503a8d91f99b20abc9f3ada2828e"
+        },
+        {
+          "key": "730af800ebb669f8cc7a83a8d79655b57d0877e4"
+        },
+        {
+          "key": "e6237d289ddc4e0f11d6647547de216e597a593f"
+        },
+        {
+          "key": "5ba98b1850f365e0f0ddfbefa9877825a3fb8391"
+        },
+        {
+          "key": "5b2fa42f5b76ae227b124544c35ea1c403acb697"
+        },
+        {
+          "key": "95167b8abf6be9be4fb002285c70f48aded2c88f"
+        },
+        {
+          "key": "6ede65be4201ab0639c561d3a748d87af228e4eb"
+        }
+      ]
+    },
+    {
+      "key": "bf431254c6b74e1cb5aa4e9101c0920ef3c1fd68",
+      "variants": [
+        {
+          "key": "bf431254c6b74e1cb5aa4e9101c0920ef3c1fd68"
+        }
+      ]
+    },
+    {
+      "key": "972bb4d2cb46d8165cb51db9014581d16bb8b5de",
+      "variants": []
+    },
+    {
+      "key": "2aad30340f93975c14487417fe2bc576a64ba473",
+      "variants": []
+    },
+    {
+      "key": "fc99e50d87627929b127499e4ac984e0d23e1eed",
+      "variants": [
+        {
+          "key": "fc99e50d87627929b127499e4ac984e0d23e1eed"
+        }
+      ]
+    },
+    {
+      "key": "c7654123ce304e7cd0a5ab89e0dc2cfe32d6e3ce",
+      "variants": [
+        {
+          "key": "1a1157691501cba4db52e927c389cdfe714c7a81"
+        },
+        {
+          "key": "e85dd10ba5659cb524eb8f2f6ce5955b8db69a38"
+        },
+        {
+          "key": "f32c88a3f689b31beb566d89d3ce948655de9483"
+        },
+        {
+          "key": "110a9641493ad3916659b663e0bf9d8d79e28d36"
+        },
+        {
+          "key": "85a2a67ae836cc284437db46dd7784cf24869648"
+        },
+        {
+          "key": "dc17ec1b68054d20be848a7a465863693bf5386e"
+        }
+      ]
+    },
+    {
+      "key": "7cb7dde336984d6fa57baf7cb2396bb811a08500",
+      "variants": [
+        {
+          "key": "7cb7dde336984d6fa57baf7cb2396bb811a08500"
+        }
+      ]
+    },
+    {
+      "key": "973aff90a5fc1435ba15fd6b967441d91b5ec8c0",
+      "variants": [
+        {
+          "key": "9ec0442ecebda8e7b224bcf804c33bd1f5fc230e"
+        },
+        {
+          "key": "808423044838999098ebedbe76faa140f1533653"
+        }
+      ]
+    },
+    {
+      "key": "6b72c91160df9e3064449298047a9e01cafbb6b4",
+      "variants": [
+        {
+          "key": "6b72c91160df9e3064449298047a9e01cafbb6b4"
+        }
+      ]
+    },
+    {
+      "key": "2e05b236d315434e4149e32e134bd794d2b5dff6",
+      "variants": [
+        {
+          "key": "f4c55e0daed44f8c3a9bda6dbcadac7489ac6db9"
+        },
+        {
+          "key": "6a980f0f309313e005a71fee289359d405ce1bcf"
+        },
+        {
+          "key": "41b31c35c686f0a48411fb11d7192fe7f8fe7040"
+        }
+      ]
+    },
+    {
+      "key": "abea958838e6a8c0356b94d9734d3e17999690eb",
+      "variants": [
+        {
+          "key": "abea958838e6a8c0356b94d9734d3e17999690eb"
+        }
+      ]
+    }
+  ],
+  "tabbarSignatures": {
+    "Default": [
+      {
+        "label": "Главный",
+        "iconKey": "28b163e7f6dce035078dd61bf8d1c1ca60973eeb",
+        "iconSetKey": "82f9bb4fa053f6aeb01e11f6d4abee9a499ea88a"
+      },
+      {
+        "label": "Операции",
+        "iconKey": "59749275fd82e9ab116867b49e1147594f55b285",
+        "iconSetKey": "a3d7bbbe50bcb67127db4663ccbca543908fdfc5"
+      },
+      {
+        "label": "Платежи",
+        "iconKey": "8478a37fe1969e1b0876f467ac70259bc77fa6ad",
+        "iconSetKey": "77787cbb7bdb1ca60221b3484c18ba9a30514605"
+      },
+      {
+        "label": "Сервисы",
+        "iconKey": "7374ce4296bffe4dc9e405bcd06f8e461308a888",
+        "iconSetKey": "09830ab0fe60a0b476f7165d37efad4d9db9b0bb"
+      },
+      {
+        "label": "Связь",
+        "iconKey": "e511d224b61c990466840e72098dfd90f733049c",
+        "iconSetKey": "5ca1dba678d13a8699b4a2dbdd1834943e41e2e8"
+      }
+    ],
+    "LPR": [
+      {
+        "label": "Главный",
+        "iconKey": "28b163e7f6dce035078dd61bf8d1c1ca60973eeb",
+        "iconSetKey": "82f9bb4fa053f6aeb01e11f6d4abee9a499ea88a"
+      },
+      {
+        "label": "Операции",
+        "iconKey": "59749275fd82e9ab116867b49e1147594f55b285",
+        "iconSetKey": "a3d7bbbe50bcb67127db4663ccbca543908fdfc5"
+      },
+      {
+        "label": "Сделки",
+        "iconKey": "2755968bd621cd892fb7b20c724dc8b538b2b45c",
+        "iconSetKey": "d324fa68c5412074865039336c426537677580f9"
+      },
+      {
+        "label": "Сервисы",
+        "iconKey": "7374ce4296bffe4dc9e405bcd06f8e461308a888",
+        "iconSetKey": "09830ab0fe60a0b476f7165d37efad4d9db9b0bb"
+      },
+      {
+        "label": "Связь",
+        "iconKey": "e511d224b61c990466840e72098dfd90f733049c",
+        "iconSetKey": "5ca1dba678d13a8699b4a2dbdd1834943e41e2e8"
+      }
+    ],
+    "Holding": [
+      {
+        "label": "Главный",
+        "iconKey": "28b163e7f6dce035078dd61bf8d1c1ca60973eeb",
+        "iconSetKey": "82f9bb4fa053f6aeb01e11f6d4abee9a499ea88a"
+      },
+      {
+        "label": "Операции",
+        "iconKey": "59749275fd82e9ab116867b49e1147594f55b285",
+        "iconSetKey": "a3d7bbbe50bcb67127db4663ccbca543908fdfc5"
+      },
+      {
+        "label": "Сделки",
+        "iconKey": "7374ce4296bffe4dc9e405bcd06f8e461308a888",
+        "iconSetKey": "09830ab0fe60a0b476f7165d37efad4d9db9b0bb"
+      }
+    ]
+  },
+  "resultScreen": {
+    "fileKey": "S1MywyqXOFripEsvMJ1zrz",
+    "id": "110611:33476",
+    "key": "dd134e78b30b144f5fa9471e40367f51d7a1128d",
+    "name": "ResultScreen",
+    "definitions": {
+      "LottieView#117425:0": {
+        "type": "BOOLEAN",
+        "defaultValue": false
+      },
+      "CloseButton#121984:0": {
+        "type": "BOOLEAN",
+        "defaultValue": true
+      },
+      "👻 Preset": {
+        "type": "VARIANT",
+        "defaultValue": "Default",
+        "variantOptions": [
+          "AutoPayment",
+          "SBP",
+          "SBPAndCommission",
+          "Success",
+          "SuccessAndActionButtons",
+          "Transfer",
+          "TransferAndCommission",
+          "Error",
+          "Default"
+        ]
+      },
+      "BlurEffect": {
+        "type": "VARIANT",
+        "defaultValue": "default",
+        "variantOptions": [
+          "default",
+          "systemThickMaterial"
+        ]
+      },
+      "👻 LiquidGlassEffect": {
+        "type": "VARIANT",
+        "defaultValue": "False",
+        "variantOptions": [
+          "False",
+          "True"
+        ]
+      }
+    },
+    "variants": [
+      {
+        "id": "110611:33477",
+        "key": "ff846e4c9200aa5e1428dc75b5279671d0c91296",
+        "name": "👻 Preset=Default, BlurEffect=default, 👻 LiquidGlassEffect=False",
+        "properties": {
+          "👻 Preset": "Default",
+          "BlurEffect": "default",
+          "👻 LiquidGlassEffect": "False"
+        },
+        "width": 375,
+        "height": 812
+      },
+      {
+        "id": "121776:19624",
+        "key": "b4f1f06675c453138aee62db4cd3fc7acba85f36",
+        "name": "👻 Preset=Default, BlurEffect=default, 👻 LiquidGlassEffect=True",
+        "properties": {
+          "👻 Preset": "Default",
+          "BlurEffect": "default",
+          "👻 LiquidGlassEffect": "True"
+        },
+        "width": 375,
+        "height": 812
+      },
+      {
+        "id": "110611:33483",
+        "key": "1a9d25481f9437e73112e47b4bbb03f965432c03",
+        "name": "👻 Preset=SBPAndCommission, BlurEffect=default, 👻 LiquidGlassEffect=False",
+        "properties": {
+          "👻 Preset": "SBPAndCommission",
+          "BlurEffect": "default",
+          "👻 LiquidGlassEffect": "False"
+        },
+        "width": 375,
+        "height": 812
+      },
+      {
+        "id": "121776:19632",
+        "key": "55be11d2386e16bbbd0a1b6ffaf2182b181dad7c",
+        "name": "👻 Preset=SBPAndCommission, BlurEffect=default, 👻 LiquidGlassEffect=True",
+        "properties": {
+          "👻 Preset": "SBPAndCommission",
+          "BlurEffect": "default",
+          "👻 LiquidGlassEffect": "True"
+        },
+        "width": 375,
+        "height": 812
+      },
+      {
+        "id": "110611:33489",
+        "key": "19269403eaf1df256ab53311f4be6881d431b739",
+        "name": "👻 Preset=SBP, BlurEffect=default, 👻 LiquidGlassEffect=False",
+        "properties": {
+          "👻 Preset": "SBP",
+          "BlurEffect": "default",
+          "👻 LiquidGlassEffect": "False"
+        },
+        "width": 375,
+        "height": 812
+      },
+      {
+        "id": "121776:19640",
+        "key": "d080b7411a1cf33e19b2134468c4189f5eb1d81f",
+        "name": "👻 Preset=SBP, BlurEffect=default, 👻 LiquidGlassEffect=True",
+        "properties": {
+          "👻 Preset": "SBP",
+          "BlurEffect": "default",
+          "👻 LiquidGlassEffect": "True"
+        },
+        "width": 375,
+        "height": 812
+      },
+      {
+        "id": "110611:33495",
+        "key": "26e57a3679201d1eddbae4ed5b7622df2fafad12",
+        "name": "👻 Preset=TransferAndCommission, BlurEffect=default, 👻 LiquidGlassEffect=False",
+        "properties": {
+          "👻 Preset": "TransferAndCommission",
+          "BlurEffect": "default",
+          "👻 LiquidGlassEffect": "False"
+        },
+        "width": 375,
+        "height": 812
+      },
+      {
+        "id": "121776:19648",
+        "key": "8c290aa757e692ce69226142d668fb333ba3b932",
+        "name": "👻 Preset=TransferAndCommission, BlurEffect=default, 👻 LiquidGlassEffect=True",
+        "properties": {
+          "👻 Preset": "TransferAndCommission",
+          "BlurEffect": "default",
+          "👻 LiquidGlassEffect": "True"
+        },
+        "width": 375,
+        "height": 812
+      },
+      {
+        "id": "110611:33501",
+        "key": "a6d730b9090f81e0768c64314b1ec34c54424244",
+        "name": "👻 Preset=Transfer, BlurEffect=default, 👻 LiquidGlassEffect=False",
+        "properties": {
+          "👻 Preset": "Transfer",
+          "BlurEffect": "default",
+          "👻 LiquidGlassEffect": "False"
+        },
+        "width": 375,
+        "height": 812
+      },
+      {
+        "id": "121776:19656",
+        "key": "94985951b6506a175169d00ffc9a3d7487e881cc",
+        "name": "👻 Preset=Transfer, BlurEffect=default, 👻 LiquidGlassEffect=True",
+        "properties": {
+          "👻 Preset": "Transfer",
+          "BlurEffect": "default",
+          "👻 LiquidGlassEffect": "True"
+        },
+        "width": 375,
+        "height": 812
+      },
+      {
+        "id": "110611:33507",
+        "key": "742f4e26d9cb56eb0ceb43c59effdeeeef3af29c",
+        "name": "👻 Preset=AutoPayment, BlurEffect=default, 👻 LiquidGlassEffect=False",
+        "properties": {
+          "👻 Preset": "AutoPayment",
+          "BlurEffect": "default",
+          "👻 LiquidGlassEffect": "False"
+        },
+        "width": 375,
+        "height": 812
+      },
+      {
+        "id": "121776:19664",
+        "key": "274bee22fbef6771dfc8011fc81bde2e3b64bcf6",
+        "name": "👻 Preset=AutoPayment, BlurEffect=default, 👻 LiquidGlassEffect=True",
+        "properties": {
+          "👻 Preset": "AutoPayment",
+          "BlurEffect": "default",
+          "👻 LiquidGlassEffect": "True"
+        },
+        "width": 375,
+        "height": 812
+      },
+      {
+        "id": "110611:33513",
+        "key": "01467f872f6c6edbe848e1137534a11daa4c504d",
+        "name": "👻 Preset=SuccessAndActionButtons, BlurEffect=default, 👻 LiquidGlassEffect=False",
+        "properties": {
+          "👻 Preset": "SuccessAndActionButtons",
+          "BlurEffect": "default",
+          "👻 LiquidGlassEffect": "False"
+        },
+        "width": 375,
+        "height": 812
+      },
+      {
+        "id": "121776:19672",
+        "key": "8de20e7f6fd889501e86066e02fa0f24d8ec146e",
+        "name": "👻 Preset=SuccessAndActionButtons, BlurEffect=default, 👻 LiquidGlassEffect=True",
+        "properties": {
+          "👻 Preset": "SuccessAndActionButtons",
+          "BlurEffect": "default",
+          "👻 LiquidGlassEffect": "True"
+        },
+        "width": 375,
+        "height": 812
+      },
+      {
+        "id": "110611:33519",
+        "key": "d1343536d7f1b7af77b0fbb9825c8164f33a89f6",
+        "name": "👻 Preset=Success, BlurEffect=default, 👻 LiquidGlassEffect=False",
+        "properties": {
+          "👻 Preset": "Success",
+          "BlurEffect": "default",
+          "👻 LiquidGlassEffect": "False"
+        },
+        "width": 375,
+        "height": 812
+      },
+      {
+        "id": "121776:19680",
+        "key": "0a323e53b4d182e41fa28c1fbfec08aba50d304b",
+        "name": "👻 Preset=Success, BlurEffect=default, 👻 LiquidGlassEffect=True",
+        "properties": {
+          "👻 Preset": "Success",
+          "BlurEffect": "default",
+          "👻 LiquidGlassEffect": "True"
+        },
+        "width": 375,
+        "height": 812
+      },
+      {
+        "id": "110611:33525",
+        "key": "e1821b31eb4ff4a6a9668d3dd5f66de58d8b509c",
+        "name": "👻 Preset=Error, BlurEffect=default, 👻 LiquidGlassEffect=False",
+        "properties": {
+          "👻 Preset": "Error",
+          "BlurEffect": "default",
+          "👻 LiquidGlassEffect": "False"
+        },
+        "width": 375,
+        "height": 812
+      },
+      {
+        "id": "121776:19688",
+        "key": "5f1bf6aaac902486a55d9ef8652e923ecea1dc68",
+        "name": "👻 Preset=Error, BlurEffect=default, 👻 LiquidGlassEffect=True",
+        "properties": {
+          "👻 Preset": "Error",
+          "BlurEffect": "default",
+          "👻 LiquidGlassEffect": "True"
+        },
+        "width": 375,
+        "height": 812
+      },
+      {
+        "id": "110611:33531",
+        "key": "00c1e8d399fe21feb672ca739a2eb13cff9463b4",
+        "name": "👻 Preset=Default, BlurEffect=systemThickMaterial, 👻 LiquidGlassEffect=False",
+        "properties": {
+          "👻 Preset": "Default",
+          "BlurEffect": "systemThickMaterial",
+          "👻 LiquidGlassEffect": "False"
+        },
+        "width": 375,
+        "height": 812
+      },
+      {
+        "id": "121776:19695",
+        "key": "0992c26d31e4ffec74f791dd0d016c4731b68fcd",
+        "name": "👻 Preset=Default, BlurEffect=systemThickMaterial, 👻 LiquidGlassEffect=True",
+        "properties": {
+          "👻 Preset": "Default",
+          "BlurEffect": "systemThickMaterial",
+          "👻 LiquidGlassEffect": "True"
+        },
+        "width": 375,
+        "height": 812
+      },
+      {
+        "id": "110611:33537",
+        "key": "a3449715c1209f2e3177a5b194532a25352493b3",
+        "name": "👻 Preset=SBPAndCommission, BlurEffect=systemThickMaterial, 👻 LiquidGlassEffect=False",
+        "properties": {
+          "👻 Preset": "SBPAndCommission",
+          "BlurEffect": "systemThickMaterial",
+          "👻 LiquidGlassEffect": "False"
+        },
+        "width": 375,
+        "height": 812
+      },
+      {
+        "id": "121776:19703",
+        "key": "5609601263a4efae1871125403b68bbb23f8b8da",
+        "name": "👻 Preset=SBPAndCommission, BlurEffect=systemThickMaterial, 👻 LiquidGlassEffect=True",
+        "properties": {
+          "👻 Preset": "SBPAndCommission",
+          "BlurEffect": "systemThickMaterial",
+          "👻 LiquidGlassEffect": "True"
+        },
+        "width": 375,
+        "height": 812
+      },
+      {
+        "id": "110611:33543",
+        "key": "44566c55157900a4afee0a92ea04091a47d87ba2",
+        "name": "👻 Preset=SBP, BlurEffect=systemThickMaterial, 👻 LiquidGlassEffect=False",
+        "properties": {
+          "👻 Preset": "SBP",
+          "BlurEffect": "systemThickMaterial",
+          "👻 LiquidGlassEffect": "False"
+        },
+        "width": 375,
+        "height": 812
+      },
+      {
+        "id": "121776:19711",
+        "key": "093769ff54542c8c2ffe9f3dd9aa077369b6c5d5",
+        "name": "👻 Preset=SBP, BlurEffect=systemThickMaterial, 👻 LiquidGlassEffect=True",
+        "properties": {
+          "👻 Preset": "SBP",
+          "BlurEffect": "systemThickMaterial",
+          "👻 LiquidGlassEffect": "True"
+        },
+        "width": 375,
+        "height": 812
+      },
+      {
+        "id": "110611:33549",
+        "key": "5c6707fb300b211c5b6b9bb90fbbdbf866c53a90",
+        "name": "👻 Preset=TransferAndCommission, BlurEffect=systemThickMaterial, 👻 LiquidGlassEffect=False",
+        "properties": {
+          "👻 Preset": "TransferAndCommission",
+          "BlurEffect": "systemThickMaterial",
+          "👻 LiquidGlassEffect": "False"
+        },
+        "width": 375,
+        "height": 812
+      },
+      {
+        "id": "121776:19719",
+        "key": "52a7ffd76cf505626f602a83497b56ff202a0dc1",
+        "name": "👻 Preset=TransferAndCommission, BlurEffect=systemThickMaterial, 👻 LiquidGlassEffect=True",
+        "properties": {
+          "👻 Preset": "TransferAndCommission",
+          "BlurEffect": "systemThickMaterial",
+          "👻 LiquidGlassEffect": "True"
+        },
+        "width": 375,
+        "height": 812
+      },
+      {
+        "id": "110611:33555",
+        "key": "3ac20aab13488addc74cd4566553b39657703603",
+        "name": "👻 Preset=Transfer, BlurEffect=systemThickMaterial, 👻 LiquidGlassEffect=False",
+        "properties": {
+          "👻 Preset": "Transfer",
+          "BlurEffect": "systemThickMaterial",
+          "👻 LiquidGlassEffect": "False"
+        },
+        "width": 375,
+        "height": 812
+      },
+      {
+        "id": "121776:19727",
+        "key": "010bacd8b25d1e0d6464ca59b32e32a9421c34cb",
+        "name": "👻 Preset=Transfer, BlurEffect=systemThickMaterial, 👻 LiquidGlassEffect=True",
+        "properties": {
+          "👻 Preset": "Transfer",
+          "BlurEffect": "systemThickMaterial",
+          "👻 LiquidGlassEffect": "True"
+        },
+        "width": 375,
+        "height": 812
+      },
+      {
+        "id": "110611:33561",
+        "key": "bd2155e618881e7941dc1d5541b9b1b8341fb09a",
+        "name": "👻 Preset=AutoPayment, BlurEffect=systemThickMaterial, 👻 LiquidGlassEffect=False",
+        "properties": {
+          "👻 Preset": "AutoPayment",
+          "BlurEffect": "systemThickMaterial",
+          "👻 LiquidGlassEffect": "False"
+        },
+        "width": 375,
+        "height": 812
+      },
+      {
+        "id": "121776:19735",
+        "key": "ac6538503ce75bac2a17c2296248e0802d5b7900",
+        "name": "👻 Preset=AutoPayment, BlurEffect=systemThickMaterial, 👻 LiquidGlassEffect=True",
+        "properties": {
+          "👻 Preset": "AutoPayment",
+          "BlurEffect": "systemThickMaterial",
+          "👻 LiquidGlassEffect": "True"
+        },
+        "width": 375,
+        "height": 812
+      },
+      {
+        "id": "110611:33567",
+        "key": "8f3f60e016efe1b1126c24d2d8db331d0862e01f",
+        "name": "👻 Preset=SuccessAndActionButtons, BlurEffect=systemThickMaterial, 👻 LiquidGlassEffect=False",
+        "properties": {
+          "👻 Preset": "SuccessAndActionButtons",
+          "BlurEffect": "systemThickMaterial",
+          "👻 LiquidGlassEffect": "False"
+        },
+        "width": 375,
+        "height": 812
+      },
+      {
+        "id": "121776:19743",
+        "key": "bb6938103448808a36bea504cb185713d88f624f",
+        "name": "👻 Preset=SuccessAndActionButtons, BlurEffect=systemThickMaterial, 👻 LiquidGlassEffect=True",
+        "properties": {
+          "👻 Preset": "SuccessAndActionButtons",
+          "BlurEffect": "systemThickMaterial",
+          "👻 LiquidGlassEffect": "True"
+        },
+        "width": 375,
+        "height": 812
+      },
+      {
+        "id": "110611:33573",
+        "key": "6ba7974402f1ba3717f577de42e7c8e5db48d0d2",
+        "name": "👻 Preset=Success, BlurEffect=systemThickMaterial, 👻 LiquidGlassEffect=False",
+        "properties": {
+          "👻 Preset": "Success",
+          "BlurEffect": "systemThickMaterial",
+          "👻 LiquidGlassEffect": "False"
+        },
+        "width": 375,
+        "height": 812
+      },
+      {
+        "id": "121776:19751",
+        "key": "b51267d3b3f2bf8eeead84024970a245370540f8",
+        "name": "👻 Preset=Success, BlurEffect=systemThickMaterial, 👻 LiquidGlassEffect=True",
+        "properties": {
+          "👻 Preset": "Success",
+          "BlurEffect": "systemThickMaterial",
+          "👻 LiquidGlassEffect": "True"
+        },
+        "width": 375,
+        "height": 812
+      },
+      {
+        "id": "110611:33579",
+        "key": "daaa0ab3fe80079c5b8ffcf6ef9fffad5e7c3489",
+        "name": "👻 Preset=Error, BlurEffect=systemThickMaterial, 👻 LiquidGlassEffect=False",
+        "properties": {
+          "👻 Preset": "Error",
+          "BlurEffect": "systemThickMaterial",
+          "👻 LiquidGlassEffect": "False"
+        },
+        "width": 375,
+        "height": 812
+      },
+      {
+        "id": "121776:19759",
+        "key": "b4d8a1619dc4dc7bebde6ae5d928aef8df5f5f09",
+        "name": "👻 Preset=Error, BlurEffect=systemThickMaterial, 👻 LiquidGlassEffect=True",
+        "properties": {
+          "👻 Preset": "Error",
+          "BlurEffect": "systemThickMaterial",
+          "👻 LiquidGlassEffect": "True"
+        },
+        "width": 375,
+        "height": 812
+      }
+    ]
+  },
+  "scope": {
+    "excludedFamilies": [
+      "9b7cba716d4642a097e04b5d7bab3a95a172260c",
+      "6177e70b6bc7799c924da243126bb59a57368bc4",
+      "9fc632a82c356e4c1ccfbafd9a023ec148e62c95"
+    ],
+    "resultScreen": {
+      "familyKey": "dd134e78b30b144f5fa9471e40367f51d7a1128d",
+      "glassProperty": "👻 LiquidGlassEffect",
+      "presetProperty": "👻 Preset",
+      "navigationBarKeys": [
+        "63ebc76450fc4eca2e3580eeec8951336937c046",
+        "77c445f317d8357563aa26774162e1d9a7468f17",
+        "cb36704b6a173c7b5e427ecce10b93c4be43c911",
+        "8c8ae4e7db5243b1409559c3833f20ce71553100"
+      ]
+    },
+    "nameRules": [
+      {
+        "names": [
+          "❌Switch",
+          "❌ Switch"
+        ],
+        "excludeInstanceNames": [
+          ".❌Switch"
+        ],
+        "reason": "deleted-switch-name",
+        "sourceFamily": "toggle",
+        "sourceKey": "d05f26d022cea432df972a062bba94bb877b5f08"
+      }
+    ],
+    "protectedFiles": [
+      "EUGzcdECB9t7LqEPJZoYl6",
+      "JuM4aiP9jh5L06qCzPcTfI",
+      "wF80Fbm8qD9Htohy2tC6am",
+      "OKxvBRt9AzBpzmuPkPXyR1",
+      "uTtFozPx7wBlUFoYSRJVf1",
+      "ge9dK3r7Rk31bhXUUpmsxd",
+      "S1MywyqXOFripEsvMJ1zrz"
+    ]
+  },
+  "patterns": [
+    {
+      "kind": "blur-footer",
+      "ruleId": "apollo.liquid-glass.blur-footer",
+      "source": {
+        "key": "glassy:legacy-footer",
+        "name": "BlurFooter",
+        "family": "blur-footers",
+        "library": "Паттерны АБМ",
+        "variants": []
+      },
+      "target": {
+        "id": "glassy:footer",
+        "key": "glassy:blur-footer",
+        "name": "BlurFooter · Liquid Glass",
+        "library": "Паттерны АБМ",
+        "structural": true,
+        "definitions": {},
+        "defaultId": "glassy:footer",
+        "variants": [
+          {
+            "id": "glassy:footer",
+            "key": "glassy:blur-footer",
+            "properties": {}
+          }
+        ]
+      },
+      "frameNames": [
+        "BlurFooter",
+        "Button & keyboard"
+      ],
+      "footerName": "BlurFooter",
+      "keyboardNameHints": [
+        "keyboard",
+        "numeric"
+      ],
+      "keyboardFamilyId": "9544:6958",
+      "extraKeyboardKeys": [
+        "7f0b9740521815c7c7016debb136e938604ed6f3",
+        "39403694263150c69ee9a97d3601152cf0b6a427"
+      ],
+      "keyboardBackgroundVariableKey": "2abd745750912eba34f3378bea94d04a4970cbad",
+      "buttonNamePrefix": "ButtonView",
+      "buttonFamilies": [
+        "f759ec022358a40cbd64172f06bb64d2355648a6",
+        "c6d5be147d94c3f24d7a9c2989036d0fcff7ff0b",
+        "4ecc21dcd934c364a7c1c2a97c78ae6778085b2b",
+        "6b81b5d80c523b573fbb2f4d94f1945853599d93",
+        "9082f26f01da3d820354f4d26e7554153d73f6b1"
+      ],
+      "buttonBottomPadding": 44,
+      "blurRadius": 50,
+      "fills": {
+        "Light": [
+          {
+            "type": "SOLID",
+            "color": {
+              "r": 1,
+              "g": 1,
+              "b": 1
+            },
+            "opacity": 0.75,
+            "blendMode": "HARD_LIGHT"
+          }
+        ],
+        "Dark": [
+          {
+            "type": "SOLID",
+            "color": {
+              "r": 0.10980392156862745,
+              "g": 0.10980392156862745,
+              "b": 0.10980392156862745
+            },
+            "opacity": 0.9,
+            "blendMode": "NORMAL"
+          },
+          {
+            "type": "SOLID",
+            "color": {
+              "r": 0.48627450980392156,
+              "g": 0.48627450980392156,
+              "b": 0.48627450980392156
+            },
+            "opacity": 1,
+            "blendMode": "OVERLAY"
+          }
+        ]
+      },
+      "reference": {
+        "dark": "https://www.figma.com/design/AGG3jIoURPnTRMI7NpaSYm?node-id=10223-18343"
+      }
+    }
+  ],
+  "appearance": {
+    "legacyCollectionKey": "2ae5c089455193b1a150088ae44ee3e41cd081cc",
+    "glassCollectionKey": "baa56655a2bba1d3c183ac124f38eb4c25bafb85",
+    "modes": {
+      "Dark": "Dark",
+      "Light": "Light"
+    }
+  },
+  "spacingVariables": {
+    "fileKey": "uTtFozPx7wBlUFoYSRJVf1",
+    "collectionKey": "af982d43e528937501fd592890779a31d8b6cd6c",
+    "collectionName": "Paddings",
+    "keys": {
+      "0": "0fd10413513b23b01d3887e8f933ea0ef0f8c970"
+    }
+  },
+  "tabbarRules": {
+    "presets": {
+      "default": "Default",
+      "LPR": "LPR",
+      "Holding": "Holding"
+    },
+    "legacyFamilyKey": "f8a8ba211321a315455c756dae0f640e69bdf055",
+    "selectedTabFamilyKey": "68666fe64b48b6f138b71affdf240632aadd44fb",
+    "targetFamilyId": "10241:1733",
+    "defaults": [
+      {
+        "label": "профиль",
+        "iconKey": "7733a3e9180cc4e75a0a5b10afb85b640a995bda",
+        "iconSetKey": "997416d21f462aae1db979224c5b7f82f057162b",
+        "targetLabel": "главный"
+      },
+      {
+        "label": "связь",
+        "iconKey": "e511d224b61c990466840e72098dfd90f733049c",
+        "iconSetKey": "5ca1dba678d13a8699b4a2dbdd1834943e41e2e8",
+        "preset": "Holding",
+        "targetLabel": "главный"
+      }
+    ]
+  }
+}

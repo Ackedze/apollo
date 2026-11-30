@@ -6,16 +6,19 @@ const {createPickerCatalog,pickerRepresentatives,searchText,rowIdentity,reviewGr
 function createReglyphClient({send,isBusy = () => false,onChange = () => {},onOperation=()=>null,onReplaced=()=>{},onUndo=()=>{}}) {
   const listeners = new Set(),queue = [],previewPending = new Map(),previewAttempts = new Map(),priorityPreviews = new Set(),retryTimers = new Map(),visiblePreviews = new Map();
   const identity = Date.now().toString(36)+'-'+(++clientSequence);
-  let sequence=0,revision=0,active=null,opened=false,initialized=false,pickerCatalog=null,picker=null;
+  let sequence=0,revision=0,active=null,opened=false,initialized=false,pickerCatalog=null,picker=null,readyPromise=null;
   let state={status:'idle',context:{channelId:'b2b',pickerLabel:'Desktop'},supported:false,available:true,validSelection:false,scenario:'default',planStale:false,scopeName:'',catalog:null,rows:[],observedRows:[],images:new Map(),previewErrors:new Map(),error:'',errorCode:'',errorOperation:null,confirmation:null,selectionConfirmation:null,progress:null,result:null,largePreview:null};
   function emit(patch) {state=Object.assign({},state,patch);for(const fn of listeners)fn();onChange();}
   const foreground = () => Boolean(active && !active.background) || queue.some(job=>!job.background);
   function request(operation,payload={},background=false) {
-    return new Promise((resolve,reject) => {
+    if(operation==='ready'&&readyPromise)return readyPromise;
+    const result=new Promise((resolve,reject) => {
       const job={operation,payload,background,revision,resolve,reject};
       if(background)queue.push(job);else{const index=queue.findIndex(item=>item.background);if(index<0)queue.push(job);else queue.splice(index,0,job);}
       pump();
     });
+    if(operation==='ready'){readyPromise=result;void result.then(()=>{if(readyPromise===result)readyPromise=null;});}
+    return result;
   }
   function pump() {
     if(active || !queue.length || !state.supported)return;
@@ -146,13 +149,13 @@ function createReglyphClient({send,isBusy = () => false,onChange = () => {},onOp
   }
   function setContext(context) {
     if(!p.contextValid(context) || (revision>0 && p.contextKey(context)===p.contextKey(state.context)))return;
-    revision++;initialized=false;discardQueue();
+    revision++;initialized=false;readyPromise=null;discardQueue();
     emit({context,supported:p.supported(context),status:'idle',planStale:false,scopeName:'',catalog:null,rows:[],observedRows:[],images:new Map(),previewErrors:new Map(),error:'',errorCode:'',errorOperation:null,confirmation:null,selectionConfirmation:null,largePreview:null,result:null});
     send({type:'reglyph-context',schemaVersion:p.SCHEMA,revision,context});
     if(opened && state.supported)void request('ready');
   }
   async function start(confirmation) {
-    if(!state.supported || isBusy() || foreground())return;
+    if(!state.supported || isBusy() || foreground()){emit({error:!state.supported?'Выбери iOS или Android.':'Дождись завершения текущей операции Apollo.',errorOperation:'scan'});return false;}
     discardPreviews();
     emit({status:'scanning',planStale:false,rows:[],observedRows:[],scopeName:'',error:'',errorCode:'',errorOperation:null,result:null,confirmation:null,selectionConfirmation:null,largePreview:null,progress:null});
     const payload=confirmation?{scenarioId:confirmation.scenario,confirmationToken:confirmation.token}:{scenarioId:state.scenario};
@@ -169,7 +172,7 @@ function createReglyphClient({send,isBusy = () => false,onChange = () => {},onOp
   }
   function selection(valid){emit({validSelection:valid});recoverSelection();}
   return {subscribe:fn=>{listeners.add(fn);return()=>listeners.delete(fn);},getState:()=>state,accept,setContext,
-    open(){opened=true;if(state.supported && !initialized && !queue.some(j=>j.operation==='ready') && active?.operation!=='ready')void request('ready');},
+    open(){opened=true;if(state.supported&&!initialized)return request('ready');return Promise.resolve();},
     openReview(runId){
       if(!state.supported||foreground()||isBusy()||typeof runId!=='string'||!/^[a-zA-Z0-9:_-]{1,160}$/.test(runId))return;
       opened=true;discardPreviews();
@@ -179,6 +182,13 @@ function createReglyphClient({send,isBusy = () => false,onChange = () => {},onOp
     refresh(){const available=!isBusy();if(state.available!==available)emit({available});if(available)pump();},busy:foreground,
     selection(message){selection(message.valid);},
     decideSelection(decision){const confirmation=state.selectionConfirmation;if(!confirmation || foreground() || isBusy())return;if(decision==='switch')discardPreviews();emit({selectionConfirmation:null});void request('selection-decision',{token:confirmation.token,decision});},
+    cancelCheck(){
+      if(active&&!['ready','scan','review','selection-decision'].includes(active.operation))return false;
+      if(!foreground())return false;
+      revision++;initialized=false;readyPromise=null;opened=false;discardQueue();
+      send({type:'reglyph-context',schemaVersion:p.SCHEMA,revision,context:state.context});
+      emit({status:'idle',catalog:null,rows:[],observedRows:[],progress:null,result:null,error:'',errorCode:'',errorOperation:null,confirmation:null,selectionConfirmation:null,planStale:false});return true;
+    },
     start,confirmScenario(scenario){const confirmation=state.confirmation;if(confirmation)start({scenario,token:confirmation.token});},
     dismissConfirmation(){if(state.confirmation)emit({confirmation:null,status:'idle'});},
     scenario(id){if(id!=='default' || id===state.scenario || foreground() || isBusy())return;discardQueue();emit({scenario:id,status:'idle',planStale:false,scopeName:'',error:'',rows:[],observedRows:[],confirmation:null,result:null});void request('scenario',{id});},

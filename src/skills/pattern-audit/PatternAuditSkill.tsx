@@ -1,3 +1,4 @@
+import {useSkillCheckGate} from '../shared/SkillCheckGate';
 import React,{useEffect,useId,useRef,useState,useSyncExternalStore} from 'react';
 import {createPortal} from 'react-dom';
 import {Button} from '../../design-check/v3/ui-app/components/Button';
@@ -66,6 +67,7 @@ function PatternResults({report,state,groups,hasFindings,id,active,names,message
    </section>;
 }
 export function PatternAuditSkill({client,scopeName=''}:{client:any;scopeName?:string}){
+ const gate=useSkillCheckGate(client);
  const state:any=useSyncExternalStore(client.subscribe,client.getState);
  const [open,setOpen]=useState(false),[selected,setSelected]=useState('errors'),[inputLoading,setInputLoading]=useState(false),[inputError,setInputError]=useState('');
  const dialog=useRef<HTMLDialogElement>(null),card=useRef<HTMLButtonElement>(null),runScope=useRef(''),id=useId();
@@ -78,7 +80,7 @@ export function PatternAuditSkill({client,scopeName=''}:{client:any;scopeName?:s
  const names=new Map<string,string>((snapshot?.nodes||[]).map((n:any)=>[n.id,n.name]));
  const message=state.error||inputError;
  useEffect(()=>{if(!open)return;const node=dialog.current,opener=card.current;if(node&&!node.open)node.showModal();return()=>{node?.close();opener?.focus({preventScroll:true});};},[open]);
- const start=()=>{runScope.current=scopeName;setInputError('');setSelected('errors');void client.start();};
+ const start=()=>{runScope.current=scopeName;setInputError('');setSelected('errors');gate.request(()=>void client.start());};
  const downloadInput=async()=>{setInputLoading(true);setInputError('');try{await client.downloadInput();}catch(error){setInputError(error instanceof Error?error.message:'Не удалось скачать данные агента.');}finally{setInputLoading(false);}};
  return <>
   <button ref={card} className="apollo-skill-card" type="button" aria-labelledby={id+'-card'} aria-describedby={id+'-agent '+id+'-description'}
@@ -101,7 +103,7 @@ export function PatternAuditSkill({client,scopeName=''}:{client:any;scopeName?:s
    </div>}
    <footer className="apollo-skill-footer" aria-label="Действия проверки паттернов"><div className="apollo-skills-actions">
     {busy?<Button label={state.status==='stopping'?'Останавливаем':'Остановить'} type="secondary" loading disabled={state.status==='stopping'} onPress={()=>void client.cancel()}/>
-     :<Button label={hasResult?'Новая проверка':state.error?'Повторить проверку':'Запустить проверку'} type={hasResult?'secondary':'primary'} disabled={!state.validSelection||!state.available} onPress={start}/>}
+     :<Button label={hasResult?'Новая проверка':state.error?'Повторить проверку':'Запустить проверку'} type={hasResult?'secondary':'primary'} disabled={gate.stopping||!state.validSelection||(!state.available&&!gate.running)} onPress={start}/>}
    </div></footer>
    <SkillDownloadMenu canReport={!!state.run||!!report} canInput={(state.run?.step||0)>0} inputLoading={inputLoading}
     filesLabel="Файлы проверки паттернов" onReport={()=>client.downloadReport()} onInput={()=>void downloadInput()}/>

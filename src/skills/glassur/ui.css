@@ -1,0 +1,212 @@
+/* ReGlyph visual values from the supplied UI; scoped to keep Apollo's shell intact. */
+.apollo-glassur-dialog.apollo-skill-dialog {
+  --rg-text:rgba(3,3,6,.88); --rg-muted:#737580; --rg-subtle:rgba(38,55,88,.06); --rg-hover:rgba(38,55,88,.1);
+  box-sizing:border-box; position:fixed; inset:auto; left:50%; top:50%; translate:-50% -50%; margin:0;
+  width:min(606px,calc(100vw - 32px)); height:auto; min-width:0; max-width:none; max-height:calc(100dvh - 32px);
+  padding:32px; border:0; border-radius:48px; overflow:hidden; background:#fff; color:var(--rg-text);
+  font:14px/20px 'Alfa Interface Sans',-apple-system,BlinkMacSystemFont,Arial,sans-serif; letter-spacing:normal;
+  -webkit-font-smoothing:antialiased;
+}
+.apollo-glassur-dialog * { box-sizing:border-box; }
+.apollo-glassur-dialog.apollo-skill-dialog[open] { display:flex; flex-direction:column; }
+.apollo-glassur-dialog.apollo-skill-dialog::backdrop { background:rgba(129,130,131,.6); backdrop-filter:blur(2px); }
+.apollo-glassur-dialog::backdrop { animation:rg-backdrop-enter .22s ease-out; }
+.apollo-glassur-dialog[data-closing="true"]::backdrop { animation:rg-backdrop-exit .16s ease-in forwards; }
+@keyframes rg-backdrop-enter { from { opacity:0; } to { opacity:1; } }
+@keyframes rg-backdrop-exit { from { opacity:1; } to { opacity:0; } }
+.apollo-glassur-dialog .apollo-skill-header { display:grid; grid-template-columns:minmax(0,1fr) 48px; align-items:center; gap:24px; flex:0 0 auto; min-height:48px; padding:0; margin:0 0 24px; }
+.apollo-glassur-dialog .apollo-skill-header h2 { min-width:0; font-size:27px; line-height:32px; font-weight:600; letter-spacing:-.3px; margin:0; color:#000; overflow-wrap:anywhere; }
+.apollo-glassur-dialog .apollo-skill-close { position:static; display:grid; place-items:center; flex:none; width:48px; height:48px; padding:0; border:0; border-radius:50%; background:var(--rg-subtle); }
+.apollo-glassur-dialog .apollo-skill-close img { display:block; width:24px; height:24px; }
+.apollo-glassur-dialog .apollo-skill-content { flex:1; min-width:0; min-height:0; padding:0; border:0; overflow:auto; scrollbar-width:none; }
+.apollo-glassur-dialog ::-webkit-scrollbar { display:none; width:0; height:0; }
+.apollo-glassur-dialog .apollo-skills-hint { color:var(--rg-muted); }
+.apollo-glassur-dialog button,.apollo-glassur-dialog input { font:inherit; color:inherit; }
+.apollo-glassur-dialog button { cursor:pointer; transition:background .15s; }
+.apollo-glassur-dialog button:disabled { cursor:default; opacity:.4; }
+.apollo-glassur-dialog button:focus-visible,.apollo-glassur-dialog input:focus-visible,.apollo-glassur-dialog a:focus-visible { outline:2px solid #2a77ef; outline-offset:3px; }
+.apollo-glassur-dialog p { margin:0; }
+.apollo-glassur-dialog .apollo-skill-footer { position:static; flex:none; width:100%; max-width:none; transform:none; margin:24px 0 0; }
+.apollo-glassur-dialog .apollo-skills-actions { display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:nowrap; width:100%; max-width:none; padding:0; border:0; border-radius:0; background:transparent; box-shadow:none; backdrop-filter:none; }
+.apollo-glassur-dialog .apollo-skills-actions button { height:56px; min-height:56px; padding:0 24px; border-radius:28px; font-size:17px; line-height:24px; font-weight:500; letter-spacing:.1px; white-space:nowrap; }
+.apollo-glassur-dialog .apollo-skills-actions button[class*="secondary"]:not(:disabled) { background:var(--rg-subtle); }
+.apollo-glassur-dialog .apollo-skills-actions button[class*="primary"]:not(:disabled) { background:#212124; color:rgba(255,255,255,.94); }
+.apollo-glassur-dialog .apollo-skills-actions button[class*="primary"]:hover:not(:disabled) { background:#37373b; }
+.apollo-glassur-dialog .apollo-skills-actions button[class*="secondary"]:hover:not(:disabled),.apollo-glassur-dialog .apollo-skill-close:hover { background:var(--rg-hover); }
+.apollo-glassur-dialog.apollo-glassur-workspace { inset:16px; left:16px; top:16px; translate:none; width:calc(100vw - 32px); height:calc(100dvh - 32px); max-height:none; padding:12px; }
+.apollo-glassur-workspace .apollo-skill-header { padding:20px 20px 24px; margin:0; }
+.apollo-glassur-workspace .apollo-skill-header h2 { font-size:27px; line-height:32px; font-weight:600; letter-spacing:-.3px; }
+.apollo-glassur-workspace .apollo-glassur-content { padding:10px 24px 100px; border:1px solid transparent; border-radius:40px; }
+.apollo-glassur-workspace .apollo-skill-footer { position:absolute; bottom:12px; left:12px; right:12px; width:auto; margin:0; }
+.apollo-glassur-workspace .apollo-skills-actions { min-height:74px; padding:8px; border:1px solid #edeef0; border-radius:40px; background:#fff; box-shadow:0 -8px 12px rgba(44,46,51,.04); }
+.apollo-glassur-workspace .apollo-skills-actions>button:only-child { margin-left:auto; }
+.apollo-glassur-content>p.apollo-skills-hint { font-size:11px; line-height:16px; }
+.apollo-glassur-assistant { position:relative; height:320px; flex:none; margin:0 0 32px; }
+.apollo-glassur-bubble { position:absolute; left:50%; bottom:204px; width:327px; padding:20px; display:flex; flex-direction:column; gap:6px; border-radius:24px; background:#fff; filter:drop-shadow(0 8px 12px rgba(26,31,46,.07)); }
+.apollo-glassur-bubble h3 { font-size:17px; line-height:20px; font-weight:600; letter-spacing:.1px; margin:0; }
+.apollo-glassur-bubble p { color:var(--rg-muted); font-size:14px; line-height:20px; white-space:pre-line; }
+.apollo-glassur-bubble-tail { position:absolute; left:32px; bottom:-16.7px; width:21px; height:17px; }
+.apollo-glassur-mascot { position:absolute; top:132px; left:calc(50% - 98px); }
+.apollo-glassur-group+.apollo-glassur-group { margin-top:32px; }
+.apollo-glassur-group h3,.apollo-glassur-options h3 { display:flex; align-items:center; gap:8px; font-size:17px; line-height:20px; font-weight:600; letter-spacing:.1px; margin:0; }
+.apollo-glassur-count { background:var(--rg-subtle); border-radius:8px; min-width:20px; padding:2px 4px; font-size:11px; line-height:16px; font-weight:500; text-align:center; }
+.apollo-glassur-group>p.apollo-skills-hint { font-size:11px; line-height:16px; margin-top:4px; }
+.apollo-glassur-row { display:grid; grid-template-columns:minmax(0,1fr) 24px minmax(0,1fr); gap:8px; align-items:stretch; margin-top:12px; }
+.apollo-glassur-row.is-readonly { grid-template-columns:minmax(0,1fr); }
+.apollo-glassur-icon-card { min-width:0; min-height:107px; display:flex; align-items:flex-start; gap:12px; padding:16px; border:1px solid transparent; border-radius:28px; background:var(--rg-subtle); text-align:left; }
+.apollo-glassur-row.is-unused>.apollo-glassur-icon-card:first-child,.apollo-glassur-row.is-unknown>.apollo-glassur-icon-card:first-child,.apollo-glassur-row.is-unresolved>.apollo-glassur-icon-card:first-child { background:#fdf9ec; }
+.apollo-glassur-icon-card>div:last-child { display:block; min-width:0; flex:1; }
+.apollo-glassur-icon-card strong { display:block; padding-top:5px; font-size:15px; line-height:20px; font-weight:600; letter-spacing:.24px; overflow-wrap:anywhere; }
+.apollo-glassur-icon-card .apollo-skills-hint { display:block; margin-top:2px; font-size:11px; line-height:16px; overflow-wrap:anywhere; }
+.apollo-glassur-icon-card.is-target { transition:background .22s ease,border-color .22s ease; width:100%; background:#fff; border:1px dashed rgba(15,25,55,.1); }
+.apollo-glassur-icon-card.is-matched { background:#f1fcf4; border-color:#8ee29c; }
+.apollo-glassur-arrow { width:24px; height:24px; align-self:center; }
+.apollo-glassur-tile { position:relative; flex:0 0 48px; width:48px; height:48px; display:grid; place-items:center; padding:0; border:0; border-radius:16px; background:var(--rg-subtle); color:var(--rg-muted); }
+.apollo-glassur-tile img { display:block; width:24px; height:24px; object-fit:contain; }
+.apollo-glassur-tile.is-monochrome img { opacity:0; }
+.apollo-glassur-tile.is-monochrome::after { content:""; position:absolute; width:24px; height:24px; background:#212124; mask:var(--reglyph-image) center/contain no-repeat; pointer-events:none; }
+.apollo-glassur-small { display:inline-flex; align-items:center; min-height:24px; width:max-content; margin-top:8px; padding:0 8px; border:0; border-radius:12px; background:var(--rg-subtle); font-size:11px!important; line-height:16px; font-weight:500; }
+.apollo-glassur-small:hover:not(:disabled),.apollo-glassur-tile:hover { background:var(--rg-hover); }
+.apollo-glassur-dialog.apollo-glassur-picker { height:min(744px,calc(100dvh - 32px)); }
+.apollo-glassur-search { position:relative; flex:none; margin-bottom:24px; }
+.apollo-glassur-search>img { position:absolute; top:16px; left:16px; width:24px; height:24px; pointer-events:none; }
+.apollo-glassur-search input { display:block; width:100%; height:56px; padding:0 56px 0 48px; border:1px solid transparent; border-radius:28px; background:var(--rg-subtle); font-size:15px; line-height:20px; transition:background .15s,border-color .15s; }
+.apollo-glassur-search input::placeholder { color:var(--rg-muted); }
+.apollo-glassur-search input:hover { background:var(--rg-hover); }
+.apollo-glassur-search input:focus { background:transparent; border-color:rgba(9,12,37,.28); outline:none; }
+.apollo-glassur-search input::-webkit-search-cancel-button { appearance:none; display:none; }
+.apollo-glassur-search>button { position:absolute; right:16px; top:16px; display:flex; align-items:center; justify-content:center; width:24px; height:24px; padding:4px; border:0; border-radius:64px; background:var(--rg-subtle); }
+.apollo-glassur-search>button img { width:16px; height:16px; }
+.apollo-glassur-search>button:hover { background:var(--rg-hover); }
+.apollo-glassur-options section { margin-bottom:24px; }
+.apollo-glassur-options h3 { margin-bottom:12px; }
+.apollo-glassur-options h3 .apollo-glassur-count { display:flex; align-items:center; justify-content:center; height:20px; min-width:20px; padding:0 4px; border-radius:32px; font-size:12px; line-height:16px; letter-spacing:.38px; }
+.apollo-glassur-option { width:100%; min-height:80px; display:flex; align-items:center; gap:12px; padding:16px; margin-top:12px; border:1px solid transparent; border-radius:28px; background:var(--rg-subtle); text-align:left; flex:none; }
+.apollo-glassur-option:hover { background:var(--rg-hover); }
+.apollo-glassur-option.is-selected { border-color:#8e939c; }
+.apollo-glassur-option>button { display:flex; align-items:center; flex:1; min-width:0; min-height:48px; padding:0; border:0; background:transparent; text-align:left; font-size:15px; line-height:20px; font-weight:600; letter-spacing:.24px; }
+.apollo-glassur-option-check { margin-left:auto; font-size:18px; }
+.apollo-glassur-confirm .apollo-skill-header,.apollo-glassur-image-dialog .apollo-skill-header { margin-bottom:8px; }
+.apollo-glassur-confirm .apollo-skill-content,.apollo-glassur-image-dialog .apollo-skill-content { flex:0 1 auto; }
+.apollo-glassur-confirm .apollo-skill-content>p,.apollo-glassur-image-dialog .apollo-skill-content>p { font-size:19px; line-height:24px; letter-spacing:-.32px; }
+.apollo-glassur-confirm .apollo-skill-footer { margin-top:32px; }
+.apollo-glassur-confirm .apollo-skills-actions button { flex:1; min-width:0; }
+.apollo-glassur-large-art { display:grid; flex:none; width:100%; height:250px; min-height:250px; place-items:center; margin-top:24px; border-radius:24px; background:var(--rg-subtle); }
+.apollo-glassur-large-art img { width:150px; height:150px; object-fit:contain; }
+.apollo-glassur-pattern-links { display:flex; gap:16px; margin-top:32px; }
+.apollo-glassur-pattern-links a { display:flex; flex:1; align-items:center; justify-content:center; min-height:56px; padding:0 24px; border-radius:28px; background:var(--rg-subtle); color:var(--rg-text); font-size:17px; line-height:24px; text-decoration:none; }
+.apollo-glassur-pattern-links a:hover { background:var(--rg-hover); }
+.apollo-glassur-result-details { color:var(--rg-muted); font-size:14px; text-align:center; }
+.apollo-glassur-error { margin-top:16px!important; color:#a52b25; white-space:pre-line; overflow-wrap:anywhere; }
+.apollo-glassur-stage { display:flex; flex-direction:column; align-items:center; justify-content:center; min-height:240px; gap:16px; text-align:center; }
+@media(max-width:700px) {
+  .apollo-glassur-bubble { left:auto; right:0; width:min(327px,100%); }
+}
+@media(max-width:500px) {
+  .apollo-glassur-dialog.apollo-skill-dialog { padding:24px; border-radius:32px; }
+  .apollo-glassur-dialog.apollo-glassur-workspace { padding:8px; inset:8px; width:calc(100vw - 16px); height:calc(100dvh - 16px); }
+  .apollo-glassur-workspace .apollo-skill-header { padding:16px 16px 24px; }
+  .apollo-glassur-workspace .apollo-glassur-content { padding:10px 12px 100px; }
+  .apollo-glassur-row { grid-template-columns:minmax(0,1fr) 16px minmax(0,1fr); gap:4px; }
+  .apollo-glassur-icon-card { padding:12px; gap:8px; flex-direction:column; }
+  .apollo-glassur-arrow { width:16px; height:16px; }
+  .apollo-glassur-dialog .apollo-skill-header h2 { font-size:23px; line-height:28px; }
+  .apollo-glassur-dialog .apollo-skills-actions { gap:8px; }
+  .apollo-glassur-dialog .apollo-skills-actions button { padding-inline:16px; font-size:15px; }
+  .apollo-glassur-pattern-links { flex-direction:column; gap:12px; }
+  .apollo-glassur-pattern-links a { padding:12px 16px; }
+}
+@media(prefers-reduced-motion:reduce) {
+  .apollo-glassur-dialog *,.apollo-glassur-dialog::backdrop { animation:none!important; transition:none!important; }
+}
+
+.apollo-glassur-options section:first-child>.apollo-glassur-option:first-child { margin-top:0; }
+.apollo-glassur-loading-dots { display:inline-flex; }
+.apollo-glassur-loading-dots span { animation:rg-dot-fade 1.2s ease-in-out infinite; }
+.apollo-glassur-loading-dots span:nth-child(2) { animation-delay:.16s; }
+.apollo-glassur-loading-dots span:nth-child(3) { animation-delay:.32s; }
+@keyframes rg-dot-fade { 0%,70%,100% { opacity:.2; } 35% { opacity:1; } }
+@media(prefers-reduced-motion:reduce) { .apollo-glassur-loading-dots span { opacity:1; } }
+
+.apollo-glassur-services .apollo-skill-header { gap:32px; }
+.apollo-glassur-services .apollo-glassur-pattern-links a { height:56px; flex:none; width:calc((100% - 16px)/2); min-width:0; font-weight:500; letter-spacing:.1px; white-space:nowrap; }
+.apollo-glassur-dialog:focus { outline:none; }
+@media(max-width:500px) { .apollo-glassur-services .apollo-glassur-pattern-links a { width:100%; } }
+
+.apollo-glassur-assistant.is-platform-required { height:360px; }
+.apollo-glassur-assistant.is-platform-required .apollo-glassur-mascot { top:172px; }
+
+/* ReGlyph pills retain their label and geometry while disabled; no Apollo loader. */
+.apollo-glassur-dialog button.apollo-glassur-pill { height:56px; min-height:56px; padding:0 24px; border:0; border-radius:28px; background:var(--rg-subtle); color:var(--rg-text); font-size:17px; line-height:24px; font-weight:500; letter-spacing:.1px; white-space:nowrap; }
+.apollo-glassur-dialog button.apollo-glassur-pill.is-primary { background:#212124; color:rgba(255,255,255,.94); }
+.apollo-glassur-dialog button.apollo-glassur-pill:disabled { background:var(--rg-subtle); color:var(--rg-text); opacity:.4; }
+.apollo-glassur-dialog button.apollo-glassur-pill.is-primary:disabled { background:#212124; color:rgba(255,255,255,.94); }
+.apollo-glassur-dialog button.apollo-glassur-pill:hover:not(:disabled) { background:var(--rg-hover); }
+.apollo-glassur-dialog button.apollo-glassur-pill.is-primary:hover:not(:disabled) { background:#37373b; }
+@media(max-width:500px) { .apollo-glassur-dialog button.apollo-glassur-pill { padding-inline:16px; font-size:15px; } }
+
+/* Component choice and props: values and layout from Glassur ui.html/style.css. */
+.apollo-glassur-component-preview{flex:0 0 48px;width:48px;height:48px;display:grid;place-items:center;position:relative;overflow:hidden;border-radius:16px;background:var(--rg-subtle)}
+.apollo-glassur-component-preview img{display:block;width:100%;height:100%;max-width:100%;max-height:100%;object-fit:contain;opacity:1}
+.apollo-glassur-component-card strong{font-weight:500}
+.apollo-glassur-component-card .apollo-skills-hint{font-size:12px;letter-spacing:.06px;line-height:16px}
+.apollo-glassur-card-actions{display:flex;flex-wrap:wrap;gap:6px}
+.apollo-glassur-target-actions{display:flex;flex-wrap:nowrap;gap:6px}
+.apollo-glassur-card-actions button{margin-top:8px;white-space:nowrap;flex-shrink:0}
+.apollo-glassur-group-rows{margin-top:12px;display:flex;flex-direction:column;gap:12px}
+.apollo-glassur-group .apollo-glassur-row{margin-top:0;content-visibility:auto;contain-intrinsic-size:auto 110px}
+.apollo-glassur-group h3{margin-bottom:0}
+.apollo-glassur-group h3 .apollo-glassur-count{font-size:12px;font-weight:400}
+.apollo-glassur-group-description{color:var(--rg-muted);font-size:11px;line-height:16px;margin-top:4px!important}
+.apollo-glassur-row.is-review>.apollo-glassur-component-card:first-child{background:#fdf9ec}
+.apollo-glassur-component-card.is-target{border-style:dashed;border-color:rgba(9,12,37,.28)}
+.apollo-glassur-component-card.is-target.is-matched{border-style:dashed;border-color:#8ee29c;background:#f1fcf4}
+.apollo-glassur-row.is-review .apollo-glassur-component-card.is-target,.apollo-glassur-row.is-review .apollo-glassur-component-card.is-target.is-matched{border-color:rgba(9,12,37,.28);background:var(--rg-subtle)}
+.apollo-glassur-helper-note{color:var(--rg-muted);font-size:12px;line-height:16px}
+.apollo-glassur-arrow{align-self:center;opacity:.45}
+.apollo-glassur-picker.apollo-skill-dialog{height:744px;max-height:calc(100dvh - 144px)}
+.apollo-glassur-picker .apollo-glassur-search input{font-size:15px;background:var(--rg-subtle);border:1px solid transparent}
+.apollo-glassur-picker .apollo-glassur-search input:focus{border-color:rgba(9,12,37,.28);outline:none}
+.apollo-glassur-picker-options{flex:1;overflow-y:auto;min-height:0;padding:0;display:flex;flex-direction:column;gap:12px;scrollbar-width:none}
+.apollo-glassur-picker-options .apollo-glassur-option-heading{display:flex;align-items:center;gap:8px;flex:none;margin:0;font-size:17px;line-height:20px;font-weight:600;letter-spacing:.1px;color:#000}
+.apollo-glassur-option-heading:not(:first-child){padding-top:12px}
+.apollo-glassur-option-heading .apollo-glassur-count{display:flex;align-items:center;justify-content:center;background:var(--rg-subtle);height:20px;min-width:20px;padding:0 4px;border-radius:32px;font-size:12px;line-height:16px;letter-spacing:.38px;font-weight:400}
+.apollo-glassur-dialog .apollo-glassur-choice{width:100%;min-height:80px;display:flex;align-items:center;gap:12px;padding:16px;border:1px solid transparent;border-radius:28px;background:var(--rg-subtle);text-align:left;flex:none}
+.apollo-glassur-dialog .apollo-glassur-choice:hover:not(:disabled){background:var(--rg-hover)}
+.apollo-glassur-dialog .apollo-glassur-choice.is-selected{border-color:#8e939c}
+.apollo-glassur-option-copy{min-width:0;flex:1}
+.apollo-glassur-choice-name{display:block;text-align:left;font-size:15px;line-height:20px;font-weight:600;letter-spacing:.24px;overflow-wrap:anywhere}
+.apollo-glassur-choice-meta{display:block;margin-top:3px;font-size:11px;line-height:16px;color:var(--rg-muted)}
+.apollo-glassur-option-current{font-size:18px;margin-left:auto}
+.apollo-glassur-option-empty{padding:24px 8px;color:var(--rg-muted);text-align:center}
+.apollo-glassur-props.apollo-skill-dialog{overflow:visible;max-height:min(744px,calc(100dvh - 32px))}
+.apollo-glassur-props .apollo-skill-header{margin-bottom:32px;gap:32px}
+.apollo-glassur-variant-form{display:flex;flex-direction:column;gap:28px;overflow:auto;padding:0;min-height:0;scrollbar-width:none}
+.apollo-glassur-field{display:flex;align-items:center;justify-content:space-between;gap:16px;font-size:17px;line-height:24px;font-weight:500;letter-spacing:.1px;min-height:28px}
+.apollo-glassur-field-name{min-width:0;overflow-wrap:anywhere}
+.apollo-glassur-dialog .apollo-glassur-prop-select{display:flex;align-items:center;gap:4px;flex:none;max-width:65%;min-height:40px;padding:0 10px 0 16px;border:0;border-radius:20px;background:var(--rg-subtle);font-size:15px;line-height:20px;font-weight:500;letter-spacing:.24px}
+.apollo-glassur-prop-select-value{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.apollo-glassur-prop-select img{width:24px;height:24px;flex:none;transition:transform .18s}
+.apollo-glassur-prop-select[aria-expanded="true"] img{transform:rotate(180deg)}
+.apollo-glassur-prop-menu{position:absolute;bottom:auto;left:auto;z-index:30;width:max-content;min-width:240px;max-width:calc(100% - 32px);max-height:280px;overflow-y:auto;margin:0;padding:8px;border-radius:24px;background:#fff;box-shadow:0 8px 24px rgba(26,31,46,.09)}
+.apollo-glassur-prop-menu .apollo-glassur-scenario-option{display:block;width:100%;padding:12px 16px;border:0;border-radius:18px;background:#fff;text-align:left;font-size:15px;line-height:20px;font-weight:500;letter-spacing:.24px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.apollo-glassur-scenario-option[aria-selected="true"]{background:var(--rg-subtle)}
+.apollo-glassur-prop-menu .apollo-glassur-scenario-option:hover:not(:disabled){background:rgba(38,55,88,.0301875)}
+.apollo-glassur-dialog .apollo-glassur-prop-switch{position:relative;width:64px;height:28px;flex:0 0 64px;padding:0;border:0;border-radius:100px;background:rgba(15,25,55,.1);transition:background-color .22s ease}
+.apollo-glassur-prop-switch::after{content:"";position:absolute;left:2px;top:2px;width:39px;height:24px;border-radius:100px;background:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.025);transform:translateX(0);transition:transform .22s cubic-bezier(.2,.8,.2,1)}
+.apollo-glassur-dialog .apollo-glassur-prop-switch[aria-checked="true"]{background:#0cc44d}
+.apollo-glassur-prop-switch[aria-checked="true"]::after{transform:translateX(21px)}
+.apollo-glassur-dialog .apollo-glassur-prop-select:focus-visible,.apollo-glassur-dialog .apollo-glassur-prop-switch:focus-visible,.apollo-glassur-prop-menu .apollo-glassur-scenario-option:focus-visible{outline:2px solid #737580;outline-offset:3px}
+.apollo-glassur-dialog-actions{display:flex;justify-content:space-between;gap:12px;margin-top:52px;flex:none}
+.apollo-glassur-dialog-actions .apollo-glassur-pill{height:56px;padding:0 24px;border:0;border-radius:28px;background:var(--rg-subtle);font-size:17px;line-height:24px;font-weight:500;letter-spacing:.1px;white-space:nowrap}
+.apollo-glassur-dialog-actions .apollo-glassur-pill.is-primary{background:#212124;color:rgba(255,255,255,.94)}
+@media(max-width:500px){.apollo-glassur-target-actions{flex-wrap:wrap}.apollo-glassur-picker.apollo-skill-dialog{max-height:calc(100dvh - 80px)}.apollo-glassur-dialog-actions .apollo-glassur-pill{font-size:15px;padding-inline:16px}}
+@media(prefers-reduced-motion:reduce){.apollo-glassur-prop-switch,.apollo-glassur-prop-switch::after,.apollo-glassur-prop-select img{transition:none}}
+
+.apollo-glassur-dialog .apollo-glassur-row-reason { margin:8px 0; color:var(--rg-muted); overflow-wrap:anywhere; }
+
+.apollo-glassur-assistant.is-scanning { height:384px; }
+.apollo-glassur-assistant.is-scanning .apollo-glassur-bubble { bottom:268px; }
+.apollo-glassur-dialog .apollo-glassur-scan-progress { position:absolute; top:100%; left:50%; translate:-50% 0; width:min(320px,calc(100vw - 100px)); margin:12px 0 0; color:var(--rg-muted); font-size:14px; line-height:20px; text-align:center; }
+
+.apollo-glassur-component-preview.has-art{background:transparent}

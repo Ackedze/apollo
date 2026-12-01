@@ -44,6 +44,37 @@ function bindingEvidence(value:any,field:string):unknown{
  }
  return ranges;
 }
+function isModeMap(value:unknown):value is Record<string,string>{
+ return !!value&&typeof value==='object'&&!Array.isArray(value)&&
+  Object.entries(value).every(([id,mode])=>id&&id!=='$state'&&typeof mode==='string'&&mode.length>0);
+}
+function variableAliasId(value:VariableValue|undefined){
+ return value&&typeof value==='object'&&'type'in value&&value.type==='VARIABLE_ALIAS'&&typeof value.id==='string'?value.id:null;
+}
+async function provesPaintModeAdditions(variable:Variable,modes:Record<string,string>,remaining:Set<string>,guard:()=>void){
+ const seen=new Set<string>();
+ let current=variable;
+ for(let depth=0;depth<8;depth++){
+  if(!current.id||seen.has(current.id)||!current.variableCollectionId)return false;
+  seen.add(current.id);
+  const mode=modes[current.variableCollectionId];
+  let values:Variable['valuesByMode'];
+  try{values=current.valuesByMode;}catch{return false;}
+  if(!mode||!values||!Object.prototype.hasOwnProperty.call(values,mode))return false;
+  remaining.delete(current.variableCollectionId);
+  const value=values[mode],aliasId=variableAliasId(value);
+  if(!aliasId)return !remaining.size&&!!value&&typeof value==='object'&&
+   'r'in value&&[value.r,value.g,value.b].every(Number.isFinite);
+  if(seen.has(aliasId)||typeof figma.variables.getVariableByIdAsync!=='function')return false;
+  guard();
+  let alias:Variable|null;
+  try{alias=await figma.variables.getVariableByIdAsync(aliasId);}catch{return false;}
+  guard();
+  if(alias?.id!==aliasId||alias.resolvedType!=='COLOR')return false;
+  current=alias;
+ }
+ return false;
+}
 export function actionSourceChanged(change?:ObservationChange){
  const actionChange=change&&{
   reason:change.reason,nodeId:change.nodeId.slice(0,200),fields:change.fields.slice(0,32).map(field=>field.slice(0,80)),
@@ -144,7 +175,7 @@ export function createV3SourceObservation(kind:'components'|'texts'='components'
   }
   return JSON.stringify(Array.from(rows).filter(([,fields])=>fields.length).sort(([a],[b])=>a.localeCompare(b)));
  }
- function recordPaintChange(id:string,field:'fill'|'stroke',preimage:string|undefined,gradientStop:boolean,variableCollectionId:string){
+ async function recordPaintChange(id:string,field:'fill'|'stroke',preimage:string|undefined,gradientStop:boolean,variable:Variable,guard:()=>void){
   const record=nodes.get(id),current=record&&read(record.node);
   if(!record?.value||!current?.value)throw Error('AUDIT_SOURCE_CHANGED');
   const paint=field==='fill'?'fills':'strokes';
@@ -152,18 +183,20 @@ export function createV3SourceObservation(kind:'components'|'texts'='components'
   const fields=new Set([paint,style,'boundVariables']);
   if(field==='fill'&&record.node.type==='TEXT')fields.add('textSegments');
   const before=JSON.parse(preimage??record.value),after=JSON.parse(current.value);
+  const variableCollectionId=variable.variableCollectionId;
   const hasCollection=typeof variableCollectionId==='string'&&variableCollectionId;
   const beforeModes=before.resolvedVariableModes,afterModes=after.resolvedVariableModes;
-  // A binding can expose the effective mode of its newly used collection.
-  if(hasCollection&&
-   beforeModes&&typeof beforeModes==='object'&&!Array.isArray(beforeModes)&&
-   afterModes&&typeof afterModes==='object'&&!Array.isArray(afterModes)&&
-   !Object.prototype.hasOwnProperty.call(beforeModes,variableCollectionId)&&
-   Object.prototype.hasOwnProperty.call(afterModes,variableCollectionId)&&
-   typeof afterModes[variableCollectionId]==='string'&&afterModes[variableCollectionId]&&
-   Object.keys(afterModes).length===Object.keys(beforeModes).length+1&&
-   Object.keys(beforeModes).every(key=>typeof beforeModes[key]==='string'&&beforeModes[key]&&beforeModes[key]===afterModes[key])){
-   fields.add('resolvedVariableModes');
+  // A binding can expose effective modes for its own collection and active aliases.
+  if(hasCollection&&isModeMap(beforeModes)&&isModeMap(afterModes)&&
+   Object.entries(beforeModes).every(([key,mode])=>afterModes[key]===mode)){
+   const added=new Set(Object.keys(afterModes).filter(key=>!Object.prototype.hasOwnProperty.call(beforeModes,key)));
+   if(added.size===1&&added.has(variableCollectionId))fields.add('resolvedVariableModes');
+   else if(added.size){
+    const proven=await provesPaintModeAdditions(variable,afterModes,added,guard);guard();
+    const change=observationChange(Object.assign({},record,{value:current.value,childNames:undefined}));
+    if(change){refuse(change.reason,change.nodeId,change.fields);throw Error('AUDIT_SOURCE_CHANGED');}
+    if(proven)fields.add('resolvedVariableModes');
+   }
   }
   if(preimage&&hasCollection&&record.node.type==='INSTANCE'&&JSON.stringify(before.overrides)!==JSON.stringify(after.overrides)){
    // Figma records the write in the instance's direct overrides.
@@ -378,8 +411,7 @@ export function createV3SourceObservation(kind:'components'|'texts'='components'
    const typography=bindingField==='text'&&target.node.type==='TEXT';
    const paint=bindingField==='fill'||bindingField==='stroke';
    const resolvedModes=paint&&target.value?JSON.parse(target.value).resolvedVariableModes:null;
-   const hasResolvedModes=resolvedModes&&typeof resolvedModes==='object'&&!Array.isArray(resolvedModes)&&
-    Object.entries(resolvedModes).every(([id,mode])=>id&&id!=='$state'&&typeof mode==='string'&&mode.length>0);
+   const hasResolvedModes=isModeMap(resolvedModes);
    // Figma reports inherited effective modes on the paint consumer. Ancestors
    // still provide explicit modes and context, including when setting a mode.
    const context=typography||paint&&hasResolvedModes?explicitModeContext:contextFields;

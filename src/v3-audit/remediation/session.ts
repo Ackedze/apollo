@@ -95,7 +95,7 @@ export async function createAuditSession(result:any,registry:FindingActionRegist
     actions.delete(actionId);
    }
    const paintFix = {nodeId:action.nodeId,field:action.styleField};
-   return {message:'Библиотечный токен привязан.',variableCollectionId:applied.variableCollectionId,paintFix:action.gradientStop
+   return {message:'Библиотечный токен привязан.',variable:applied.variable,paintFix:action.gradientStop
     ? Object.assign(paintFix,{gradientStop:action.gradientStop}) : paintFix};
   },
   async focus(id:string,operationGuard:()=>void,trace?:{startPhase(stage:string):(outcome:string)=>void}){

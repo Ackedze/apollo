@@ -26,7 +26,7 @@ function appendMessageInline(parent,text,depth=0){
   parent.append(node);
  }
 }
-function mountLanding({root,send,isUnavailable=()=>false,isVisible=()=>true,readPlatform=()=> 'Desktop',onBusy=()=>{},request=fetch,beforeOperation}){
+function mountLanding({root,send,isUnavailable=()=>false,isVisible=()=>true,readPlatform=()=> 'Desktop',onBusy=()=>{},request=fetch,beforeOperation,telemetry=null}){
  root.classList.add('landing-workspace');root.innerHTML=`
   <h2 class="design-check-sr-only">Генерация</h2>
   <button type="button" class="landing-history-icon landing-history-launch" data-history-toggle aria-label="История чатов" aria-haspopup="dialog" aria-expanded="false" aria-controls="landing-history"><img alt="" data-history-icon></button>
@@ -53,6 +53,9 @@ function mountLanding({root,send,isUnavailable=()=>false,isVisible=()=>true,read
     <p class="landing-history-note landing-history-status" data-history-note role="status"></p>
    </section>
   </div>`;
+ let telemetryActivity=null,telemetryParent=null;
+ function startTelemetry(operation){try{telemetryActivity?.finish('interrupted');telemetryActivity=telemetry?.begin('landing',operation,{parentId:telemetryParent,platform:readPlatform()});}catch(_){}}
+ function finishTelemetry(status,metrics={}){try{telemetryActivity?.finish(status,metrics);if(telemetryActivity)telemetryParent=telemetryActivity.id;}catch(_){}telemetryActivity=null;}
  const $=name=>root.querySelector('[data-'+name+']'),tickets=new Map();let chat=null,available=false,busy=false,inFlight=false,closed=false,initialized=false,version=0,timer=null,nativeContext=null,linkedContext=null,lastMessages='',lastRelease='',activeNewId=null,lastError=null,placementChosen=false,skillRegistry=false,retryDelay=500,canDelete=false,deleting=false,selectedAnswer=null;
  const deleteRevisions=new Map();
  $('send-icon').src=assets.sendCircle;$('plus').style.maskImage='url("'+assets.newChat+'")';$('chevron').style.maskImage='url("'+assets.chevron+'")';
@@ -97,7 +100,7 @@ function mountLanding({root,send,isUnavailable=()=>false,isVisible=()=>true,read
  document.addEventListener('pointerdown',outside);root.addEventListener('keydown',escape);$('settings-toggle').onclick=async()=>{kindPicker.close(false);const open=$('screen-settings').hidden,token=version;if(open&&!chat){try{const value=await context();if(token!==version)return;updateContext(value);}catch{notice('Не удалось прочитать текущую страницу Figma.');return;}}settings(open);};
  const legacy=require('../generation/session/client').createSessionClient(send);
  function readCanvasContext(){return new Promise((resolve,reject)=>{const requestId='landing:'+createOpaqueId(),operation='context',t=setTimeout(()=>{tickets.delete(requestId);reject(Object.assign(Error('LANDING_CONTEXT_TIMEOUT'),{code:'LANDING_CONTEXT_TIMEOUT'}));},30000);tickets.set(requestId,{operation,resolve,reject,t});try{send({type:'landing-canvas',requestId,operation,payload:{}});}catch(e){clearTimeout(t);tickets.delete(requestId);reject(e);}});}
- async function api(route,body){const abort=new AbortController(),t=setTimeout(()=>abort.abort(),15000);let serverError=false;try{const response=await request('http://localhost:3001/landing/'+route,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body),signal:abort.signal});const value=await response.json();if(!response.ok||value.success!==true){serverError=true;const code=value.code||'LANDING_PROXY_UNAVAILABLE';throw Object.assign(Error(code),{code,retryable:['LANDING_PROXY_UNAVAILABLE','LANDING_UNAVAILABLE'].includes(code)});}return value;}catch(e){if(!e.code)e.code='LANDING_PROXY_UNAVAILABLE';if(!serverError)e.retryable=true;throw e;}finally{clearTimeout(t);}}
+ async function api(route,body){const abort=new AbortController(),t=setTimeout(()=>abort.abort(),15000);let serverError=false;try{const response=await (telemetry?telemetry.request(body!==undefined?telemetryActivity:null,'http://localhost:3001/landing/'+route,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body),signal:abort.signal}):request('http://localhost:3001/landing/'+route,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body),signal:abort.signal}));const value=await response.json();if(!response.ok||value.success!==true){serverError=true;const code=value.code||'LANDING_PROXY_UNAVAILABLE';throw Object.assign(Error(code),{code,retryable:['LANDING_PROXY_UNAVAILABLE','LANDING_UNAVAILABLE'].includes(code)});}return value;}catch(e){if(!e.code)e.code='LANDING_PROXY_UNAVAILABLE';if(!serverError)e.retryable=true;throw e;}finally{clearTimeout(t);}}
  async function context(){const value=await readCanvasContext();if(BUILD&&value.buildId!==BUILD)throw Object.assign(Error('LANDING_PLUGIN_RELOAD_REQUIRED'),{code:'LANDING_PLUGIN_RELOAD_REQUIRED'});return value;}
  function fileKey(){return nativeContext?.fileKey||(linkedContext?.pageId===nativeContext?.pageId?linkedContext?.fileKey:null)||null;}
  function fileKeyFromMessage(text){
@@ -149,7 +152,9 @@ function mountLanding({root,send,isUnavailable=()=>false,isVisible=()=>true,read
  function acceptChat(next,replacing=false){if(!next||next.schemaVersion!=='apollo.landing-chat.v1'||!Array.isArray(next.messages)||!Number.isSafeInteger(next.sequence)||!replacing&&chat&&(next.id!==chat.id||next.sequence<chat.sequence))throw Object.assign(Error('LANDING_RESPONSE_INVALID'),{code:'LANDING_RESPONSE_INVALID'});
   if(selectedAnswer&&(replacing||next.messages.at(-1)?.id!==selectedAnswer.messageId)){if($('input').value===selectedAnswer.text){$('input').value='';$('input').style.height='48px';}selectedAnswer=null;}chat=next;
   if(replacing){lastError=null;historyOpen(false,false);}
-  retryDelay=500;if(lastError?.retryable)lastError=null;selectChatSkill();render();}
+  retryDelay=500;if(lastError?.retryable)lastError=null;selectChatSkill();render();
+  if(telemetryActivity&&telemetryActivity.accepted&&!WORKING.has(chat.status)){const confirmed=!!chat.result?.rootNodeId&&chat.result.revision===chat.revision&&typeof chat.result.readbackHash==='string';const stage=chat.status==='needs-structure-approval'?'structure':chat.status==='needs-input'?'question':confirmed?'figma-result':chat.status;finishTelemetry(chat.status==='cancelled'?'cancelled':chat.status==='interrupted'?'interrupted':chat.status==='failed'?'failed':chat.status==='needs-verification'?'partial':'completed',{output_stage:stage,generated:confirmed?1:null});}
+ }
  async function releaseIfTerminal(){if(chat&&!WORKING.has(chat.status)&&lastRelease!==chat.id+':'+chat.revision){lastRelease=chat.id+':'+chat.revision;await history();}}
  function schedule(){clearTimeout(timer);if(!closed&&chat&&WORKING.has(chat.status))timer=setTimeout(()=>void poll(),retryDelay);}
  async function poll(){
@@ -186,7 +191,7 @@ function mountLanding({root,send,isUnavailable=()=>false,isVisible=()=>true,read
   }
   return value.chats;
  }
- function reset(closeHistory=true){selectedAnswer=null;settings(false);if(closeHistory)historyOpen(false,false);placementChosen=false;version++;clearTimeout(timer);chat=null;for(const option of Array.from($('kind').options))if(option.dataset.historical)option.remove();if(!$('kind').value&&$('kind').options.length)$('kind').selectedIndex=0;kindPicker.refresh();activeNewId=null;lastMessages='';retryDelay=500;lastError=null;$('messages').replaceChildren();$('input').value='';$('input').style.height='48px';notice(available?'':'Для генерации нужны совместимые Proxy и данные.');controls();}
+ function reset(closeHistory=true){finishTelemetry('interrupted');telemetryParent=null;selectedAnswer=null;settings(false);if(closeHistory)historyOpen(false,false);placementChosen=false;version++;clearTimeout(timer);chat=null;for(const option of Array.from($('kind').options))if(option.dataset.historical)option.remove();if(!$('kind').value&&$('kind').options.length)$('kind').selectedIndex=0;kindPicker.refresh();activeNewId=null;lastMessages='';retryDelay=500;lastError=null;$('messages').replaceChildren();$('input').value='';$('input').style.height='48px';notice(available?'':'Для генерации нужны совместимые Proxy и данные.');controls();}
  function newChat(){reset();if(!$('input').disabled)$('input').focus();else $('history-toggle').focus();}
  $('new').onclick=newChat;$('history-new').onclick=newChat;
  async function selectChat(id){
@@ -260,19 +265,19 @@ function mountLanding({root,send,isUnavailable=()=>false,isVisible=()=>true,read
  $('placement').onchange=()=>{placementChosen=true;};
  $('form').onsubmit=async event=>{
   event.preventDefault();if($('submit').disabled)return;const token=version;
-  const text=$('input').value.trim();if(!text)return;inFlight=true;controls();
+  const text=$('input').value.trim();if(!text)return;inFlight=true;controls();startTelemetry(chat?'edit':'create');
   try{if(beforeOperation)await beforeOperation();if(token!==version)return;updateContext(await context());if(token!==version)return;const key=fileKey()||chat?.context.fileKey||fileKeyFromMessage(text);if(!key)throw Object.assign(Error('LANDING_FILE_CONTEXT_UNAVAILABLE'),{code:'LANDING_FILE_CONTEXT_UNAVAILABLE'});if(chat&&(chat.context.fileKey!==key))throw Object.assign(Error('LANDING_CONTEXT_CHANGED'),{code:'LANDING_CONTEXT_CHANGED'});if(!nativeContext.fileKey)linkedContext={fileKey:key,pageId:nativeContext.pageId};if(!chat){activeNewId=activeNewId||uuid();const body={id:activeNewId,pageId:nativeContext.pageId,fileKey:fileKey(),placement:placement()};if(skillRegistry)body.skillId=$('kind').value;const value=await api('chats',body);if(token!==version)return;acceptChat(value.chat);}
-   const id=chat.id,body={requestId:uuid(),revision:chat.revision,text};const value=await api('chats/'+id+'/messages',body);if(token!==version)return;lastError=null;acceptChat(value.chat);$('input').value='';$('input').style.height='48px';settings(false);schedule();await history();
-  }catch(e){if(token===version){lastError={code:e.code||e.message};notice(e.code==='APOLLO_COMPATIBILITY_REQUIRED'?e.message:errors[e.code]||'Не удалось связаться с Proxy. Сообщение осталось в поле ввода.');if(chat&&e.code!=='APOLLO_COMPATIBILITY_REQUIRED')await poll();}}
+   const id=chat.id,body={requestId:uuid(),revision:chat.revision,text};const value=await api('chats/'+id+'/messages',body);if(token!==version){finishTelemetry('cancelled');return;}if(telemetryActivity)telemetryActivity.accepted=true;lastError=null;acceptChat(value.chat);$('input').value='';$('input').style.height='48px';settings(false);schedule();await history();
+  }catch(e){finishTelemetry('failed');if(token===version){lastError={code:e.code||e.message};notice(e.code==='APOLLO_COMPATIBILITY_REQUIRED'?e.message:errors[e.code]||'Не удалось связаться с Proxy. Сообщение осталось в поле ввода.');if(chat&&e.code!=='APOLLO_COMPATIBILITY_REQUIRED')await poll();}}
   finally{inFlight=false;controls();}
  };
  async function decideStructure(decision){
-  if(!chat||chat.status!=='needs-structure-approval'||$('structure-approve').disabled)return;const token=version,id=chat.id,a=chat.execution.structureApproval;inFlight=true;controls();
+  if(!chat||chat.status!=='needs-structure-approval'||$('structure-approve').disabled)return;const token=version,id=chat.id,a=chat.execution.structureApproval;inFlight=true;controls();startTelemetry('edit');if(telemetryActivity)telemetryActivity.accepted=true;
   try{
    if(beforeOperation)await beforeOperation();if(token!==version)return;updateContext(await context());if(token!==version)return;
    if(fileKey()!==chat.context.fileKey)throw Object.assign(Error('LANDING_CONTEXT_CHANGED'),{code:'LANDING_CONTEXT_CHANGED'});
    const value=await api('chats/'+id+'/structure-decision',{requestId:uuid(),revision:chat.revision,approvalId:a.id,structureHash:a.structureHash,decision,text:''});if(token!==version)return;lastError=null;acceptChat(value.chat);schedule();await releaseIfTerminal();if(decision==='revise')$('input').focus();
-  }catch(e){if(token===version){lastError={code:e.code||e.message,retryable:e.retryable};await poll();if(token!==version)return;const observed=chat?.execution?.structureApproval;if(observed?.id===a.id&&observed.status===(decision==='approve'?'accepted':'rejected')){lastError=null;render();}else notice(errors[e.code]||'Не удалось подтвердить решение. Каркас сохранён.');}}
+  }catch(e){finishTelemetry('failed');if(token===version){lastError={code:e.code||e.message,retryable:e.retryable};await poll();if(token!==version)return;const observed=chat?.execution?.structureApproval;if(observed?.id===a.id&&observed.status===(decision==='approve'?'accepted':'rejected')){lastError=null;render();}else notice(errors[e.code]||'Не удалось подтвердить решение. Каркас сохранён.');}}
   finally{inFlight=false;controls();if(decision==='revise'&&!$('input').disabled)$('input').focus();}
  }
  $('structure-approve').onclick=()=>decideStructure('approve');$('structure-revise').onclick=()=>decideStructure('revise');

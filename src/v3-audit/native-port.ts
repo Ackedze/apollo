@@ -330,7 +330,8 @@ export function createV3NativePort(options:{post(message:any):void;readRevision(
    if(!paint)return scope.session.execute(message.actionId,{assertCurrent:guard,beforeWrite,verifyBeforeWrite});
    const applied=await scope.session.applyPaint(message.actionId,{assertCurrent:paintGuard,beforeWrite,verifyBeforeWrite},()=>task.trace.startPhase('token-import'));
    paintGuard();
-   scope.observation.recordPaintChange(paint.nodeId,paint.styleField,task.paintPreimage,Boolean(paint.gradientStop),applied.variableCollectionId);
+   await scope.observation.recordPaintChange(paint.nodeId,paint.styleField,task.paintPreimage,Boolean(paint.gradientStop),applied.variable,paintGuard);
+   paintGuard();
    for(const event of task.paintEvents){
     const impact=await scope.observation.impacts(event);
     if(!impact||dependency?.affectedBy(impact))throw Error('AUDIT_SOURCE_CHANGED');

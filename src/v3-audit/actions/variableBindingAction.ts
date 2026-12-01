@@ -4,7 +4,7 @@ import type { MutationControl } from './findingAction';
 import { bindGradientStop, gradientStopFingerprint, readGradientStopTarget } from './gradientStopBinding';
 
 export type VariableBindingActionResult =
-  | { ok: true; node: SceneNode; variableCollectionId: string }
+  | { ok: true; node: SceneNode; variable: Variable }
   | { ok: false; message: string };
 export type StartTokenImportTiming = () => (outcome: 'success' | 'error') => void;
 
@@ -140,7 +140,7 @@ export async function applyVariableBindingAction(
   if (action.gradientStop ? !confirmedGradient : confirmBinding && !hasConfirmedBinding(sceneNode, action.styleField, variable.id)) {
     throw Error('AUDIT_ACTION_UNCONFIRMED');
   }
-  return { ok: true, node: sceneNode, variableCollectionId: variable.variableCollectionId };
+  return { ok: true, node: sceneNode, variable };
 }
 
 function hasConfirmedBinding(node: SceneNode, field: 'fill' | 'stroke', variableId: string): boolean {

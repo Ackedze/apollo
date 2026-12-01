@@ -1,6 +1,7 @@
 const { minimalRoots } = require('../../document-audit/scoped-recheck');
 const { currentPageTarget } = require('../../canvas-target');
 const { resultValid, itemSource, WIRE } = require('./protocol');
+const { fieldForLabel, TYPE:REVIEW_FRAME } = require('../text-reviewer/protocol');
 
 const NS = 'neuroredakciya';
 const TYPE = 'task-passport';
@@ -26,9 +27,9 @@ function bounds(nodes) {
   return boxes;
 }
 
-function captureFlow(api) {
+function captureFlow(api, {selection = api.currentPage.selection, review = false} = {}) {
   const page = api.currentPage;
-  const roots = minimalRoots(Array.from(page.selection))
+  const roots = minimalRoots(Array.from(selection))
     .filter(node => currentPageTarget(node,page.id) && visibleRoot(node))
     .sort((a,b) => a.id.localeCompare(b.id));
   if (!roots.length || roots.some(n => !FRAMES.has(n.type) && !CONTAINERS.has(n.type))) fail('TASK_PASSPORT_SELECTION_REQUIRED');
@@ -36,7 +37,8 @@ function captureFlow(api) {
   let seen = 0;
   function visit(node) {
     if (++seen > 12000) fail('TASK_PASSPORT_CAPTURE_LIMIT');
-    return visible(node) && node.getSharedPluginData?.(NS,'type') !== TYPE;
+    const type = node.getSharedPluginData?.(NS,'type');
+    return visible(node) && type !== TYPE && (!review || ![REVIEW_FRAME,'text-review-summary','text-review-screen','text-review'].includes(type));
   }
   function findScreens(node, expandFrame) {
     if (!visit(node)) return;
@@ -59,7 +61,7 @@ function captureFlow(api) {
   if (frames.length > 24 || notes.length > 40) fail('TASK_PASSPORT_CAPTURE_LIMIT');
   const ordered = bounds(frames).map((b,i) => ({node:frames[i], b}))
     .sort((a,b) => a.b.x+a.b.y-b.b.x-b.b.y || a.node.id.localeCompare(b.node.id));
-  const screens = [], reactions = [];
+  const screens = [], reactions = [], reviewTexts = new Map();
 
   for (const [index, {node,b}] of ordered.entries()) {
     const id = 's'+(index+1), texts = [], buttons = new Map(), components = new Set();
@@ -74,7 +76,12 @@ function captureFlow(api) {
         const value = clean(layer.characters);
         if (value) {
           const bounds = box(layer);
-          texts.push({value,x:bounds?.x ?? b.x,y:bounds?.y ?? b.y});
+          const text = {value,x:bounds?.x ?? b.x,y:bounds?.y ?? b.y};
+          if (review) {
+            const name = clean(layer.name).toLowerCase();
+            text.layer = {id:layer.id,text:value,role:button ? 'button' : /^(title|description|label|placeholder|error)$/.test(name) ? name : ''};
+          }
+          texts.push(text);
           if (button && !buttons.has(button)) buttons.set(button,value.slice(0,400));
         }
       }
@@ -89,6 +96,7 @@ function captureFlow(api) {
     scan(node,null);
     const orderedTexts = texts.sort((a,b) => a.y-b.y || a.x-b.x)
       .flatMap(({value}) => (value.match(/.{1,200}/gu) || []).map(part => part.trim()).filter(Boolean));
+    if (review) reviewTexts.set(node.id,texts.map(t => t.layer));
     if (orderedTexts.length > 160 || buttons.size > 40 || components.size > 40) fail('TASK_PASSPORT_CAPTURE_LIMIT');
     screens.push({id,name:clean(node.name).slice(0,240) || 'Экран '+(index+1),
       box:[b.x,b.y,b.width,b.height].map(Math.round), texts:orderedTexts,
@@ -108,7 +116,9 @@ function captureFlow(api) {
   const name = roots.length === 1 ? clean(roots[0].name).slice(0,240) : 'Выделение · '+screens.length+' экранов';
   const snapshot = {name:name || 'Выбранный флоу',screens,links:Array.from(links.values()),notes};
   if (links.size > 160 || JSON.stringify(snapshot).length > 65000) fail('TASK_PASSPORT_CAPTURE_LIMIT');
-  return {page,roots,key:roots.map(n => n.id).join(','),screenIds:ordered.map(({node}) => node.id),snapshot};
+  const capture = {page,roots,key:roots.map(n => n.id).join(','),screenIds:ordered.map(({node}) => node.id),snapshot};
+  if (review) { capture.nodes = ordered.map(({node}) => node); capture.reviewTexts = reviewTexts; }
+  return capture;
 }
 
 function ownFrame(page, key) {
@@ -145,6 +155,7 @@ function render(api, capture, result, fonts) {
     node.fills = muted ? color(.37,.38,.42) : color(.09,.09,.11);
     node.textAutoResize = 'HEIGHT';
     node.layoutSizingHorizontal = 'FILL';
+    return node;
   }
   try {
     body = stack('Содержание паспорта',12);
@@ -164,7 +175,9 @@ function render(api, capture, result, fonts) {
         line(container,row.label,13,true,true);
         for (const item of row.items) {
           const source = itemSource(item);
-          line(container,item.value,15,false);
+          const value = line(container,item.value,15,false);
+          const field = fieldForLabel(row.label);
+          if (field) value.setSharedPluginData(NS,'review-field',field);
           if (source) line(container,source,12,false,true);
         }
       }

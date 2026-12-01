@@ -21,6 +21,7 @@ const { createDocumentAuditBridge } = require("./document-audit/bridge");
 const {createLayerNamesBridge}=require("./skills/layer-names/native");
 const {createReglyphBridge}=require("./skills/reglyph/native");
 const {createTaskPassportBridge}=require("./skills/task-passport/native");
+const {createTextReviewerBridge}=require("./skills/text-reviewer/native");
 const {resolveNativeNode,currentPageTarget}=require("./canvas-target");
 const {contractFocusTargets}=require("./audit-focus");
 const {boundedRead,cooperativeRead,readScheduling,setHostYieldTransport,completeHostYield}=require("./document-audit/reads");
@@ -64,18 +65,23 @@ reglyphBridge=createReglyphBridge({api:figma,post,onReplaced:(ids:string[])=>v3P
 landingCanvas=require('./landing/context-native').createLandingCanvasBridge({api:figma,hash:engine.stableHash,post,buildId:__APOLLO_NATIVE_BUILD_INPUTS_SHA__,isUnavailable:()=>busy||Boolean(contractFocusTask)||documentAuditBridge.isActionBusy()||layerNamesBridge.isApplying()||(reglyphBridge.busy()||Boolean(glassurBridge?.busy()))});
 const taskPassportBridge=createTaskPassportBridge({
  api:figma,hash:engine.stableHash,post,
- isBusy:()=>busy||Boolean(landingCanvas?.busy())||Boolean(contractFocusTask)||documentAuditBridge.isActionBusy()||layerNamesBridge.isApplying()||(reglyphBridge.busy()||Boolean(glassurBridge?.busy())),
+ isBusy:()=>busy||Boolean(landingCanvas?.busy())||Boolean(contractFocusTask)||documentAuditBridge.isActionBusy()||layerNamesBridge.isApplying()||(reglyphBridge.busy()||Boolean(glassurBridge?.busy()))||textReviewerBridge.busy(),
+ onMutation:()=>{v3Revision++;v3Port?.invalidate();documentAuditBridge.invalidate();invalidateArea();invalidateNativeDiagnostic();},
+});
+const textReviewerBridge=createTextReviewerBridge({
+ api:figma,hash:engine.stableHash,post,
+ isBusy:()=>busy||Boolean(landingCanvas?.busy())||Boolean(contractFocusTask)||documentAuditBridge.isActionBusy()||layerNamesBridge.isApplying()||(reglyphBridge.busy()||Boolean(glassurBridge?.busy()))||taskPassportBridge.busy(),
  onMutation:()=>{v3Revision++;v3Port?.invalidate();documentAuditBridge.invalidate();invalidateArea();invalidateNativeDiagnostic();},
 });
 v3Port=createV3NativePort({post,useCompactIndex:true,pluginVersion:require('../package.json').version,readRevision:()=>v3Revision,
- isUnavailable:()=>busy||Boolean(landingCanvas?.busy())||Boolean(contractFocusTask)||documentAuditBridge.isActionBusy()||layerNamesBridge.isApplying()||(reglyphBridge.busy()||Boolean(glassurBridge?.busy()))||taskPassportBridge.busy(),
+ isUnavailable:()=>busy||Boolean(landingCanvas?.busy())||Boolean(contractFocusTask)||documentAuditBridge.isActionBusy()||layerNamesBridge.isApplying()||(reglyphBridge.busy()||Boolean(glassurBridge?.busy()))||taskPassportBridge.busy()||textReviewerBridge.busy(),
  canMutate:()=>{const observation=nativePageObserver.snapshot();return observation.status==='available'&&observation.pageId===figma.currentPage.id;},
  onBusy:value=>{busy=value;},onMutation:()=>{v3Revision++;v3Port?.invalidate();documentAuditBridge.invalidate();invalidateArea();invalidateNativeDiagnostic();}});
 
 glassurBridge=require('./skills/glassur/native').createGlassurBridge({api:figma,post,
  readReview:(runId:string,platform:string)=>v3Port.liquidGlassReview(runId,platform),onReplaced:(ids:string[])=>v3Port.recordLiquidGlassReplacements(ids),
  readRegistry:(guard:()=>void)=>{if(!v3Port)throw Error('Реестр стекла недоступен.');return v3Port.loadLiquidGlassPolicy(guard);},
- isBusy:()=>busy||Boolean(landingCanvas?.busy())||Boolean(contractFocusTask)||documentAuditBridge.isActionBusy()||layerNamesBridge.isApplying()||reglyphBridge.busy()||taskPassportBridge.busy(),
+ isBusy:()=>busy||Boolean(landingCanvas?.busy())||Boolean(contractFocusTask)||documentAuditBridge.isActionBusy()||layerNamesBridge.isApplying()||reglyphBridge.busy()||taskPassportBridge.busy()||textReviewerBridge.busy(),
  canMutate:()=>{const observation=nativePageObserver.snapshot();return observation.status==='available'&&observation.pageId===figma.currentPage.id;},
  onMutation:()=>{v3Revision++;v3Port?.invalidate();documentAuditBridge.invalidate();invalidateArea();invalidateNativeDiagnostic();}});
 
@@ -544,6 +550,7 @@ figma.ui.onmessage = async (message: any) => {
   if (figmaAuditBridge.accept(message)) return;
   if (layerNamesBridge.accept(message)) return;
   if (taskPassportBridge.accept(message)) return;
+  if (textReviewerBridge.accept(message)) return;
   if (designCheckUiBridge.accept(message)) return;
   if (generationSessionBridge.accept(message)) return;
   if (documentAuditBridge.accept(message)) return;
@@ -552,7 +559,7 @@ figma.ui.onmessage = async (message: any) => {
   if(message.type==='audit-focus-cancel'){if(Object.keys(message).length===2&&typeof message.requestId==='string'&&message.requestId.length<=150){if(contractFocusTask?.requestId===message.requestId)contractFocusTask=null;post({type:'audit-focus-cancelled',requestId:message.requestId});}return;}
   if(message.type==='audit-context-invalidated'){if(Object.keys(message).length===2&&lastAudit?.auditId===message.auditId)invalidateArea();return;}
   try {
-    if((landingCanvas.busy()||documentAuditBridge.isActionBusy()||(reglyphBridge.busy()||Boolean(glassurBridge?.busy())))&&['audit','load-contract','use-proxy','generation-prepare','generation-execute','native-diagnostic-request','focus','focus-scope'].includes(message.type))throw new Error('Дождитесь завершения действия с макетом.');
+    if((landingCanvas.busy()||documentAuditBridge.isActionBusy()||(reglyphBridge.busy()||Boolean(glassurBridge?.busy()))||textReviewerBridge.busy())&&['audit','load-contract','use-proxy','generation-prepare','generation-execute','native-diagnostic-request','focus','focus-scope'].includes(message.type))throw new Error('Дождитесь завершения действия с макетом.');
     if(message.type==='contracts-progress'){
       const run=activeAuditRun;if(run&&typeof message.requestId==='string'&&message.requestId.startsWith(run.requestId+':')&&pending.has(message.requestId)&&['PROXY_TIMEOUT','PROXY_UNAVAILABLE'].includes(message.code)){
         const diagnostic=require('./document-audit/protocol').failureDiagnostic({code:message.code},run.requestId,run.stage,engine.stableHash,[message.requestId,Date.now()]);run.failures.push(diagnostic);if(run.failures.length>20)run.failures.splice(1,1);post({type:'audit-recovery',requestId:run.requestId,diagnostic,message:'Ожидаем ответ Proxy. Проверка продолжится автоматически…'});

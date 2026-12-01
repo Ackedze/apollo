@@ -2,6 +2,9 @@ const test=require('node:test'),assert=require('node:assert/strict');
 const {createV3UiClient}=require('../src/v3-audit/ui-client'),p=require('../src/v3-audit/transport');
 const {buildV3Groups}=require('../src/v3-audit/ui-model');
 const settings={pickerLabel:'Desktop',pageTypeId:null,shellAuditEnabled:false};
+const source={path:'rules.md',ruleId:'гайды/автоисправления'};
+const operations=['nbsp-after-short-word'];
+const groupKey=JSON.stringify(['uxw.group.v1','ab',[[source.path,source.ruleId]],operations]);
 const tick=()=>new Promise(setImmediate),ok=value=>({ok:true,json:async()=>value});
 function captured(id){return{runId:id,dataId:'a'.repeat(64),textTargets:[{nodeId:'text',focusActionId:'v3-focus-0'}],textReport:{reportId:id+':texts',reportKind:'apollo-text-audit-report',summary:{scannedTextNodes:1},facts:{texts:[{node:{id:'text',visible:true},text:'Тест',ancestors:[]}]}}};}
 function setup(options={}){const sent=[],client=createV3UiClient(Object.assign({send:message=>sent.push(message),pollDelay:0},options));return{client,sent,start:(id,kind='texts')=>client.start({requestId:id,kind,uiPreferences:settings}),reply:(id,result,kind='texts')=>client.accept({type:'v3-audit-result',schemaVersion:p.BRIDGE,requestId:id,kind,result})};}
@@ -279,23 +282,23 @@ test('one common run gates edits until completion and verification, then a model
  try{
   start('first');await tick();await new Promise(resolve=>setTimeout(resolve,5));
   assert.equal(f.client.getState().texts.result,null);assert.doesNotMatch(render(),/Готовая механическая правка|Применить всё/);
-  assert.equal(await f.client.replaceTexts(),false);assert.equal(f.client.editText('text','Преждевременно'),false);
+  assert.equal(await f.client.replaceTexts(['text']),false);assert.equal(f.client.editText('text','Преждевременно'),false);
   resolvePoll(ok({success:true,run:{id:'remote-1',status:'completed',validation}}));await tick();
-  assert.equal(f.client.getState().busy,true);assert.equal(await f.client.replaceTexts(),false);
+  assert.equal(f.client.getState().busy,true);assert.equal(await f.client.replaceTexts(['text']),false);
   await verify('first');assert.match(render(),/Готовая механическая правка/);assert(f.client.editText('text','Для\u00a0кого'));
   assert.equal(posts,1);assert(!f.sent.some(m=>m.type==='v3-audit-text-replace'),'proposals must not mutate Figma automatically');
   mode='failure';start('failure');await tick();
   assert.match(f.client.getState().error,/Модель не справилась/);assert.match(render(),/Повторить анализ/);
   assert.doesNotMatch(render(),/Готовая механическая правка|Применить всё|Новая проверка/);
-  assert.equal(await f.client.replaceTexts(),false);assert.equal(f.client.editText('text','После сбоя'),false);
+  assert.equal(await f.client.replaceTexts(['text']),false);assert.equal(f.client.editText('text','После сбоя'),false);
   assert.equal(f.client.snapshot('texts').lastAttempt.error,'OPENROUTER_UNAVAILABLE');assert.equal(f.client.snapshot('texts').lastAttempt.modelFailed,true);
   failureCode='OPENROUTER_CREDITS_REQUIRED';start('credits');await tick();
   assert.equal(f.client.getState().error,'OpenRouter отклонил запрос: недостаточно средств или исчерпан лимит API-ключа. Проверь в OpenRouter баланс и лимит ключа, подключённого в Apollo Proxy, затем повтори анализ.');
   assert.doesNotMatch(render(),/Модель не справилась|OPENROUTER_CREDITS_REQUIRED|Готовая механическая правка|Применить всё/);
   assert.match(render(),/role="alert"/);assert.match(render(),/Повторить анализ/);
   assert.equal(f.client.snapshot('texts').lastAttempt.error,'OPENROUTER_CREDITS_REQUIRED');assert.equal(f.client.snapshot('texts').lastAttempt.modelFailed,true);
-  assert.equal(await f.client.replaceTexts(),false);assert.equal(posts,3,'billing failure must not retry automatically');
-  mode='success';start('retry');await tick();assert.equal(await f.client.replaceTexts(),false);await verify('retry');
+  assert.equal(await f.client.replaceTexts(['text']),false);assert.equal(posts,3,'billing failure must not retry automatically');
+  mode='success';start('retry');await tick();assert.equal(await f.client.replaceTexts(['text']),false);await verify('retry');
   assert.equal(posts,4);assert.equal(f.client.getState().texts.stale,false);assert.match(render(),/Готовая механическая правка/);assert.doesNotMatch(render(),/Повторить анализ|Модель не справилась/);
  }finally{f.client.close();}
 });
@@ -304,22 +307,22 @@ test('text edits are retained as drafts and apply through the original native ta
   assert(f.client.editText('text','Для\u202fкого – 👩🏽‍💻'));
   const applying=f.client.replaceTexts(['text']),request=f.sent.find(m=>m.type==='v3-audit-text-replace');assert(request);assert(p.command(request));
   assert.equal(request.runId,'editable');assert.deepEqual(request.replacements,[{focusActionId:'v3-focus-0',before:'Для кого',after:'Для\u202fкого – 👩🏽‍💻'}]);
-  assert.equal(f.client.editText('text','late edit'),false);assert.equal(await f.client.replaceTexts(),false);
+  assert.equal(f.client.editText('text','late edit'),false);assert.equal(await f.client.replaceTexts(['text']),false);
   f.client.accept({type:'v3-audit-operation-result',schemaVersion:p.BRIDGE,requestId:request.requestId,runId:'editable',stale:true,mutationStarted:true,textReplacements:[{nodeId:'text',text:request.replacements[0].after}],message:'Заменён текст'});
   assert.equal(await applying,true);assert.deepEqual(f.client.getState().texts.applied,{text:request.replacements[0].after});assert.equal(f.client.getState().texts.stale,true);assert.equal(f.client.getState().texts.result,f.validation);assert.equal(f.capture.textReport.facts.texts[0].text,'Для кого');assert.equal(f.modelCalls(),1);assert.equal(f.sent.filter(m=>m.type==='v3-audit-run').length,1);
-  assert.equal(await f.client.replaceTexts(),false);
+  assert.equal(await f.client.replaceTexts(['text']),false);
  }finally{f.client.close();}
 });
 test('unsafe edited values and unretained layers never reach the native replacement bridge',async()=>{
  const f=await acceptedEditableText();try{
-  assert.equal(f.client.editText('invented','text'),false);f.client.editText('text','bad\u0000');assert.equal(await f.client.replaceTexts(),false);
-  f.client.editText('text','Для кого');assert.equal(await f.client.replaceTexts(),false);
+  assert.equal(f.client.editText('invented','text'),false);f.client.editText('text','bad\u0000');assert.equal(await f.client.replaceTexts(['text']),false);
+  f.client.editText('text','Для кого');assert.equal(await f.client.replaceTexts(['text']),false);
   assert.equal(await f.client.replaceTexts(['invented']),false);assert(!f.sent.some(m=>m.type==='v3-audit-text-replace'));
  }finally{f.client.close();}
 });
 test('native partial text failure makes only the text result stale and keeps the completed count',async()=>{
  const f=await acceptedEditableText();try{
-  const applying=f.client.replaceTexts(),request=f.sent.find(m=>m.type==='v3-audit-text-replace');
+  const applying=f.client.replaceTexts(['text']),request=f.sent.find(m=>m.type==='v3-audit-text-replace');
   f.client.accept({type:'v3-audit-operation-error',schemaVersion:p.BRIDGE,requestId:request.requestId,runId:'editable',code:'AUDIT_ACTION_FAILED',stale:true,mutationStarted:true,textReplacements:[{nodeId:'text',text:'Для\u00a0кого'}]});
   assert.equal(await applying,false);assert.deepEqual(f.client.getState().texts.applied,{text:'Для\u00a0кого'});assert.equal(f.client.getState().texts.stale,true);assert.equal(f.client.getState().stale,false);assert.match(f.client.getState().operation.message,/Заменено текстовых слоёв: 1/);assert.equal(f.modelCalls(),1);
  }finally{f.client.close();}
@@ -327,9 +330,9 @@ test('native partial text failure makes only the text result stale and keeps the
 
 test('source refusal before a text write disables the accepted result until a new review',async()=>{
  const f=await acceptedEditableText();try{
-  const applying=f.client.replaceTexts(),request=f.sent.find(m=>m.type==='v3-audit-text-replace');
+  const applying=f.client.replaceTexts(['text']),request=f.sent.find(m=>m.type==='v3-audit-text-replace');
   f.client.accept({type:'v3-audit-operation-error',schemaVersion:p.BRIDGE,requestId:request.requestId,runId:'editable',code:'AUDIT_ACTION_SOURCE_CHANGED',mutationStarted:false});
-  assert.equal(await applying,false);assert.equal(f.client.getState().texts.stale,true);assert.equal(await f.client.replaceTexts(),false);assert.equal(f.modelCalls(),1);
+  assert.equal(await applying,false);assert.equal(f.client.getState().texts.stale,true);assert.equal(await f.client.replaceTexts(['text']),false);assert.equal(f.modelCalls(),1);
  }finally{f.client.close();}
 });
 
@@ -344,22 +347,46 @@ test('unverified layer metadata rejects foreign IDs and malformed or empty reaso
 });
 test('applied confirmation ignores native rows without an exact requested target and text',async()=>{
  const f=await acceptedEditableText();try{
-  const applying=f.client.replaceTexts(),request=f.sent.find(m=>m.type==='v3-audit-text-replace');
+  assert.equal(await f.client.replaceTexts(),false);
+  assert.equal(await f.client.replaceTexts(['text','text']),false);
+  assert.equal(await f.client.replaceTextGroup('editable','errors',groupKey),false);
+  const applying=f.client.replaceTexts(['text']),request=f.sent.find(m=>m.type==='v3-audit-text-replace');
   f.client.accept({type:'v3-audit-operation-result',schemaVersion:p.BRIDGE,requestId:request.requestId,runId:'editable',stale:true,textReplacements:[{nodeId:'foreign',text:'Для\u00a0кого'},{nodeId:'text',text:'different'}]});
   assert.equal(await applying,true);assert.deepEqual(f.client.getState().texts.applied,{});
  }finally{f.client.close();}
 });
 
-test('partial batch confirms completed layers only and leaves the second card unapplied',async()=>{
- const f=await acceptedEditableText({findings:['text','second'].map(nodeId=>({nodeId,priority:'warning',replacement:'Для\u00a0кого',sources:[]}))},capture=>{
-  capture.textTargets.push({nodeId:'second',focusActionId:'v3-focus-1'});
-  capture.textReport.facts.texts.push({node:{id:'second'},text:'Для кого'});
+test('batch sends only exact eligible changes, and partial refusal retains failed, contextual and manually edited cards',async()=>{
+ const ids=['text','second','contextual','manual','previous'];
+ const f=await acceptedEditableText({findings:ids.map((nodeId,index)=>({nodeId,priority:'warning',
+  replacement:'Для\u00a0кого '+index,sources:[source],groupKey,operationIds:operations,bulkApplicable:nodeId!=='contextual'}))},capture=>{
+  capture.textReport.facts.texts[0].text='Для кого 0';
+  for(const [index,nodeId] of ids.entries()){
+   if(index===0)continue;
+   capture.textTargets.push({nodeId,focusActionId:'v3-focus-'+index});
+   capture.textReport.facts.texts.push({node:{id:nodeId},text:'Для кого '+index});
+  }
  });try{
-  const applying=f.client.replaceTexts(),request=f.sent.find(m=>m.type==='v3-audit-text-replace');assert.equal(request.replacements.length,2);
-  f.client.accept({type:'v3-audit-operation-error',schemaVersion:p.BRIDGE,requestId:request.requestId,runId:'editable',code:'AUDIT_ACTION_FAILED',stale:true,mutationStarted:true,failedTextNodeId:'second',textReplacements:[{nodeId:'text',text:'Для\u00a0кого'}]});
-  assert.equal(await applying,false);assert.deepEqual(f.client.getState().texts.applied,{text:'Для\u00a0кого'});
+  const individual=f.client.replaceTexts(['previous']),previous=f.sent.find(m=>m.type==='v3-audit-text-replace');
+  f.client.accept({type:'v3-audit-operation-result',schemaVersion:p.BRIDGE,requestId:previous.requestId,runId:'editable',textReplacements:[{nodeId:'previous',text:previous.replacements[0].after}]});
+  assert.equal(await individual,true);
+  assert.equal(f.client.editText('manual','Ручная версия'),true);
+  assert.equal(await f.client.replaceTextGroup('stale-run','errors',groupKey),false);
+  assert.equal(await f.client.replaceTextGroup('editable','unchecked',groupKey),false);
+  const applying=f.client.replaceTextGroup('editable','errors',groupKey);
+  const request=f.sent.filter(m=>m.type==='v3-audit-text-replace').at(-1);
+  assert.deepEqual(request.replacements,[
+   {focusActionId:'v3-focus-0',before:'Для кого 0',after:'Для\u00a0кого 0'},
+   {focusActionId:'v3-focus-1',before:'Для кого 1',after:'Для\u00a0кого 1'},
+  ]);
+  assert.equal(await f.client.replaceTextGroup('editable','errors',groupKey),false);
+  f.client.accept({type:'v3-audit-operation-error',schemaVersion:p.BRIDGE,requestId:request.requestId,runId:'editable',code:'AUDIT_ACTION_FAILED',stale:true,mutationStarted:true,failedTextNodeId:'second',textReplacements:[{nodeId:'text',text:'Для\u00a0кого 0'}]});
+  assert.equal(await applying,false);assert.deepEqual(f.client.getState().texts.applied,{previous:'Для\u00a0кого 4',text:'Для\u00a0кого 0'});
+  assert.match(f.client.getState().operation.message,/Заменено текстовых слоёв: 1\./);
   assert.equal(f.client.getState().texts.stale,true);assert.equal(f.modelCalls(),1);
-  const groups=require('../src/v3-audit/text-review-model').textReviewGroups(f.client.getState().texts.result,f.client.getState().texts.applied);assert.deepEqual(groups.errors.map(row=>row.nodeId),['second']);
+  assert.equal(await f.client.replaceTextGroup('editable','errors',groupKey),false);
+  const groups=require('../src/v3-audit/text-review-model').textReviewGroups(f.client.getState().texts.result,f.client.getState().texts.applied);
+  assert.deepEqual(groups.errors.map(row=>row.nodeId),['second','contextual','manual']);
  }finally{f.client.close();}
 });
 

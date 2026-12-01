@@ -10,11 +10,10 @@
 .apollo-passport-content .apollo-passport-hint { margin:4px 0 12px; font-size:14px; color:var(--apollo-muted); }
 .apollo-passport-content[data-view="brief"] ol,.apollo-passport-content ul { padding-inline-start:21px; }
 .apollo-passport-content[data-view="brief"] li+li { margin-top:4px; }
-.apollo-passport-dialog .apollo-shared-stage-description .apollo-passport-stage-hint {
-  position:absolute;
-  inset:100% 0 auto;
-  margin-top:6px;
-}
+.apollo-passport-content .apollo-passport-field-error { margin:8px 0 0; overflow-wrap:anywhere; }
+.apollo-passport-brief-questions { margin-top:16px; overflow-wrap:anywhere; }
+.apollo-passport-brief-questions h3 { margin:0; font-size:16px; line-height:24px; font-weight:500; }
+.apollo-passport-brief-questions ul { margin:8px 0 0; }
 .apollo-passport-stage-error { position:absolute; inset:auto 28px 90px; text-align:center; }
 .apollo-passport-content textarea {
   box-sizing:border-box;

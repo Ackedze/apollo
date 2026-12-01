@@ -3,19 +3,24 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const requirements = require('../src/compatibility-requirements.json');
-const wire = 'apollo.task-passport.v1';
+const { PLACEHOLDER, WIRE, WIRE_V2:wire } = require('../src/skills/task-passport/protocol');
 const id = 'run_a33681d8-e5b6-41c1-a499-e40a54186d57';
 const brief = 'Доработка платежей.';
 const runPath = '/skills/task-passport/runs';
 const item = (value,source='none',screen=null,quote=null) => ({value,source,screen,quote});
 const section = (title,rows) => ({title,rows:rows.map(([label,...items]) => ({label,items}))});
-const draft = {status:'draft',sections:[
+const draft = {status:'draft',editorialContext:{readiness:'insufficient',
+  fields:{task_type:'grounded',origin:'vague',goal:'missing',action:'missing',required_copy:'grounded'},
+  links:[
+    {from:'s1',to:'s2',signal:'prototype',confirmation:'observed',confidence:'high'},
+    {from:'s2',to:'s1',signal:'geometry',confirmation:'unconfirmed',confidence:'low'},
+  ]},sections:[
   section('Паспорт', [
     ['Флоу',item('Оплата счёта','layout')], ['Платформа',item('Альфа-Бизнес','hypothesis')],
     ['Статус',item('Черновик: дизайнер дополняет и подтверждает')],
   ]),
   section('Контекст', [
-    ['Тип задачи',item('Нужно заполнить','missing')], ['Откуда приходит пользователь',item('Нужно заполнить','missing')],
+    ['Тип задачи',item(brief,'brief',null,brief)], ['Откуда приходит пользователь',item('Нужно заполнить','missing')],
     ['Другие решения',item('Не указано')],
   ]),
   section('Задача', [
@@ -30,12 +35,13 @@ const draft = {status:'draft',sections:[
     ['Корнер-кейсы',item('Нужно заполнить','missing')],
   ]),
   section('Для редактора', [['Что тексты обязаны донести',item('Комиссия 3 ₽','layout','Подтверждение','Комиссия 3 ₽')]]),
-  section('Для оценки задачи', [['Факты для оценки',item('Экранов в выделении: 1.')]]),
+  section('Для оценки задачи', [['Факты для оценки',item('Экранов в выделении: 2.')]]),
   section('Вопросы дизайнеру',[['Что уточнить',item('Когда отображается комиссия?'),item('Какие ограничения действуют для платежа?')]]),
 ]};
 
 function nativeMock() {
   window.testNamingCaptures = 0;
+  window.testPassportCaptures = 0;
   window.addEventListener('message', ({data}) => {
     const request = data?.pluginMessage;
     const emit = message => setTimeout(() => {
@@ -51,10 +57,12 @@ function nativeMock() {
     if (request?.type !== 'task-passport-request') return;
     const {requestId,operation,payload} = request;
     if (operation === 'save') window.testPassportSaved = payload;
+    else window.testPassportCaptures++;
     emit({type:'task-passport-reply',requestId,result:operation === 'save' ? {frameId:'12:1'} : {
       captureId:'synthetic-capture',snapshot:{name:'Оплата счёта',screens:[
         {id:'s1',name:'Подтверждение',box:[0,0,400,800],texts:['Комиссия 3 ₽'],buttons:[],components:[]},
-      ],notes:[],links:[]},
+        {id:'s2',name:'Готово',box:[500,0,400,800],texts:[],buttons:[],components:[]},
+      ],notes:[],links:[{from:'s1',to:'s2',signal:'prototype'}]},
     }});
   });
 }
@@ -69,7 +77,8 @@ async function run() {
     page.setDefaultTimeout(10000);
     const errors = [];
     page.on('pageerror',error => errors.push(error.message));
-    let launches = 0, key, issueDraft = false;
+    let capabilities = 0, launches = 0, key, issueDraft = false, oldProxy = true;
+    await page.route('**/*', route => route.abort());
     await page.route('http://localhost:3001/**', async route => {
       const request = route.request(), pathname = new URL(request.url()).pathname;
       const headers = {'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'*','Access-Control-Allow-Methods':'GET,POST'};
@@ -79,12 +88,19 @@ async function run() {
         protocolVersion:requirements.protocolVersion,data:{state:'ready',version:'a'.repeat(64),schemaVersion:requirements.dataSchemaVersion,
           profileVersion:requirements.dataProfiles.at(-1),deliveryProfile:requirements.deliveryProfile,generatedAt:'2026-11-25T00:00:00Z'},
       }});
+      if (pathname === '/skills/task-passport/status') {
+        capabilities++;
+        return send({schemaVersions:oldProxy ? [WIRE] : [WIRE,wire]});
+      }
       if (pathname === runPath) {
         launches++;
-        assert.equal(request.postDataJSON().brief,launches === 1 ? '' : brief);
+        assert.equal(request.postDataJSON().schemaVersion,wire);
+        assert.equal(request.postDataJSON().brief,brief);
         assert.equal(request.postDataJSON().snapshot.screens[0].texts[0],'Комиссия 3 ₽');
         key = request.headers()['x-apollo-task-passport-key'];
         assert.match(key,/^[a-f0-9]{64}$/);
+        if (launches === 1) return send({schemaVersion:wire,id,status:'completed',
+          result:{status:'brief_insufficient',questions:['Зачем меняется подтверждение?']}});
         return send({schemaVersion:wire,id,status:'awaiting_approval'},202);
       }
       if (pathname === runPath+'/'+id) {
@@ -112,12 +128,32 @@ async function run() {
       }
     };
     const start = dialog.getByRole('button',{name:'Собрать паспорт'});
-    const textarea = dialog.getByLabel('Бриф дизайнера (необязательно)');
+    const textarea = dialog.getByLabel('Бриф дизайнера',{exact:true});
     const fileMenu = dialog.getByRole('button',{name:'Открыть действия с паспортом'});
-    await dialog.getByText('С брифом паспорт будет точнее.',{exact:true}).waitFor();
-    assert.equal(await textarea.count(),0);
+    await textarea.waitFor();
+    assert.equal(await textarea.getAttribute('required'),'');
     assert.equal(await fileMenu.isDisabled(),true);
-    await screenshot('INTRO');
+    await screenshot('BRIEF');
+    await start.click();
+    await dialog.getByRole('alert').filter({hasText:'Добавьте короткий бриф'}).waitFor();
+    assert.equal(await textarea.evaluate(node => node === document.activeElement),true);
+    await textarea.fill(PLACEHOLDER);
+    await start.click();
+    await dialog.getByRole('alert').filter({hasText:'Заполните хотя бы один пункт'}).waitFor();
+    assert.equal(await textarea.getAttribute('aria-invalid'),'true');
+    assert.deepEqual([capabilities,launches,await page.evaluate(() => window.testPassportCaptures)],[0,0,0]);
+    await textarea.fill(brief);
+    await start.click();
+    await dialog.getByRole('alert').filter({hasText:'Обновите Apollo Proxy'}).waitFor();
+    assert.deepEqual([capabilities,launches,await page.evaluate(() => window.testPassportCaptures)],[1,0,0]);
+    assert.equal(await textarea.inputValue(),brief);
+    oldProxy = false;
+    await start.click();
+    await dialog.getByText('Зачем меняется подтверждение?',{exact:true}).waitFor();
+    assert.equal(await textarea.inputValue(),brief);
+    assert.equal(await textarea.getAttribute('aria-invalid'),'true');
+    assert.equal(await fileMenu.isDisabled(),true);
+    await screenshot('BRIEF-QUESTIONS');
     await start.click();
     await dialog.getByRole('button',{name:'Остановить'}).waitFor();
     await dialog.getByText('Подтвердите отправку данных флоу в Apollo Proxy.',{exact:true}).filter({visible:true}).last().waitFor();
@@ -167,6 +203,9 @@ async function run() {
     await page.keyboard.press('ArrowRight');
     assert.equal(await tab('Флоу').getAttribute('aria-selected'),'true');
     await panel.getByText('Целевое действие').waitFor();
+    await panel.getByText('Подтверждение → Готово',{exact:true}).waitFor();
+    await panel.getByText('Прототип · Подтверждён',{exact:false}).waitFor();
+    await panel.getByText('Расположение · Гипотеза',{exact:false}).waitFor();
     await screenshot('FLOW');
     await panel.getByText('Цитата из источника',{exact:true}).click();
     await panel.getByText('Комиссия 3 ₽',{exact:true}).waitFor();
@@ -174,7 +213,9 @@ async function run() {
     await panel.getByText('Комиссия 3 ₽',{exact:true}).waitFor();
     await screenshot('EDITOR');
     await tab('Для оценки').click();
-    await panel.getByText('Экранов в выделении: 1.',{exact:true}).waitFor();
+    await panel.getByText('Экранов в выделении: 2.',{exact:true}).waitFor();
+    await panel.getByRole('heading',{name:'Достаточность брифа'}).waitFor();
+    assert.equal(await panel.getByText('Подтверждено',{exact:true}).count(),2);
     await screenshot('ASSESSMENT');
     await page.keyboard.press('End');
     assert.equal(await tab('Вопросы дизайнеру').getAttribute('aria-selected'),'true');
@@ -189,26 +230,23 @@ async function run() {
     assert.equal(await page.evaluate(() => window.testPassportSaved.captureId),'synthetic-capture');
     await dialog.getByRole('button',{name:'Создать новый паспорт'}).click();
     await page.evaluate(() => window.postMessage({pluginMessage:{type:'selection',id:'empty',pageId:'page',name:'',valid:false}},'*'));
-    await dialog.getByText('Выбери область и запусти проверку').waitFor();
+    await dialog.getByText('Выделите секцию, группу или экраны в Figma.').waitFor();
     assert.equal(await start.isDisabled(),true);
     await screenshot('NO-SELECTION');
     await page.evaluate(() => window.postMessage({pluginMessage:{type:'selection',id:'sel2',pageId:'page',name:'Оплата счёта',valid:true}},'*'));
-    await dialog.getByRole('button',{name:'Заполнить бриф'}).click();
+    await textarea.waitFor();
     assert.equal(await textarea.inputValue(),'');
     assert.equal(await textarea.getAttribute('aria-invalid'),'false');
     assert.equal(await textarea.evaluate(node => node === document.activeElement),true);
-    await screenshot('BRIEF');
     await textarea.fill(brief);
-    await dialog.getByRole('button',{name:'Готово'}).click();
-    await dialog.getByRole('button',{name:'Изменить бриф'}).waitFor();
     await start.click();
     await panel.getByRole('heading',{name:'Паспорт',exact:true}).waitFor();
     assert.equal(await tab('Основное').getAttribute('aria-selected'),'true');
-    assert.equal(launches,2);
+    assert.equal(launches,3);
     await page.keyboard.press('Escape');
     assert.equal(await card.evaluate(node => node === document.activeElement),true);
     assert.deepEqual(errors,[]);
-    console.log('Task Passport: redesigned states and five tabs, keyboard controls, optional brief, CSV, and guarded save passed at 800 px.');
+    console.log('Task Passport v2 at 800 × 860: preflight, capability, retry, five keyboard-accessible tabs, CSV, and guarded save passed.');
   } finally { await browser.close(); }
 }
 run().catch(error => {console.error(error);process.exitCode = 1;});

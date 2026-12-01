@@ -75,6 +75,8 @@ Fixtures содержат выбранные метаданные миграци
 - [BlurFooter до переноса, 440 px](images/glassur/footer-before-440.png).
 - [Результат переноса BlurFooter, 440 px](images/glassur/footer-after-440.png).
 
-Исправления ревью от 01.12.2026: `npm run validate` — 1992 passed; семь парных audit-data/migration suites Proxy — 33 passed. Заказчик подтвердил сброс заголовка и подзаголовка Navbar в ResultScreen (Modal) к штатному LG-состоянию; остальной контент сохраняется. Тесты явно проверяют оба поля.
+Обновление по ревью от 01.12.2026: ветка сведена с Apollo 0.4.22, upstream main `bed267d77384ae01c4f02a4366bed57cf61387fb`. Прежний блокер отсутствующего `text-reviewer/protocol` устранён этой базой. Сохранены Glassur, Task Passport v2, Text Reviewer v2 и зелёный экран UX Writer после последней замены. После изменения текста Text Reviewer по-прежнему требует свежий прогон UX Writer. UI и native учитывают взаимную занятость Glassur и Text Reviewer.
 
-После синхронизации с upstream main `0cecf7b1df4d5a0c00c86e24f6a1380073b39646` общий validate заблокирован его импортом `../text-reviewer/protocol` в task-passport/native.js: модуля нет в Git. Проверки Glassur и парного API выполняются отдельно; прежний зелёный validate (1992) относится к состоянию до обновления main. Холодная загрузка навыка согласована с новым транспортом main: без индекса запрос идёт только в Proxy, а обычный аудит сохраняет Pages fallback по принятому dataId.
+Проверки обновлённой ветки: `npm ci`; полный `npm run validate` — 2041 passed, 0 failed, 0 skipped; семь парных audit-data/migration suites Proxy — 33 passed. Браузерные fixtures собранного UI: Glassur, ReGlyph, переключение проверок навыков, Task Passport v2, Text Reviewer v2, UX Writer — прошли. Это синтетические сценарии; ручную приёмку в живой Figma они не заменяют.
+
+Заказчик и maintainer подтвердили сброс заголовка и подзаголовка Navbar в ResultScreen (Modal) к штатному LG-состоянию; остальной контент сохраняется. Холодная загрузка навыка без принятого индекса идёт только в Proxy; обычный аудит сохраняет Pages fallback по принятому dataId.

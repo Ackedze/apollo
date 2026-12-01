@@ -7,8 +7,8 @@ function fixture(variant=config.variants.find(v=>v.properties[glass]==='False'),
  const prop=p=>Object.fromEntries(Object.entries(p).map(([k,value])=>[k,{value,type:typeof value==='boolean'?'BOOLEAN':'VARIANT'}]));
  const text=characters=>({type:'TEXT',name:'text',characters,visible:true,opacity:1,width:100,height:20,x:0,y:0});
  function instance(key,set,children=[],p={}){const n={id:key,type:'INSTANCE',name:key,visible:true,opacity:1,width:375,height:812,x:0,y:0,children,componentProperties:prop(p),main:{key,parent:{type:'COMPONENT_SET',key:set}},getMainComponentAsync:async()=>n.main,setProperties(p){for(const[k,value]of Object.entries(p))this.componentProperties[k]={...this.componentProperties[k],value};},swapComponent(main){this.main=main;},removeOverrides(){assert.fail('Must not reset ResultScreen overrides');}};children.forEach(c=>c.parent=n);return n;}
- const nav=instance('old-nav','63ebc76450fc4eca2e3580eeec8951336937c046',[text('Old navbar custom title')],{Type:'TitleSubtitle',Actions:'Empty'});
- nav.removeOverrides=()=>{nav.children[0].characters='Library navbar title';};
+ const nav=instance('old-nav','63ebc76450fc4eca2e3580eeec8951336937c046',[text('Old navbar custom title'),text('Old navbar custom subtitle')],{Type:'TitleSubtitle',Actions:'Empty'});
+ nav.removeOverrides=()=>{nav.children[0].characters='Library navbar title';nav.children[1].characters='Library navbar subtitle';};
  const close=instance('7cb7dde336984d6fa57baf7cb2396bb811a08500','close');
  close.removeOverrides=()=>{};
  const content=instance('final','final',[text('Custom amount 123'),{...text('Image'),type:'RECTANGLE',fills:[{type:'IMAGE',imageHash:'custom-hash'}]}]);
@@ -16,7 +16,7 @@ function fixture(variant=config.variants.find(v=>v.properties[glass]==='False'),
  const properties={...variant.properties,'CloseButton#121984:0':false,'LottieView#117425:0':true};
  if(legacy){delete properties[glass];properties[preset]=properties[preset][0].toLowerCase()+properties[preset].slice(1);properties['👻 showCloseButton#113055:0']=properties['CloseButton#121984:0'];delete properties['CloseButton#121984:0'];}
  const n=instance(variant.key,config.key,children,properties);n.id='result';n.name='Renamed result';n.layoutSizingHorizontal='FIXED';n.layoutSizingVertical='FIXED';n.layoutPositioning='AUTO';n.rotation=0;n.resize=(w,h)=>{n.width=w;n.height=h;};const parent={id:'page',type:'FRAME',layoutMode:'NONE',children:[n]};n.parent=parent;
- const targetNav=instance('new-nav','c4d0453bb48aff0aaaed1f8122167d3338ae0440',[text('Library navbar title')],{Type:'TitleSubtitle','👻 Scroll':'False'});
+ const targetNav=instance('new-nav','c4d0453bb48aff0aaaed1f8122167d3338ae0440',[text('Library navbar title'),text('Library navbar subtitle')],{Type:'TitleSubtitle','👻 Scroll':'False'});
  const target=instance(targetVariant.key,config.key,[children[0],children[1],content,children[3],targetNav,instance('0ca0276c921d86bf575acda3d3fd58bcbc0a4cec','close'),children[6]]);target.key=targetVariant.key;target.componentPropertyDefinitions=config.definitions;
  n.swapComponent=main=>{n.main=main.main;n.componentProperties=prop({...targetVariant.properties,'CloseButton#121984:0':true,'LottieView#117425:0':false});};
  const originalSet=n.setProperties;n.setProperties=function(p){originalSet.call(this,p);if(p[glass]==='True')this.main=target.main;};
@@ -25,7 +25,7 @@ function fixture(variant=config.variants.find(v=>v.properties[glass]==='False'),
 }
 for(const legacy of [false,true])for(const variant of config.variants.filter(v=>v.properties[glass]==='False'))test('ResultScreen keeps content and maps '+variant.name+' legacy schema='+legacy,async()=>{
  const f=fixture(variant,legacy),a=await f.recipe.audit(f.n),prepared=await f.recipe.prepare(f.target),r=await f.recipe.apply(f.n,a.state,f.target,prepared);
- assert.equal(r.preservedContent,true);assert.equal(f.nav.children[0].characters,'Library navbar title');assert.equal(f.content.children[0].characters,'Custom amount 123');assert.equal(f.n.componentProperties['CloseButton#121984:0'].value,false);assert.equal(f.n.componentProperties['LottieView#117425:0'].value,true);assert.equal(f.n.componentProperties[preset].value,variant.properties[preset]);
+ assert.equal(r.preservedContent,true);assert.equal(f.nav.children[0].characters,'Library navbar title');assert.equal(f.nav.children[1].characters,'Library navbar subtitle');assert.equal(r.navbarText,'library-default');assert.equal(f.content.children[0].characters,'Custom amount 123');assert.equal(f.n.componentProperties['CloseButton#121984:0'].value,false);assert.equal(f.n.componentProperties['LottieView#117425:0'].value,true);assert.equal(f.n.componentProperties[preset].value,variant.properties[preset]);
 });
 test('ResultScreen rejects unknown family, variant and action content',async()=>{
  for(const mutate of [f=>f.n.main.parent.key='unknown',f=>f.n.componentProperties.BlurEffect.value='unknown',f=>f.nav.componentProperties.Actions.value='1 Icon']){const f=fixture();mutate(f);await assert.rejects(()=>f.recipe.audit(f.n));}

@@ -39,8 +39,10 @@ test('native data reader pins policy to the captured audit index and rejects cha
  await assert.rejects(readLiquidGlassRegistry(registry,index.dataId,()=>{throw Error('AUDIT_CANCELLED');}),/CANCELLED/);
 });
 
-test('normal native traversal finds nested, renamed and supplemented instances; ResultScreen True does not hide old children',async t=>{
+for(const oldFormat of [false,true])test('normal native traversal preserves nested findings and ResultScreen ownership; pre-scope v1='+oldFormat,async t=>{
  const {index,registry}=policy();
+ if(oldFormat){delete registry.scope;delete registry.registryId;registry.registryId=crypto.createHash('sha256').update(JSON.stringify(registry)).digest('hex');}
+ await readLiquidGlassRegistry(registry,index.dataId,()=>{});
  const page={id:'page',type:'PAGE',name:'Fixture',parent:null,explicitVariableModes:{},children:[]};
  let focused=null;const all=[],mains=new Map();
  function instance(id,key,setKey,props={}){
@@ -194,7 +196,14 @@ test('shared exceptions and migration data must be valid and covered by the regi
  const absent=await runtime.exports.evaluateLiquidGlass({type:'INSTANCE',name:'❌Switch',variantProperties:{}},null,{registry:null,error:'missing'},'iOS');assert.equal(absent,null);
 });
 
-test('an older Proxy registry without shared scope is rejected instead of losing owner exclusions',async()=>{
- const {registry,index}=policy();delete registry.scope;delete registry.registryId;registry.registryId=crypto.createHash('sha256').update(JSON.stringify(registry)).digest('hex');
- await assert.rejects(readLiquidGlassRegistry(registry,index.dataId,()=>{}),/DATA_INVALID/);
+test('pre-scope v1 keeps the frozen audit exclusions and deleted Switch rule without supplying migration data',async()=>{
+ const {registry,index}=policy();delete registry.scope;
+ const scope=require('./fixtures/liquid-glass-scope.json');
+ for(const key of scope.excludedFamilies)registry.families.push({key,name:'Withdrawn',variantKeys:[]});
+ delete registry.registryId;registry.registryId=crypto.createHash('sha256').update(JSON.stringify(registry)).digest('hex');
+ const value=(await readLiquidGlassRegistry(registry,index.dataId,()=>{})).registry;
+ assert.equal(value.scope,undefined);assert.equal(value.migration,undefined);
+ for(const key of scope.excludedFamilies)assert.equal(identifyLegacyComponent(value,{platform:'iOS',componentSetKey:key}).status,'not-applicable');
+ for(const name of ['❌Switch','❌ Switch','❌  Switch'])assert.equal(identifyLegacyComponent(value,{platform:'iOS',nodeType:'INSTANCE',name}).source,'local-rule');
+ assert.notEqual(identifyLegacyComponent(value,{platform:'iOS',nodeType:'INSTANCE',name:'.❌Switch'}).status,'legacy');
 });

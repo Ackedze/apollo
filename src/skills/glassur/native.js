@@ -49,7 +49,10 @@ function createGlassurBridge({api,post,readRegistry,isBusy=()=>false,canMutate=(
   const roots=review?review.roots:selected.filter(n=>{for(let p=n.parent;p;p=p.parent)if(selectedIds.has(p.id))return false;return true;});
   session={pageId:api.currentPage.id,fileKey:api.fileKey||null,rootIds:roots.map(n=>n.id),signature:signature(),cancelled:false};confirmation=null;ownSelection=null;rows.clear();emit({type:'scanning'});
   const registry=review?review.registry:await readRegistry(()=>guard());guard();
-  if(!registry?.migration?.catalog)throw Error('Proxy не передала карту Liquid Glass. Обнови тестовую Proxy и повтори проверку.');
+  if(!registry?.migration?.catalog){
+   const reasons={'not-configured':'Карта замены не подключена в Proxy.',missing:'Файл карты замены не найден в Proxy.',invalid:'Карта замены в Proxy повреждена.', 'catalog-mismatch':'Карта замены не соответствует версии библиотеки.',unavailable:'Не удалось прочитать карту замены в Proxy.'};
+   throw Error(reasons[registry?.migrationAvailability?.reason]||'Proxy не передала карту Liquid Glass. Обнови тестовую Proxy и повтори проверку.');
+  }
   catalog=registry.migration.catalog;scopePolicy=registry.scope;
   if(!scopePolicy)throw Error('Proxy не передала правила Liquid Glass.');
   if(scopePolicy.protectedFiles.includes(api.fileKey))throw Error('Это файл библиотеки. Выбери рабочий макет.');

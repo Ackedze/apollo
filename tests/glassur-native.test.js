@@ -19,7 +19,7 @@ function fixture(options={}){
   const audit=async(n,source,_identity,manual={})=>{guard();return{targetKey:target,state:{content:n.content},sourceIdentity:{mainKey:key},placement:{parentId:n.parent.id,index:0},manual,manualFields:[],missingFields:[],warnings:[]};};
   return {audit,sameAudit:(a,b)=>JSON.stringify(a)===JSON.stringify(b),clearNodeCaches(){},async execute(n,source,previous){guard();executeCount++;if(options.executeWait)await options.executeWait;guard();if(!this.sameAudit(await audit(n,source),previous))throw Error('Source changed');if(options.preflightFailure)throw Error('Import failed');n.changed=true;if(options.mutationFailure)throw Object.assign(Error('Swap failed'),{mutated:true});return{targetKey:target};}};
  }
- bridge=createGlassurBridge({api,catalog,createMigration,readReview:async()=>{if(options.reviewFailure)throw Error('Результат ревью недоступен');return {roots:[frame],candidates:options.reviewCandidates||[{id:node.id,key:old}],registry};},readRegistry:async guard=>{if(options.registryFailure)throw Error('AUDIT_DATA_UNAVAILABLE');if(options.policyWait)await options.policyWait;guard();return options.missingMigration?Object.assign({},registry,{migration:undefined}):registry;},post:message=>{messages.push(message);client?.accept(message);},isBusy:()=>externalBusy,canMutate:()=>allowMutation,onMutation:()=>mutations++});
+ bridge=createGlassurBridge({api,catalog,createMigration,readReview:async()=>{if(options.reviewFailure)throw Error('Результат ревью недоступен');return {roots:[frame],candidates:options.reviewCandidates||[{id:node.id,key:old}],registry};},readRegistry:async guard=>{if(options.registryFailure)throw Error('AUDIT_DATA_UNAVAILABLE');if(options.policyWait)await options.policyWait;guard();return options.missingMigration?Object.assign({},registry,{migration:undefined,migrationAvailability:options.migrationAvailability}):registry;},post:message=>{messages.push(message);client?.accept(message);},isBusy:()=>externalBusy,canMutate:()=>allowMutation,onMutation:()=>mutations++});
  client=createGlassurClient({catalog,send:message=>bridge.accept(message),isBusy:()=>externalBusy});client.setContext({channelId:'b2b',pickerLabel:'iOS'});
  return {client,bridge,api,node,page,frame,other,messages,nodes,setBusy:value=>{externalBusy=value;client.refresh();},setObservation:value=>{allowMutation=value;},changeIdentity:()=>{key='d'.repeat(40);},imports:()=>imports,undos:()=>undos,mutations:()=>mutations,executes:()=>executeCount,select(n){api.currentPage.selection=[n];bridge.selectionChanged();}};
 }
@@ -160,4 +160,12 @@ test('a newly busy Glassur start refreshes availability and explains refusal ins
 
 test('cancelCheck invalidates a running read and ignores its late preview',async()=>{
  let release;const f=fixture({policyWait:new Promise(resolve=>{release=resolve;})});f.client.start();await tick();assert.equal(f.client.cancelCheck(),true);release();await idle(f);assert.equal(f.client.getState().status,'idle');assert.equal(f.client.getState().rows.length,0);
+});
+
+
+test('unavailable migration shows the safe Proxy reason before any target import or mutation',async()=>{
+ for(const [reason,text] of [['not-configured',/не подключена/],['missing',/не найден/],['invalid',/повреждена/],['catalog-mismatch',/не соответствует/],['unavailable',/Не удалось прочитать/]]){
+  const f=fixture({missingMigration:true,migrationAvailability:{status:'unavailable',reason}});f.client.start();await idle(f);
+  assert.match(f.client.getState().error,text);assert.equal(f.imports(),0);assert.equal(f.mutations(),0);assert.equal(f.executes(),0);
+ }
 });

@@ -24,3 +24,23 @@ test('Glassur rejects tampered policy and cancelled reads instead of accepting a
 test('cold Glassur rejects a malformed source index ID even with a matching registry hash',async()=>{
  const f=fixture();try{f.registry.sourceIndexDataId='not-a-hash';delete f.registry.registryId;f.registry.registryId=hash(f.registry);await assert.rejects(f.port.loadLiquidGlassPolicy(()=>{}),/DATA_INVALID/);}finally{f.port.close();}
 });
+
+
+test('old 23-family v1 is accepted by the audit transport but the replacement bridge cannot start or mutate',async()=>{
+ const f=fixture();
+ delete f.registry.scope;
+ for(let i=1;i<23;i++)f.registry.families.push({key:i.toString(16).padStart(40,'0'),name:'Synthetic family '+i,variantKeys:[],source:'local-supplement'});
+ delete f.registry.registryId;f.registry.registryId=hash(f.registry);
+ try{
+  const registry=await f.port.loadLiquidGlassPolicy(()=>{});assert.equal(registry.families.length,23);
+  assert.equal(registry.scope,undefined);assert.equal(registry.migration,undefined);
+  const {createGlassurBridge,SCHEMA}=require('../src/skills/glassur/native');
+  const frame={id:'frame',type:'FRAME',children:[]},page={id:'page',selection:[frame]};frame.parent=page;
+  let imports=0,mutations=0,finish;
+  const result=new Promise(resolve=>{finish=resolve;});
+  const bridge=createGlassurBridge({api:{currentPage:page,importComponentByKeyAsync(){imports++;}},readRegistry:()=>f.port.loadLiquidGlassPolicy(()=>{}),post:message=>{if(message.type==='glassur-result')finish(message);},onMutation:()=>mutations++});
+  bridge.accept({type:'glassur-context',schemaVersion:SCHEMA,revision:1,context:{pickerLabel:'iOS',channelId:'b2b'}});
+  bridge.accept({type:'glassur-request',schemaVersion:SCHEMA,revision:1,requestId:'glassur-legacy',operation:'scan',payload:{}});
+  assert.match((await result).error,/карту Liquid Glass/);assert.equal(imports,0);assert.equal(mutations,0);
+ }finally{f.port.close();}
+});

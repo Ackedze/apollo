@@ -2,6 +2,8 @@
 const key=value=>typeof value==='string'&&/^[a-f0-9]{40}$/.test(value);
 function validateLiquidGlassExtension(registry){
  const fail=()=>{throw Error('AUDIT_LIQUID_GLASS_DATA_INVALID');};
+ const availability=registry.migrationAvailability;
+ if(availability!==undefined&&(!availability||availability.status!=='unavailable'||registry.migration!==undefined||!['not-configured','missing','invalid','catalog-mismatch','unavailable'].includes(availability.reason)))fail();
  const scope=registry.scope;
  if(scope!==undefined){
   if(!scope||!Array.isArray(scope.excludedFamilies)||!scope.excludedFamilies.every(key)||

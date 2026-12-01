@@ -7,7 +7,7 @@ export const excludeResultNavigationBars=require('../skills/shared/liquid-glass-
 export async function readLiquidGlassRegistry(value:any,indexId:string,guard:()=>void):Promise<LiquidGlassData>{
  const fail=()=>{throw Error('AUDIT_LIQUID_GLASS_DATA_INVALID');};
  if(!value||JSON.stringify(value).length>1024*1024||value.schemaVersion!=='apollo.legacy-components.v1'||
-    !value.scope||value.platform!=='iOS'||typeof value.sourceIndexDataId!=='string'||!/^[a-f0-9]{64}$/.test(value.sourceIndexDataId)||value.sourceIndexDataId!==indexId||!Array.isArray(value.families)||!value.families.length||value.families.length>256)fail();
+    value.platform!=='iOS'||typeof value.sourceIndexDataId!=='string'||!/^[a-f0-9]{64}$/.test(value.sourceIndexDataId)||value.sourceIndexDataId!==indexId||!Array.isArray(value.families)||!value.families.length||value.families.length>256)fail();
  const seen=new Set<string>();
  for(const family of value.families){
   if(!key(family.key)||seen.has(family.key)||typeof family.name!=='string'||!Array.isArray(family.variantKeys)||family.variantKeys.some((k:any)=>!key(k)))fail();

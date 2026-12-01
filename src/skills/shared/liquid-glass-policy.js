@@ -1,12 +1,14 @@
 'use strict';
+// Frozen pre-scope audit rules for old Proxy/Pages v1 responses; never a migration catalog.
+const legacyAuditScope=require('./liquid-glass-v1-audit-scope.json');
 const hasOwn=(value,key)=>Object.prototype.hasOwnProperty.call(value,key);
 function identifyLegacyComponent(registry,{platform,mainComponentKey,componentSetKey,variantProperties,nodeType,name,mainComponentName}){
  if(!registry||platform!==registry.platform)return {status:'not-applicable'};
- const scope=registry.scope,withdrawnFamilies=new Set(scope?.excludedFamilies||[]);
+ const scope=registry.scope||legacyAuditScope,withdrawnFamilies=new Set(scope?.excludedFamilies||[]);
  if(withdrawnFamilies.has(mainComponentKey)||withdrawnFamilies.has(componentSetKey))return {status:'not-applicable',reason:'owner-withdrawn-family'};
  const sourceName=typeof mainComponentName==='string'?mainComponentName:name;
  for(const rule of scope?.nameRules||[])if(nodeType==='INSTANCE'&&!rule.excludeInstanceNames.includes(name)&&typeof sourceName==='string'&&rule.names.includes(sourceName.trim().replace(/\s+/g,' '))){
-  return {status:'legacy',source:'proxy-rule',reason:rule.reason,sourceFamily:rule.sourceFamily,recipeSourceKey:rule.sourceKey,matchBasis:typeof mainComponentName==='string'?'main-component-name':'instance-name'};
+  return {status:'legacy',source:registry.scope?'proxy-rule':'local-rule',reason:rule.reason,sourceFamily:rule.sourceFamily,recipeSourceKey:rule.sourceKey,matchBasis:typeof mainComponentName==='string'?'main-component-name':'instance-name'};
  }
  const matches=registry.families.filter(family=>family.key===mainComponentKey||family.key===componentSetKey||family.variantKeys.includes(mainComponentKey)||
   family.variantCondition&&hasOwn(family.variantCondition.variantValues,mainComponentKey));
@@ -40,7 +42,8 @@ function identifyLegacyComponent(registry,{platform,mainComponentKey,componentSe
 
 // Only a legacy ResultScreen owns its Navbar replacement. Other old children remain findings.
 function excludeResultNavigationBars(entries,families,nodes,registry){
- const scope=registry?.scope;if(!scope)return entries;
+ if(!registry)return entries;
+ const scope=registry.scope||legacyAuditScope;
  const navigationBarKeys=new Set(scope.resultScreen.navigationBarKeys);
  const results=new Set(entries.filter(entry=>families.get(entry.id)===scope.resultScreen.familyKey).map(entry=>entry.id));
  return entries.filter(entry=>{

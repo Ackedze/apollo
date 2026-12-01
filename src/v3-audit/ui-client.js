@@ -4,6 +4,10 @@ const {textReplacements,normalizeUnverifiedTexts,confirmedTextReplacements}=requ
 const {createRunTrace,readTrace,MAX_SESSIONS}=require('./run-trace');
 const compactIndexPath='/v1/audit-data/compact-index';
 const compactIndexUrl='https://ackedze.github.io/design-system_ab/JSONS/apollo/indexes/athena-audit.json';
+const legacyComponentsPath='/v1/audit-data/legacy-components';
+const legacyComponentsUrl='https://ackedze.github.io/design-system_ab/JSONS/apollo/indexes/liquid-glass-registry.json';
+const maxRegistryBytes=1024*1024;
+const missingRegistry=new Set(['AUDIT_LEGACY_COMPONENTS_NOT_CONFIGURED','AUDIT_DATA_PACKAGE_MISSING','AUDIT_ATHENA_INDEX_MISSING']);
 const maxIndexBytes=32*1024*1024;
 const messages={UX_WRITER_SKILL_UNAVAILABLE:'Обнови данные Proxy до версии с UX-writer.',UX_WRITER_CHECKER_UNAVAILABLE:'Proxy не смог запустить проверку типографики. Проверь установку Proxy.',UX_WRITER_DATA_CHANGED:'Данные UX-writer изменились. Повтори проверку.',UX_WRITER_RESPONSE_INVALID:'Ответ UX-writer не удалось привязать к слоям. Повтори проверку.',AUDIT_DATA_CHANGED_RELOAD_REQUIRED:'Данные Proxy изменились. Закрой и заново открой Apollo.',AUDIT_SOURCE_CHANGED:'Макет изменился. Повтори проверку.',AUDIT_SCOPE_UNAVAILABLE:'Проверенная область недоступна. Выбери область и повтори проверку.',AUDIT_SHARED_SCOPE_EXCLUDED:'Вся выделенная область относится к шареду. Чтобы проверить её, выключи «Пропускать шаред».',AUDIT_DATA_PACKAGE_MISSING:'В Proxy нет пакета данных V3. Обнови данные Proxy.',AUDIT_DATA_READ_TIMEOUT:'Proxy не завершил чтение данных. Проверь подключение и повтори запуск.',AUDIT_OBSERVER_UNAVAILABLE:'Нельзя подтвердить актуальность макета. Повтори проверку перед исправлением.',AUDIT_BUSY:'Дождись завершения текущего действия.',AUDIT_ACTION_SOURCE_CHANGED:'Свойства слоя изменились. Повтори проверку перед исправлением.',AUDIT_CANCELLED:'Проверка остановлена.',AUDIT_ACTION_FAILED:'Исправление не завершено. Проверь повторный результат.',AUDIT_FAILED:'Не удалось завершить проверку.',AUDIT_SESSION_UNAVAILABLE:'Результат больше не доступен. Повтори проверку.'};
 const uncertain=new Set(['node-unreadable','notification-unavailable','outside-observation','unobserved-property','identity-unconfirmed','identity-unavailable','topology-notification']);
@@ -92,6 +96,38 @@ function createV3UiClient({send,request=(...args)=>fetch(...args),endpoint='http
    return {source,text};
   }finally{signal.removeEventListener('abort',abortLocal);}
  }
+ async function loadLegacyComponents(dataId,signal){
+  let response;
+  try{
+   response=await request(endpoint+legacyComponentsPath,{signal:AbortSignal.any([signal,AbortSignal.timeout(3000)]),
+    cache:'no-store',redirect:'error'});
+  }catch(error){if(signal.aborted)throw error;}
+  if(response?.ok){
+   const value=await response.json();
+   if(value?.error||value?.success===false)throw Error(value.error||'AUDIT_DATA_UNAVAILABLE');
+   return value;
+  }
+  if(response&&![404,502,504].includes(response.status)){
+   const failure=await response.json().catch(()=>null);
+   if(!missingRegistry.has(failure?.error))throw Error(failure?.error||'AUDIT_DATA_UNAVAILABLE');
+  }
+  if(signal.aborted)throw Error('AUDIT_CANCELLED');
+  // A cold migration has no accepted audit index: it can only use the Proxy registry.
+  if(dataId===null)throw Error('AUDIT_LIQUID_GLASS_MIGRATION_UNAVAILABLE');
+  response=await request(legacyComponentsUrl,{signal,credentials:'omit',cache:'no-cache',redirect:'error'});
+  if(!response.ok)throw Error('AUDIT_LIQUID_GLASS_PAGES_UNAVAILABLE');
+  if(Number(response.headers.get('content-length'))>maxRegistryBytes)throw Error('AUDIT_LIQUID_GLASS_DATA_INVALID');
+  const bytes=await response.arrayBuffer();
+  if(!bytes.byteLength||bytes.byteLength>maxRegistryBytes)throw Error('AUDIT_LIQUID_GLASS_DATA_INVALID');
+  let snapshot;
+  try{snapshot=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}
+  catch{throw Error('AUDIT_LIQUID_GLASS_DATA_INVALID');}
+  if(snapshot?.schemaVersion!=='apollo.liquid-glass-pages.v1'||!snapshot.registries||
+   typeof snapshot.registries!=='object'||Array.isArray(snapshot.registries))throw Error('AUDIT_LIQUID_GLASS_DATA_INVALID');
+  const registry=snapshot.registries[dataId];
+  if(!registry)throw Error('AUDIT_LIQUID_GLASS_INDEX_NOT_PUBLISHED');
+  return Object.assign({},registry,{policySource:'repository'});
+ }
  function cancelOperations(runId,code){for(const[requestId,task]of operations)if(task.runId===runId){task.trace.add('operation-cancelled',{code},true);operations.delete(requestId);send({type:'v3-audit-cancel',schemaVersion:p.BRIDGE,requestId});task.reject(Error(code));}}
  function current(work){if(closed||active!==work||work.cancelled||work.stale)throw Error(work.stale?'AUDIT_SOURCE_CHANGED':'AUDIT_CANCELLED');}
  function begin(requestId,kind,settings,recheck=false,sourceRunId=null){
@@ -115,14 +151,15 @@ function createV3UiClient({send,request=(...args)=>fetch(...args),endpoint='http
   if(!p.dataRequest(message)||reads.has(message.requestId))return;
   const abort=new AbortController(),task={abort,ownerRequestId:message.ownerRequestId},trace=relayTrace(message.ownerRequestId);reads.set(message.requestId,task);
   trace?.add('data-relay-start',{dataRequestId:message.requestId,resource:message.operation,dataId:message.dataId,assetId:message.fileId});
-  try{const path=message.operation==='manifest'?'/v1/audit-data/manifest':message.operation==='legacy-components'?'/v1/audit-data/legacy-components':`/v1/audit-data/${message.dataId}/assets/${message.fileId}`;
+  try{const path=message.operation==='manifest'?'/v1/audit-data/manifest':`/v1/audit-data/${message.dataId}/assets/${message.fileId}`;
    const result=message.operation==='compact-index'?await loadCompactIndex(abort.signal,progress=>{
     const work=active;
     if(!closed&&reads.get(message.requestId)===task&&work?.kind==='components'&&
       work.requestId===message.ownerRequestId&&!work.cancelled&&!work.stale)emit({progress});
-   }):await json(path,{signal:abort.signal,cache:'no-store'});
+   }):message.operation==='legacy-components'?await loadLegacyComponents(message.dataId,abort.signal):
+    await json(path,{signal:abort.signal,cache:'no-store'});
    if(closed||reads.get(message.requestId)!==task)return;
-   trace?.add('data-relay-result',{dataRequestId:message.requestId,outcome:'success',resource:result.source});
+   trace?.add('data-relay-result',{dataRequestId:message.requestId,outcome:'success',resource:result.source??result.policySource});
    send({type:'v3-audit-data-response',schemaVersion:p.VERSION,requestId:message.requestId,ownerRequestId:message.ownerRequestId,result});
   }catch(error){if(!closed&&reads.get(message.requestId)===task){const code=/^AUDIT_[A-Z_]+$/.test(error.message)?error.message:'AUDIT_DATA_UNAVAILABLE';trace?.add('data-relay-result',{dataRequestId:message.requestId,outcome:'error',code},true);send({type:'v3-audit-data-response',schemaVersion:p.VERSION,requestId:message.requestId,ownerRequestId:message.ownerRequestId,error:code});}}
   finally{if(reads.get(message.requestId)===task)reads.delete(message.requestId);}

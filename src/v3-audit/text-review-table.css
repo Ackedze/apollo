@@ -1,11 +1,12 @@
 .apollo-text-tool .apollo-text-header { flex:none; padding:28px 28px; }
 .apollo-text-tool .apollo-text-header.has-tabs { padding-bottom:0; }
-.apollo-text-tabs { display:flex; gap:24px; padding-top:18px; margin-top:10px; border-bottom:1px solid rgba(30,43,68,.08); }
-.apollo-text-tabs button { position:relative; padding:0 0 17px; border:0; background:transparent; color:rgba(4,4,19,.55); font-size:14px; line-height:20px; letter-spacing:-.08px; cursor:pointer; }
-.apollo-text-tabs button[aria-selected=true] { color:rgba(3,3,6,.88); }
-.apollo-text-tabs button[aria-selected=true]::after { content:''; position:absolute; height:3px; bottom:-1px; left:0; right:0; background:#212124; }
-.apollo-text-tool .apollo-text-tabs button:disabled { background:transparent; color:rgba(5,8,29,.38); cursor:default; }
-.apollo-text-tabs span { font-variant-numeric:tabular-nums; }
+:is(.apollo-categories,.apollo-text-tabs) { display:flex; flex-wrap:wrap; align-items:flex-start; min-width:0; gap:8px; margin:16px 0 0; }
+:is(.apollo-categories,.apollo-text-tabs) > button { display:inline-flex; align-items:center; gap:7px; min-height:32px; padding:0 12px; border:0; border-radius:999px; background:#f1f2f3; color:#242428; font-size:14px; font-weight:400; line-height:20px; cursor:pointer; }
+:is(.apollo-categories,.apollo-text-tabs) > button:hover { background:#e8e9eb; }
+:is(.apollo-categories,.apollo-text-tabs) > button:is([aria-pressed=true],[aria-selected=true]) { background:#212124; color:#fff; }
+:is(.apollo-categories,.apollo-text-tabs) > button:focus-visible { outline:2px solid #1769d2; outline-offset:2px; }
+.apollo-chip-count { color:#62626b; font-variant-numeric:tabular-nums; }
+button:is([aria-pressed=true],[aria-selected=true]) > .apollo-chip-count { color:#d1d1d7; }
 .apollo-text-results { flex:1; min-height:0; padding:28px 28px 108px; overflow:auto; scrollbar-width:thin; scrollbar-color:#c6c8ce #fff; }
 .apollo-text-results:focus-visible { outline:2px solid #2a77ef; outline-offset:-3px; }
 .apollo-text-stage { flex:1; min-height:0; }

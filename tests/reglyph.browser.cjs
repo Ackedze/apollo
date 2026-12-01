@@ -10,7 +10,7 @@ function fixture(post){
  const page={id:'page',type:'PAGE',selection:[],findAllWithCriteria:()=>[]};
  // Owned fixture PNG, no library assets or user data.
  const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAALUlEQVR42mNgGAWjYBSMgqkA4v///w8jYBSMglEwCkbBKBgFo2AUjIJRMApGwShAAABp0wX9vRJ7xQAAAABJRU5ErkJggg==','base64');
- const target=key=>({key,name:key,width:24,height:24,children:[],exportAsync:async()=>png});
+ const target=key=>{const size=key.endsWith('-20')?20:24;return{key,id:key,name:key,width:size,height:size,children:[],exportAsync:async()=>png};};
  for(let n=1;n<=3;n++){
   let key='old'+n;
   const icon={id:'icon'+n,name:'Старая иконка '+n,type:'INSTANCE',width:24,height:24,children:[],parent:null,getMainComponentAsync:async()=>{if(readWait)await readWait;return target(key);},exportAsync:async()=>png,get fixtureKey(){return key;},set fixtureKey(value){key=value;},swapComponent(component){if(failSwaps)throw Error('Synthetic swap failure');key=component.key;swaps.push([this.id,key]);},resize(w,h){this.width=w;this.height=h;}};nodes.set(icon.id,icon);
@@ -27,9 +27,38 @@ function fixture(post){
  const api={currentPage:page,setCurrentPageAsync:async next=>{api.currentPage=next;bridge.selectionChanged();if(pageWait)await pageWait;},clientStorage:{getAsync:async k=>storage.get(k),setAsync:async(k,v)=>storage.set(k,v)},importComponentByKeyAsync:async key=>{imports.push(key);return target(key);},getNodeByIdAsync:async id=>nodes.get(id),base64Encode:bytes=>Buffer.from(bytes).toString('base64'),commitUndo(){const keys=originalIcons.map(icon=>icon.fixtureKey);if(JSON.stringify(keys)!==JSON.stringify(history.at(-1)))history.push(keys);},triggerUndo(){undos++;if(history.length>1)history.pop();originalIcons.forEach((icon,i)=>{icon.fixtureKey=history.at(-1)[i];});},viewport:{scrollAndZoomIntoView(){}}};
  const catalog={version:1,scenarioId:'default',oldIcons:[1,2,3].map(n=>({key:'old'+n,name:'Старая иконка '+n})),newIcons:[{key:'new1',name:'Alfa',baseName:'Альфа',searchDescription:'Альфа баллы',familyId:'a',library:'Glyph 26',width:24,height:24,properties:{Style:'Line',Color:'False'}},{key:'new2',name:'Calendar',baseName:'Календарь',searchDescription:'Дата поездки',familyId:'b',library:'Glyph 26',width:24,height:24,properties:{Style:'Line',Color:'False'}}],mappings:[{oldKey:'old1',newKey:'new1'},{oldKey:'old2',newKey:'new2'}]};
  for(let i=0;i<120;i++)catalog.newIcons.push({key:'extra'+i,name:'Тест '+i,familyId:'extra'+i,width:24,height:24});
+ if (process.env.APOLLO_REGLYPH_DESKTOP_ONLY) catalog.newIcons.push(
+  {key:'new1-20',name:'Альфа',familyId:'a',width:20,height:20,properties:{Style:'Line',Color:'False'}},
+  {key:'alternate-20',name:'Альтернатива',familyId:'alternative',width:20,height:20,properties:{Style:'Line',Color:'False'}}
+ );
+ function enableDesktopContent() {
+  const glyph=originalIcons[0],legacyProperty='Icon 16#448:13',glyph26Property='icon-20#145953:0';
+  const set=key=>({parent:{type:'COMPONENT_SET',key}});
+  const owner={id:'desktop-owner',type:'INSTANCE',parent:frame,x:0,y:0,width:32,height:32,
+    getMainComponentAsync:async()=>set('f188fb1de981b2f32966f4844a4b10cffdb81c35')};
+  const slot={id:'desktop-slot',type:'INSTANCE',parent:owner,x:8,y:8,width:16,height:16,findAllWithCriteria:()=>[glyph],
+    getMainComponentAsync:async()=>set('913a526e98f177533ca3e4495d6658d0120e6afe'),
+    componentProperties:{Size:{type:'VARIANT',value:'16'},Type:{type:'VARIANT',value:'Icon'},
+      [legacyProperty]:{type:'INSTANCE_SWAP',value:glyph.fixtureKey},[glyph26Property]:{type:'INSTANCE_SWAP',value:'default-20'}},
+    setProperties(patch){
+      if (patch.Size) {
+        this.componentProperties.Size.value=patch.Size;
+        glyph.componentPropertyReferences.mainComponent=patch.Size==='20 (glyph-26)'?glyph26Property:legacyProperty;
+        glyph.fixtureKey=this.componentProperties[glyph.componentPropertyReferences.mainComponent].value;
+      } else {
+        const active=glyph.componentPropertyReferences.mainComponent;
+        this.componentProperties[active].value=patch[active];
+        glyph.fixtureKey=patch[active];
+        swaps.push([glyph.id,glyph.fixtureKey]);
+      }
+    }};
+  glyph.parent=slot;glyph.componentPropertyReferences={mainComponent:legacyProperty};
+  nodes.set(owner.id,owner);nodes.set(slot.id,slot);
+  return slot;
+ }
  const bridge=createReglyphBridge({api,post,catalogs:{default:catalog,services:Object.assign({},catalog,{scenarioId:'services'})},detection:{containers:[],iconViewSets:[],serviceHeaderSets:[{key:'header-set'}]}});
  const statistics=createTokenJournalBridge({storage:statsStorage,post});
- return{bridge:{accept:message=>statistics.accept(message)||bridge.accept(message)},swaps,imports,onOriginalPage:()=>api.currentPage===page,away(){api.currentPage=awayPage;bridge.selectionChanged();},holdPage(value){if(value)pageWait=new Promise(resolve=>{releasePage=resolve;});else{const release=releasePage;pageWait=null;releasePage=null;release?.();}},holdRead(value){if(value)readWait=new Promise(resolve=>{releaseRead=resolve;});else{const release=releaseRead;readWait=null;releaseRead=null;release?.();}},failSwaps:value=>{failSwaps=value;},emptySelection(){page.selection=[];bridge.selectionChanged();},notifySelection:()=>bridge.selectionChanged(),undoCount:()=>undos,services:value=>{services=value;},statsPending:()=>Array.from(storage.keys()).filter(key=>key.startsWith(PREFIX)),quota:value=>{quota=value;},poison:value=>{if(value)storage.set(PREFIX+'poison',{private:'NEVER_EXPORT_THIS_VALUE'});else storage.delete(PREFIX+'poison');},selection(other){page.selection=other?[otherFrame]:[frame];bridge.selectionChanged();}};
+ return{bridge:{accept:message=>statistics.accept(message)||bridge.accept(message)},swaps,imports,enableDesktopContent,onOriginalPage:()=>api.currentPage===page,away(){api.currentPage=awayPage;bridge.selectionChanged();},holdPage(value){if(value)pageWait=new Promise(resolve=>{releasePage=resolve;});else{const release=releasePage;pageWait=null;releasePage=null;release?.();}},holdRead(value){if(value)readWait=new Promise(resolve=>{releaseRead=resolve;});else{const release=releaseRead;readWait=null;releaseRead=null;release?.();}},failSwaps:value=>{failSwaps=value;},emptySelection(){page.selection=[];bridge.selectionChanged();},notifySelection:()=>bridge.selectionChanged(),undoCount:()=>undos,services:value=>{services=value;},statsPending:()=>Array.from(storage.keys()).filter(key=>key.startsWith(PREFIX)),quota:value=>{quota=value;},poison:value=>{if(value)storage.set(PREFIX+'poison',{private:'NEVER_EXPORT_THIS_VALUE'});else storage.delete(PREFIX+'poison');},selection(other){page.selection=other?[otherFrame]:[frame];bridge.selectionChanged();}};
 }
 (async()=>{
  const output=process.env.DESIGN_CHECK_QA_ROOT;if(!output)throw Error('Set DESIGN_CHECK_QA_ROOT to a private output directory.');fs.mkdirSync(output,{recursive:true});
@@ -100,12 +129,49 @@ function fixture(post){
  await page.getByRole('button',{name:'Тулзы',exact:true}).click();
  const card=page.getByRole('button',{name:'Перевести на Glyph-26',exact:true});await card.waitFor();
  assert.equal(await page.getByRole('button',{name:'Заменить на Liquid Glass',exact:true}).count(),1,'Glassur joins the existing tool catalogue without replacing ReGlyph');
+ assert.equal(await page.locator('.apollo-skills-catalog').getByRole('button',{name:'Перевести на Glyph-26',exact:true}).count(),1);
  assert.equal(await page.getByRole('button',{name:'Проверка текстов',exact:true}).isVisible(),true);
  await page.screenshot({animations:'disabled',path:path.join(output,'skills-catalog.png')});
- await card.click();await page.getByRole('heading',{name:'Выбери iOS или Android',exact:true}).waitFor();const unavailable=page.getByRole('region',{name:'Помощник'});assert.equal(await unavailable.getAttribute('data-mood'),'error');assert.equal(await unavailable.locator('.apollo-mascot-body').evaluate(element=>getComputedStyle(element).backgroundColor),'rgb(255, 174, 166)');assert.equal(await unavailable.locator('.apollo-reglyph-bubble').getByText('Навык работает с правилами АБМ. Для Desktop и MobileWeb правила пока не подключены.',{exact:true}).count(),1);assert.equal(await page.getByRole('button',{name:'Закрыть',exact:true}).count(),0);assert.equal(await page.locator('.apollo-reglyph-workspace .apollo-skill-footer').count(),0);await page.screenshot({animations:'disabled',path:path.join(output,'reglyph-platform-required-800.png')});assert.equal(sent.filter(m=>m.type==='reglyph-request').length,0);
+ await card.click();
+ await page.getByRole('heading',{name:'Давай обновим иконки в компонентах Web Core',exact:true}).waitFor();
+ await page.getByRole('button',{name:'Проверить',exact:true}).click();
+ await page.getByRole('heading',{name:'Иконок для замены нет',exact:true}).waitFor();
+ assert.equal(await page.getByRole('button',{name:'Заменить · 0',exact:true}).isDisabled(),true);
+ assert.deepEqual(f.swaps,[]);
+ await assertWorkspaceHeader(32);
+ await page.screenshot({animations:'disabled',path:path.join(output,'reglyph-desktop-empty.png')});
+ if (process.env.APOLLO_REGLYPH_DESKTOP_ONLY) {
+  const slot=f.enableDesktopContent();
+  await page.getByRole('button',{name:'Новая проверка',exact:true}).click();
+  await page.getByRole('button',{name:'Проверить',exact:true}).click();
+  const choose=page.getByRole('button',{name:'Выбрать',exact:true});
+  await choose.click();
+  const picker=page.getByRole('dialog').last();
+  await picker.getByRole('button',{name:'Альфа',exact:true,pressed:true}).waitFor();
+  assert.equal(await picker.getByRole('button',{name:'Календарь',exact:true}).count(),0);
+  await picker.getByRole('button',{name:'Пропустить',exact:true}).click();
+  await waitDialogs();
+  await page.getByRole('heading',{name:/Без замены/}).waitFor();
+  await choose.click();
+  await picker.getByRole('button',{name:'Альтернатива',exact:true}).click();
+  await page.getByRole('button',{name:'Заменить · 1',exact:true}).click();
+  await page.getByRole('heading',{name:'Готово! Иконки обновлены',exact:true}).waitFor();
+  assert.deepEqual(f.swaps,[['icon1','alternate-20']]);
+  assert.equal(slot.componentProperties.Size.value,'20 (glyph-26)');
+ }
+ await page.getByRole('button',{name:'Закрыть: Перевести на Glyph-26',exact:true}).click();await waitDialogs();
+ await page.getByRole('button',{name:'Desktop',exact:true}).click();await page.getByRole('button',{name:'MobileWeb',exact:true}).click();
+ const requestsBeforeBlocked=sent.filter(m=>m.type==='reglyph-request').length;
+ await card.click();await page.getByRole('heading',{name:'Выбери поддерживаемую платформу',exact:true}).waitFor();const unavailable=page.getByRole('region',{name:'Помощник'});assert.equal(await unavailable.getAttribute('data-mood'),'error');assert.equal(await unavailable.locator('.apollo-mascot-body').evaluate(element=>getComputedStyle(element).backgroundColor),'rgb(255, 174, 166)');assert.equal(await unavailable.locator('.apollo-reglyph-bubble').getByText('Навык доступен на Desktop в канале b2b, а также на iOS и Android.',{exact:true}).count(),1);assert.equal(await page.getByRole('button',{name:'Закрыть',exact:true}).count(),0);assert.equal(await page.locator('.apollo-reglyph-workspace .apollo-skill-footer').count(),0);await page.screenshot({animations:'disabled',path:path.join(output,'reglyph-platform-required-800.png')});assert.equal(sent.filter(m=>m.type==='reglyph-request').length,requestsBeforeBlocked);
+ if (process.env.APOLLO_REGLYPH_DESKTOP_ONLY) {
+  assert.deepEqual(errors,[]);
+  console.log('ReGlyph Desktop UI PASS: size-filtered picker, skip, manual replacement, empty state, and MobileWeb gate.');
+  return;
+ }
  await page.getByRole('button',{name:'Закрыть: Перевести на Glyph-26',exact:true}).click();await waitDialogs();
  // Use the actual controller through the existing platform picker UI.
- await page.getByRole('button',{name:'Desktop',exact:true}).click();await page.getByRole('button',{name:'iOS',exact:true}).click();
+ const abmStart=sent.length;
+ await page.getByRole('button',{name:'MobileWeb',exact:true}).click();await page.getByRole('button',{name:'iOS',exact:true}).click();
  await page.evaluate(()=>window.emitPlugin({type:'selection',pageId:'page',valid:true,id:'frame',name:'Экран'}));
  await card.click();const check=page.getByRole('button',{name:'Проверить',exact:true});
  await check.waitFor();await assertWorkspaceHeader(32);await assertMascot('unchecked');await page.mouse.move(20,20);await page.waitForFunction(()=>Math.abs(parseFloat(document.querySelector('.apollo-reglyph-assistant .apollo-mascot-body').style.getPropertyValue('--gaze-x')))>0);assert.equal(await page.locator('.apollo-reglyph-assistant .apollo-mascot-eyes span').first().evaluate(element=>getComputedStyle(element).animationName),'apollo-mascot-blink');assert.equal(await page.getByRole('button',{name:'Замена в сервисах',exact:true}).count(),0);
@@ -197,7 +263,7 @@ function fixture(post){
  await page.screenshot({animations:'disabled',path:path.join(output,'reglyph-icon-picker-800.png')});
  await page.getByRole('searchbox').fill('текст');await page.keyboard.press('Control+z');assert.equal(f.undoCount(),0,'text Undo does not reach Figma');
  await page.getByRole('searchbox').fill('дата');await page.locator('.apollo-reglyph-option>button').getByText('Календарь',{exact:true}).click();await waitDialogs();assert.equal(await page.getByRole('dialog').count(),1);
- await page.getByRole('button',{name:'Заменить · 1',exact:true}).click();await page.getByRole('heading',{name:'Готово! Иконки обновлены',exact:true}).waitFor();await assertMascot('clean');assert.equal(f.swaps.length,3);assert.ok(f.swaps.every(([id])=>id!=='other-icon'),'other selected frame is never changed');assert.equal(sent.filter(m=>m.operation==='scan').length,2,'one empty-selection scan and one original-frame scan; replacements do not rescan');
+ await page.getByRole('button',{name:'Заменить · 1',exact:true}).click();await page.getByRole('heading',{name:'Готово! Иконки обновлены',exact:true}).waitFor();await assertMascot('clean');assert.equal(f.swaps.length,3);assert.ok(f.swaps.every(([id])=>id!=='other-icon'),'other selected frame is never changed');assert.equal(sent.slice(abmStart).filter(m=>m.operation==='scan').length,2,'one empty-selection scan and one original-frame scan; replacements do not rescan');
  await page.evaluate(()=>window.changeFixtureSelection(true));
  if(process.env.APOLLO_STATISTICS_BROWSER_CASES){
   const beforeMutations=f.swaps.length;
@@ -223,7 +289,7 @@ function fixture(post){
  await page.getByRole('heading',{name:'Давай обновим иконки',exact:true}).click();
  await page.keyboard.press('Control+Shift+z');assert.equal(f.undoCount(),0,'Redo is not intercepted as Undo');
  await page.keyboard.press('Control+z');await page.waitForFunction(async()=>await window.undoCount()===1);await check.waitFor();
- assert.equal(await page.locator('.apollo-reglyph-row').count(),0);
+ await page.locator('.apollo-reglyph-row').first().waitFor({state:'detached'});
  // The latest batch was icon3 only; prior replacements remain in the synthetic Figma history.
  await page.evaluate(()=>window.changeFixtureSelection(false));await check.click();await page.getByRole('heading',{name:/Этих иконок нет/}).waitFor();assert.equal(await page.locator('.apollo-reglyph-row').count(),1);
  await page.getByRole('button',{name:'Новая проверка',exact:true}).click();await check.waitFor();

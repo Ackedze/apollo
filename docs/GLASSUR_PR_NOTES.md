@@ -76,3 +76,5 @@ Fixtures содержат выбранные метаданные миграци
 - [Результат переноса BlurFooter, 440 px](images/glassur/footer-after-440.png).
 
 Исправления ревью от 01.12.2026: `npm run validate` — 1992 passed; семь парных audit-data/migration suites Proxy — 33 passed. Заказчик подтвердил сброс заголовка и подзаголовка Navbar в ResultScreen (Modal) к штатному LG-состоянию; остальной контент сохраняется. Тесты явно проверяют оба поля.
+
+После синхронизации с upstream main `0cecf7b1df4d5a0c00c86e24f6a1380073b39646` общий validate заблокирован его импортом `../text-reviewer/protocol` в task-passport/native.js: модуля нет в Git. Проверки Glassur и парного API выполняются отдельно; прежний зелёный validate (1992) относится к состоянию до обновления main. Холодная загрузка навыка согласована с новым транспортом main: без индекса запрос идёт только в Proxy, а обычный аудит сохраняет Pages fallback по принятому dataId.

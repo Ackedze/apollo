@@ -1,3 +1,4 @@
+import { layoutBounds, layoutViewport } from './window-layout';
 import React, {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {PickerButton} from './v3/ui-app/components/PickerButton';
@@ -25,9 +26,9 @@ export function FindingActionMenu({actions,label,disabled,onAction}:{actions:any
  useEffect(()=>{if(disabled)setOpen(false);},[disabled]);
  useLayoutEffect(()=>{
   const popup=menu.current,button=wrap.current?.querySelector('button');if(!open||disabled||!popup||!button)return;
-  const bounds=button.getBoundingClientRect(),width=Math.min(360,window.innerWidth-16),below=innerHeight-bounds.bottom-12,above=bounds.top-12;
-  popup.style.width=width+'px';popup.style.maxHeight='228px';const height=popup.getBoundingClientRect().height,flip=height>below&&above>below;
-  popup.style.left=Math.max(8,Math.min(bounds.right-width,innerWidth-width-8))+'px';popup.style.top=(flip?Math.max(8,bounds.top-Math.min(height,above)-4):bounds.bottom+4)+'px';popup.style.maxHeight=Math.max(40,Math.min(228,flip?above:below))+'px';
+  const viewport=layoutViewport(),bounds=layoutBounds(button,viewport.scale),width=Math.min(360,viewport.width-16),below=viewport.height-bounds.bottom-12,above=bounds.top-12;
+  popup.style.width=width+'px';popup.style.maxHeight='228px';const height=layoutBounds(popup,viewport.scale).height,flip=height>below&&above>below;
+  popup.style.left=Math.max(8,Math.min(bounds.right-width,viewport.width-width-8))+'px';popup.style.top=(flip?Math.max(8,bounds.top-Math.min(height,above)-4):bounds.bottom+4)+'px';popup.style.maxHeight=Math.max(40,Math.min(228,flip?above:below))+'px';
   const outside=(event:Event)=>{if(event.target instanceof Node&&!popup.contains(event.target)&&!wrap.current?.contains(event.target))close();};
   const resized=()=>close();document.addEventListener('pointerdown',outside);document.addEventListener('focusin',outside);document.addEventListener('scroll',outside,true);window.addEventListener('resize',resized);
   return()=>{document.removeEventListener('pointerdown',outside);document.removeEventListener('focusin',outside);document.removeEventListener('scroll',outside,true);window.removeEventListener('resize',resized);};

@@ -13,7 +13,7 @@
 
 .modal {
   width: min(520px, 100%);
-  max-height: calc(100vh - 48px);
+  max-height: calc(var(--apollo-layout-height, 100vh) - 48px);
   overflow: auto;
   border-radius: 20px;
   padding: 20px;
@@ -179,7 +179,7 @@
   }
 
   .modal {
-    max-height: calc(100vh - 24px);
+    max-height: calc(var(--apollo-layout-height, 100vh) - 24px);
     padding: 16px;
   }
 

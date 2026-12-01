@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import type { GenerationExampleCaptureRequest, PageTypeId } from "../types";
 import { Button } from "./Button";
 import { GenerationExampleModal } from "./GenerationExampleModal";
+import { layoutBounds, layoutViewport } from "../../../window-layout";
 import { ContractDataModal, type ContractData } from "../../../ContractDataModal";
 import { OptionList } from "./OptionList";
 import { OptionListCell } from "./OptionListCell";
@@ -29,6 +30,8 @@ type TopSectionProps = {
   controlAvailability: Record<ControlId, boolean> & { connectCatalogs?: boolean };
   title: string;
   settingsHost?: HTMLElement | null;
+  settingsLogo?: string;
+  platformHost?: HTMLElement | null;
   readContractData?: () => Promise<ContractData>;
   proxy?: { available: boolean | null; version: string | null; compatibility?: { state: string; message: string } | null };
   proxyError?: string;
@@ -143,10 +146,11 @@ function SettingsPickerMenu({anchor, menuRef, label, onClose, children}: {
   useLayoutEffect(() => {
     const menu = menuRef.current, trigger = anchor.current?.querySelector('button');
     if (!menu || !trigger) return;
-    const bounds = trigger.getBoundingClientRect(), size = menu.getBoundingClientRect();
-    const below = Math.max(0, window.innerHeight - bounds.bottom - 12), above = Math.max(0, bounds.top - 12);
+    const viewport = layoutViewport();
+    const bounds = layoutBounds(trigger, viewport.scale), size = layoutBounds(menu, viewport.scale);
+    const below = Math.max(0, viewport.height - bounds.bottom - 12), above = Math.max(0, bounds.top - 12);
     const flipped = size.height > below && above > below, height = Math.min(size.height, flipped ? above : below);
-    menu.style.left = `${Math.max(8, Math.min(bounds.right - size.width, window.innerWidth - size.width - 8))}px`;
+    menu.style.left = `${Math.max(8, Math.min(bounds.right - size.width, viewport.width - size.width - 8))}px`;
     menu.style.top = `${flipped ? bounds.top - height - 4 : bounds.bottom + 4}px`;
     menu.style.maxHeight = `${flipped ? above : below}px`;
     (menu.querySelector<HTMLButtonElement>('button[aria-pressed="true"]:not(:disabled)') ?? menu.querySelector<HTMLButtonElement>('button:not(:disabled)'))?.focus({preventScroll:true});
@@ -176,6 +180,8 @@ export function TopSection({
   controlAvailability,
   title,
   settingsHost,
+  settingsLogo,
+  platformHost,
   readContractData,
   proxy,
   proxyError,
@@ -401,27 +407,26 @@ export function TopSection({
     </div>
   );
 
+  const settingsTitle = proxy?.available === false ? 'Настройки: Proxy недоступен' : 'Настройки';
+  function toggleSettings() {
+    if (!settingsOpen) void onProxyRefresh?.();
+    setPageTypeOpen(false);
+    setPickerOpen(false);
+    setWorkshopOpen(false);
+    setSettingsOpen(value => !value);
+  }
   const settingsControl = (
     <div className={styles.settingsWrap} ref={settingsRootRef}>
-      <Button
-        label="Настройки"
-        singleIcon
-        type="secondary"
-        ariaLabel="Открыть настройки Apollo"
-        title={proxy?.available === false ? 'Настройки: Proxy недоступен' : 'Настройки'}
-        ariaExpanded={settingsOpen}
-        ariaControls="apollo-settings"
-        buttonRef={settingsButtonRef}
-        size="regular"
-        icon={<SettingsIcon />}
-        onPress={() => {
-          if (!settingsOpen) void onProxyRefresh?.();
-          setPageTypeOpen(false);
-          setPickerOpen(false);
-          setWorkshopOpen(false);
-          setSettingsOpen((value) => !value);
-        }}
-      />
+      {settingsLogo ? (
+        <button ref={settingsButtonRef} type="button" aria-label="Открыть настройки Apollo" title={settingsTitle}
+          aria-haspopup="dialog" aria-expanded={settingsOpen} aria-controls="apollo-settings" onClick={toggleSettings}>
+          <img className="apollo-logo" src={settingsLogo} alt="" />
+        </button>
+      ) : (
+        <Button label="Настройки" singleIcon type="secondary" ariaLabel="Открыть настройки Apollo"
+          title={settingsTitle} ariaExpanded={settingsOpen} ariaControls="apollo-settings"
+          buttonRef={settingsButtonRef} size="regular" icon={<SettingsIcon />} onPress={toggleSettings} />
+      )}
       {proxy?.available === false && <span className={styles.proxyDot} role="status" aria-label="Proxy недоступен" />}
       {settingsOpen ? (
         <div id="apollo-settings" className={styles.settingsPanel} role="dialog" aria-label="Настройки Apollo">
@@ -560,7 +565,8 @@ export function TopSection({
           {actionButton}
         </div>
       </div>
-      {settingsHost ? createPortal(<>{platformControl}{settingsControl}</>, settingsHost) : null}
+      {settingsHost ? createPortal(<>{platformHost === undefined && platformControl}{settingsControl}</>, settingsHost) : null}
+      {platformHost ? createPortal(platformControl, platformHost) : null}
       {dataOpen && readContractData && <ContractDataModal readData={readContractData} returnFocus={settingsButtonRef} onClose={() => setDataOpen(false)} />}
       {exampleModalOpen ? (
         <GenerationExampleModal

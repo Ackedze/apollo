@@ -72,7 +72,8 @@ export function createV3NativePort(options:{post(message:any):void;readRevision(
    const trace=traceFor(scope);trace.add('data-request',{dataRequestId:requestId,resource:kind,dataId,assetId:fileId});
    const timer=setTimeout(()=>{if(!pending.has(requestId))return;trace.add('data-timeout',{dataRequestId:requestId,code:'AUDIT_DATA_READ_TIMEOUT'},true);pending.delete(requestId);post({type:'v3-audit-data-cancel',schemaVersion:p.VERSION,requestId,ownerRequestId});reject(Error('AUDIT_DATA_READ_TIMEOUT'));},45000);
    pending.set(requestId,{resolve,reject,timer,ownerRequestId,guard:scope.guard,trace});
-   post(Object.assign({type:'v3-audit-data-request',schemaVersion:p.VERSION,requestId,ownerRequestId,operation:kind},kind==='asset'?{dataId,fileId}:{}));
+   post(Object.assign({type:'v3-audit-data-request',schemaVersion:p.VERSION,requestId,ownerRequestId,operation:kind},
+    kind==='asset'?{dataId,fileId}:kind==='legacy-components'?{dataId:dataId??null}:{}));
   });
  }
  function sourceGuard(scope:any){if(closed||scope.invalidated||figma.currentPage.id!==scope.pageId||options.readRevision()!==scope.revision)throw Error('AUDIT_SOURCE_CHANGED');}
@@ -111,7 +112,7 @@ export function createV3NativePort(options:{post(message:any):void;readRevision(
    }
    scope.guard();scope.compactSummary=compactIndex.summary;
    if(message.channel==='iOS'){
-    try{scope.liquidGlass=await readLiquidGlassRegistry(await request(scope,'legacy-components'),compactIndex.index.dataId,scope.guard);}
+    try{scope.liquidGlass=await readLiquidGlassRegistry(await request(scope,'legacy-components',compactIndex.index.dataId),compactIndex.index.dataId,scope.guard);}
     catch(error){scope.guard();scope.liquidGlass={registry:null,error:(error as Error).message};}
    }
    scope.trace.add('data-index-ready',{dataId:compactIndex.summary.dataId,resource:compactIndex.summary.source});
@@ -355,7 +356,8 @@ export function createV3NativePort(options:{post(message:any):void;readRevision(
    if(!paint)return scope.session.execute(message.actionId,{assertCurrent:guard,beforeWrite,verifyBeforeWrite});
    const applied=await scope.session.applyPaint(message.actionId,{assertCurrent:paintGuard,beforeWrite,verifyBeforeWrite},()=>task.trace.startPhase('token-import'));
    paintGuard();
-   scope.observation.recordPaintChange(paint.nodeId,paint.styleField,task.paintPreimage,Boolean(paint.gradientStop),applied.variableCollectionId);
+   await scope.observation.recordPaintChange(paint.nodeId,paint.styleField,task.paintPreimage,Boolean(paint.gradientStop),applied.variable,paintGuard);
+   paintGuard();
    for(const event of task.paintEvents){
     const impact=await scope.observation.impacts(event);
     if(!impact||dependency?.affectedBy(impact))throw Error('AUDIT_SOURCE_CHANGED');
@@ -408,7 +410,7 @@ export function createV3NativePort(options:{post(message:any):void;readRevision(
    const scope:any={ownerRequestId:requestId,guard,trace:createRunTrace({requestId,runId:requestId,kind:'components',side:'native',pluginVersion:options.pluginVersion})};
    try{
     guard();
-    const value=await request(scope,'legacy-components');guard();
+    const value=await request(scope,'legacy-components',compactIndex?.index.dataId);guard();
     // Proxy compiles and hashes this registry against its accepted index; a cold skill needs no full Athena download.
     const data=await readLiquidGlassRegistry(value,compactIndex?.index.dataId||value?.sourceIndexDataId,guard);guard();
     if(!data.registry)throw Error('AUDIT_LIQUID_GLASS_DATA_INVALID');

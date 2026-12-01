@@ -55,7 +55,7 @@ const contractData = require("./contract-data").createContractDataClient(send);
 const dialogue = createExistingDialoguePort({ request: (url, options) => fetch(url, options), endpoint: BASE + '/analyze',
   readStatus: compatibility.refresh, createSessionId: () => 'apollo-v4-' + createOpaqueId() });
 let pendingContractDelivery=null,pendingNativeDelivery=null,contractContext=null;
-let lastCompact = false, contractStopping=false, currentPageId='';
+let contractStopping=false, currentPageId='';
 const designCheck = createDesignCheckController({ auditEngine:'v3', settingCapabilities:{shellAuditEnabled:true,showExpectedCustomizations:true}, tabs: tabDefinitions, preferenceScope:'agent-source',preferences:uiClient.preferences,dialogue,beforeOperation:compatibility.ensure,
   beforeAudit:kind=>kind==='texts'?compatibility.ensure():undefined,
   onSettingChange:key=>{if(['pickerLabel','channelId','pageTypeId','shellAuditEnabled'].includes(key))v3Client?.invalidate();},
@@ -85,10 +85,10 @@ designCheck.subscribe(() => {
   const settings=designCheck.getState().settings;
   reglyphClient?.setContext({channelId:settings.channelId,pickerLabel:settings.pickerLabel});
   glassurClient?.setContext({channelId:settings.channelId,pickerLabel:settings.pickerLabel});
-  const compact = settings.compact;
-  if (compact === lastCompact) return;
-  lastCompact = compact; void uiClient.resize(compact).catch(error => status(error.message, true));
 });
+async function resizeWindow(compact) {
+  await uiClient.resize(compact);
+}
 layerNamesClient=createLayerNamesClient({send,beforeOperation:compatibility.ensure,onOperation:kind=>tokenJournalClient.begin(kind),isBusy:()=>legacyOperationUnavailable()||contractFocusClient.busy()||['loading','cancelling'].includes(designCheck.getState().documentAudit.status),onChange:()=>controls()});
 reglyphClient=createReglyphClient({send,onReplaced:ids=>v3Client?.removeReplacedGlyph26(ids),onOperation:kind=>tokenJournalClient.begin(kind),isBusy:()=>legacyOperationUnavailable(true)||contractFocusClient.busy()||['loading','cancelling'].includes(designCheck.getState().documentAudit.status),onChange:()=>controls()});
 reglyphClient.setContext({channelId:designCheck.getState().settings.channelId,pickerLabel:designCheck.getState().settings.pickerLabel});
@@ -346,7 +346,7 @@ async function readContractData() {
     auditDataError:auditData.status==='rejected'?'Данные проверки текстов в Proxy недоступны.':'',
   });
 }
-mountDesignCheck($('design-check-root'), designCheck, { setup: $('legacy-setup'), audit: $('result'), auditDiagnostics: $('audit-diagnostics'), generation: $('generation-panel') }, { v3Client, readContractData, skillsClient: layerNamesClient, reglyphClient, glassurClient, figmaAuditClient, patternAuditClient, taskPassportClient, statisticsClient:tokenJournalClient, auditStatisticsClient });
+mountDesignCheck($('design-check-root'), designCheck, { setup: $('legacy-setup'), audit: $('result'), auditDiagnostics: $('audit-diagnostics'), generation: $('generation-panel') }, { v3Client, readContractData, resizeWindow, skillsClient: layerNamesClient, reglyphClient, glassurClient, figmaAuditClient, patternAuditClient, taskPassportClient, statisticsClient:tokenJournalClient, auditStatisticsClient });
 void designCheck.restorePreferences();
 designCheck.subscribe(()=>landingUi?.refresh());
 window.addEventListener('pagehide',()=>{v3Client.close();landingUi?.close();taskPassportClient?.cancel();});

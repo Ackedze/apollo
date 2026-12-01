@@ -1,3 +1,4 @@
+import { layoutBounds, layoutViewport } from '../../../window-layout';
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { SmallButton } from './SmallButton';
@@ -57,18 +58,19 @@ function RuleInfo({ text }: { text: string }): React.JSX.Element {
   const [position, setPosition] = React.useState<RuleTooltipPosition | null>(null);
 
   const showTooltip = () => {
-    const rect = buttonRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    const tooltipWidth = Math.min(320, window.innerWidth - 16);
+    if (!buttonRef.current) return;
+    const viewport = layoutViewport();
+    const rect = layoutBounds(buttonRef.current, viewport.scale);
+    const tooltipWidth = Math.min(320, viewport.width - 16);
     const left = Math.max(
       8,
-      Math.min(rect.left - 12, window.innerWidth - tooltipWidth - 8),
+      Math.min(rect.left - 12, viewport.width - tooltipWidth - 8),
     );
-    if (window.innerHeight - rect.bottom >= 120) {
+    if (viewport.height - rect.bottom >= 120) {
       setPosition({ top: rect.bottom + 8, left });
       return;
     }
-    setPosition({ bottom: window.innerHeight - rect.top + 8, left });
+    setPosition({ bottom: viewport.height - rect.top + 8, left });
   };
 
   return (

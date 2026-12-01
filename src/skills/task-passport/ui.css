@@ -1,8 +1,3 @@
-.apollo-passport-card .apollo-skill-agent-label {
-  background:#705bdb;
-  color:#fff;
-  border-radius:999px;
-}
 .apollo-passport-dialog .apollo-passport-header-tabs { flex:none; padding:28px 28px 0; }
 .apollo-passport-dialog .apollo-shared-stage.is-idle { top:calc(50% - 10px); }
 .apollo-passport-dialog .apollo-skills-actions>button { padding-inline:18px; }

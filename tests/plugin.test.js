@@ -543,7 +543,7 @@ test('built main UI bridge uses namespaced storage and bounded resize without au
   for (const [operation,payload] of [['agent-source-get',{}], ['agent-source-set',{schemaVersion:SOURCE_SCHEMA,source:'langflow'}], ['resize',{compact:true}], ['resize',{compact:false}], ['resize',{width:10000,height:10}]])
     await p.send({type:'design-check-ui-request',schemaVersion:UI_SCHEMA,requestId:'ui-'+operation+'-'+JSON.stringify(payload).length,operation,payload});
   await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(writes, [[SOURCE_KEY,{schemaVersion:SOURCE_SCHEMA,source:'langflow'}]]); assert.deepEqual(sizes,[[400,860],[800,860]]);
+  assert.deepEqual(writes, [[SOURCE_KEY,{schemaVersion:SOURCE_SCHEMA,source:'langflow'}]]); assert.deepEqual(sizes,[[600,645],[800,860]]);
   const replies=p.messages.filter(m=>m.type==='design-check-ui-result'); assert.equal(replies.length,5); assert.equal(replies.filter(m=>m.error).length,1);
   assert.equal(p.messages.some(m=>m.type==='audit-result'||m.type==='resolve-contracts'),false); assert.equal(p.created.length,0);
 });

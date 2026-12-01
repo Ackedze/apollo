@@ -23,6 +23,8 @@ const externalKey = '1234567890'.repeat(4);
 const getFixtureIndex=()=>createOfflineAuditIndex(embedded.payload,embedded.dataId);
 const compactPath='/v1/audit-data/compact-index';
 const repositoryPath='/design-system_ab/JSONS/apollo/indexes/athena-audit.json';
+const legacyComponentsPath='/v1/audit-data/legacy-components';
+const pagesRegistryPath='/design-system_ab/JSONS/apollo/indexes/liquid-glass-registry.json';
 
 async function until(fn) {
   for (let i=0;i<400;i++) {
@@ -92,7 +94,7 @@ function fixture(t,{key=legacyKey,index=getFixtureIndex,breakProperties=false,bu
   controller.setAuditReady(true);
   t.after(()=>{ui.close();close();controller.destroy();});
   async function run(){assert.equal(await controller.startAudit(),true);await until(()=>!ui.busy());return ui.snapshot();}
-  return {ui,controller,calls,posts,imports,progress,instance,page,run,pending,figma,observeChange,focused:()=>focused,swaps:()=>swaps};
+  return {ui,controller,calls,posts,imports,progress,instance,page,run,pending,figma,observeChange,send:deliver,focused:()=>focused,swaps:()=>swaps};
 }
 
 test('normal button reaches the real native report with Proxy unavailable and retains focus',async t=>{
@@ -641,6 +643,101 @@ test('a missing compact-index route or file uses the repository',async t=>{
     assert.deepEqual(h.calls,[compactPath,repositoryPath]);
     assert.deepEqual(h.progress.filter(message=>/^(Качаем|Подготавливаем) индексы/.test(message)),['Подготавливаем индексы']);
   }
+});
+
+function liquidGlassRegistry(indexId=embedded.dataId){
+  const registry={schemaVersion:'apollo.legacy-components.v1',platform:'iOS',sourceIndexDataId:indexId,
+    families:[{key:legacyKey,name:'Fixture',variantKeys:[],variantCondition:null}]};
+  return Object.assign(registry,{registryId:createHash('sha256').update(JSON.stringify(registry)).digest('hex')});
+}
+const pagesRegistries=registries=>Response.json({schemaVersion:'apollo.liquid-glass-pages.v1',registries});
+
+test('Liquid Glass prefers the Proxy and uses GitHub Pages for a missing route, policy or Proxy',async t=>{
+  const registry=liquidGlassRegistry(),otherId='1'.repeat(64);
+  for(const [proxy,fromPages,indexFromPages] of [
+    [()=>Response.json(Object.assign({},registry,{policySource:'package'})),false,false],
+    [()=>new Response('<!DOCTYPE html>',{status:404}),true,false],
+    [()=>Response.json({error:'AUDIT_LEGACY_COMPONENTS_NOT_CONFIGURED'},{status:503}),true,false],
+    [()=>{throw Error('ECONNREFUSED');},true,true],
+  ]){
+    const h=fixture(t,{delivery:(pathname,options)=>{
+      if(pathname===compactPath){if(indexFromPages)throw Error('ECONNREFUSED');return Response.json(embedded);}
+      if(pathname===repositoryPath)return Response.json(embedded);
+      if(pathname===legacyComponentsPath)return proxy();
+      assert.equal(pathname,pagesRegistryPath);
+      assert.equal(options.credentials,'omit');
+      assert.equal(options.redirect,'error');
+      return pagesRegistries({[otherId]:liquidGlassRegistry(otherId),[embedded.dataId]:registry});
+    }});
+    assert(h.controller.updateSetting('pickerLabel','iOS'));
+    const result=await h.run();
+    assert(result.hasAcceptedResult,result.lastAttempt?.error);
+    assert.equal(result.originalPayload.liquidGlass.status,'connected');
+    assert.equal(result.originalPayload.liquidGlass.source,fromPages?'repository':'package');
+    assert.equal(result.originalPayload.report.liquidGlass.findings.length,1);
+    assert.equal(result.dataId,embedded.dataId);
+    assert.equal(h.posts.find(message=>message.operation==='legacy-components')?.dataId,embedded.dataId);
+    const expected=[compactPath];
+    if(indexFromPages)expected.push(repositoryPath);
+    expected.push(legacyComponentsPath);
+    if(fromPages)expected.push(pagesRegistryPath);
+    assert.deepEqual(h.calls,expected);
+  }
+});
+
+test('Liquid Glass refuses incompatible or invalid Pages registries while accepting the rest of the audit',async t=>{
+  const otherId='1'.repeat(64);
+  for(const [pages,error] of [
+    [()=>pagesRegistries({[otherId]:liquidGlassRegistry(otherId)}),'AUDIT_LIQUID_GLASS_INDEX_NOT_PUBLISHED'],
+    [()=>pagesRegistries({[embedded.dataId]:liquidGlassRegistry(otherId)}),'AUDIT_LIQUID_GLASS_DATA_INVALID'],
+    [()=>pagesRegistries({[embedded.dataId]:Object.assign(liquidGlassRegistry(),{registryId:otherId})}),'AUDIT_LIQUID_GLASS_DATA_INVALID'],
+    [()=>new Response(null,{status:404}),'AUDIT_LIQUID_GLASS_PAGES_UNAVAILABLE'],
+  ]){
+    const h=fixture(t,{delivery:pathname=>{
+      if(pathname===compactPath)return Response.json(embedded);
+      if(pathname===legacyComponentsPath)return new Response(null,{status:404});
+      assert.equal(pathname,pagesRegistryPath);return pages();
+    }});
+    assert(h.controller.updateSetting('pickerLabel','iOS'));
+    const result=await h.run();
+    assert(result.hasAcceptedResult,result.lastAttempt?.error);
+    assert.equal(result.originalPayload.liquidGlass.status,'unavailable');
+    assert.equal(result.originalPayload.liquidGlass.error,error);
+    assert.equal(result.originalPayload.report.liquidGlass.findings.length,0);
+    assert.equal(result.dataId,embedded.dataId);
+  }
+});
+
+test('Liquid Glass does not switch sources when Proxy reports an invalid registry',async t=>{
+  const error='AUDIT_LEGACY_COMPONENTS_CONFIG_INVALID';
+  const h=fixture(t,{delivery:pathname=>{
+    if(pathname===compactPath)return Response.json(embedded);
+    assert.equal(pathname,legacyComponentsPath);
+    return Response.json({error},{status:503});
+  }});
+  assert(h.controller.updateSetting('pickerLabel','iOS'));
+  const result=await h.run();
+  assert(result.hasAcceptedResult,result.lastAttempt?.error);
+  assert.equal(result.originalPayload.liquidGlass.error,error);
+  assert.deepEqual(h.calls,[compactPath,legacyComponentsPath]);
+});
+
+test('Stop aborts the GitHub Pages Liquid Glass request',async t=>{
+  let signal;
+  const h=fixture(t,{delivery:(pathname,options)=>{
+    if(pathname===compactPath)return Response.json(embedded);
+    if(pathname===legacyComponentsPath)return new Response(null,{status:404});
+    assert.equal(pathname,pagesRegistryPath);
+    signal=options.signal;
+    return new Promise((_,reject)=>signal.addEventListener('abort',()=>reject(Error('aborted')),{once:true}));
+  }});
+  assert(h.controller.updateSetting('pickerLabel','iOS'));
+  assert(await h.controller.startAudit());
+  await until(()=>!!signal);
+  assert(h.controller.stopAudit());
+  await until(()=>!h.ui.busy());
+  assert(signal.aborted);
+  assert.equal(h.ui.snapshot().lastAttempt.cancelled,true);
 });
 
 test('a corrupt index is refused from either source',async t=>{
@@ -1416,6 +1513,88 @@ for(const {label,beforeModes,afterModes,explicitMode,changedField,collectionId='
  assert.equal(failure.nodeId,layer.id);
  assert.deepEqual(failure.fields,[changedField]);
 });
+
+for(const [scenario,expectedReads] of [
+ ['active alias chain',['semantic-token','palette-token']],
+ ['inactive alias mode',[]],
+ ['unrelated addition',['semantic-token','palette-token']],
+ ['absent mode',['semantic-token']],
+ ['invalid mode',['semantic-token']],
+ ['alias cycle',['semantic-token']],
+ ['cycle after all additions',['semantic-token','palette-token']],
+ ['missing alias',['semantic-token']],
+ ['unreadable alias',['semantic-token']],
+ ['changed during alias read',['semantic-token','palette-token']],
+ ['page changed during alias read',['semantic-token']],
+ ['cancelled during alias read',['semantic-token']],
+]){
+ test('Color binding checks multi-collection mode additions: '+scenario,async t=>{
+  const payload=structuredClone(embedded.payload),token=payload.tokenCatalogs[0].collections[0].variables[0];
+  const color={r:1,g:0,b:0};
+  token.actualValuesByMode={mode:[color]};
+  const h=fixture(t,{index:()=>createOfflineAuditIndex(payload,embedded.dataId)});
+  const layer={id:'1:3',type:'VECTOR',name:'Paint',parent:h.instance,visible:true,
+   resolvedVariableModes:{theme:'corp'},explicitVariableModes:{}};
+  const sibling={id:'1:4',type:'RECTANGLE',name:'Other paint',parent:h.instance,visible:true,fills:[{type:'SOLID',color}]};
+  let fills=[{type:'SOLID',color}];
+  Object.defineProperty(layer,'fills',{get:()=>fills,set:next=>{
+   fills=next;
+   layer.resolvedVariableModes={theme:'corp',colors:scenario==='inactive alias mode'?'dark':'light',semantic:'base',palette:'base'};
+   if(scenario==='unrelated addition')layer.resolvedVariableModes.other='default';
+   if(scenario==='absent mode')delete layer.resolvedVariableModes.semantic;
+   if(scenario==='invalid mode')layer.resolvedVariableModes.semantic='unknown';
+   h.observeChange({nodeChanges:[{id:layer.id,node:layer,type:'PROPERTY_CHANGE',properties:['fills','resolvedVariableModes']}]});
+  }});
+  h.instance.children=[layer,sibling];
+  const reference=id=>({type:'VARIABLE_ALIAS',id});
+  h.figma.variables.importVariableByKeyAsync=async key=>({key,id:'main-token',resolvedType:'COLOR',variableCollectionId:'colors',
+   valuesByMode:{light:reference('semantic-token'),dark:color}});
+  const reads=[];
+  h.figma.variables.getVariableByIdAsync=async id=>{
+   reads.push(id);
+   if(scenario==='changed during alias read')layer.resolvedVariableModes.theme='changed';
+   if(scenario==='page changed during alias read')h.figma.currentPage={id:'different-page'};
+   if(scenario==='cancelled during alias read')h.send({type:'v3-audit-cancel',schemaVersion:'apollo.v3-audit-bridge.v1',requestId:h.ui.snapshot().trace.sessions.at(-1).requestId});
+   if(scenario==='unreadable alias')throw Error('synthetic Figma read failure');
+   if(scenario==='missing alias')return null;
+   if(id==='semantic-token')return {id,resolvedType:'COLOR',variableCollectionId:'semantic',
+    valuesByMode:{base:reference(scenario==='alias cycle'?'main-token':'palette-token')}};
+   if(id==='palette-token')return {id,resolvedType:'COLOR',variableCollectionId:'palette',
+    valuesByMode:{base:scenario==='cycle after all additions'?reference('semantic-token'):color}};
+   return null;
+  };
+  h.figma.variables.setBoundVariableForPaint=(paint,field,variable)=>Object.assign({},paint,{boundVariables:{[field]:reference(variable.id)}});
+  const original=await h.run();
+  assert(original.hasAcceptedResult,original.lastAttempt?.error);
+  const actionFor=id=>original.originalPayload.visibleViews.customStyles.find(row=>row.id===id).actions[0];
+  const success=scenario==='active alias chain';
+  assert.equal(await h.ui.action(actionFor(layer.id).id),success);
+  assert.equal(layer.fills[0].boundVariables.color.id,'main-token','native write completed before the proof');
+  const after=h.ui.snapshot();
+  assert.equal(after.stale,!success);
+  assert.equal(after.runId,original.runId);
+  assert.deepEqual(after.originalPayload,original.originalPayload);
+  if(success){
+   assert.deepEqual(after.paintFixes,[{nodeId:layer.id,field:'fill'}]);
+   assert.equal(await h.ui.action(actionFor(sibling.id).id),true);
+  }else{
+   assert.equal(after.paintFixes,undefined);
+   const failure=after.trace.sessions.at(-1).native.firstFailure;
+   if(scenario==='cancelled during alias read'){
+    assert.equal(failure.code,'AUDIT_CANCELLED');
+   }else if(scenario==='page changed during alias read'){
+    assert.equal(failure.code,'AUDIT_SOURCE_CHANGED');
+    assert.equal(failure.reason,'page-changed');
+   }else{
+    assert.equal(failure.code,'AUDIT_SOURCE_CHANGED');
+    assert.equal(failure.nodeId,layer.id);
+    assert.deepEqual(failure.fields,['resolvedVariableModes']);
+   }
+  }
+  assert.deepEqual(reads,expectedReads);
+  assert.equal(h.posts.filter(message=>message.type==='v3-audit-result').length,1);
+ });
+}
 
 test('gradient binding updates a single text range and retains other ranges',async t=>{
  const payload=structuredClone(embedded.payload), token=payload.tokenCatalogs[0].collections[0].variables[0];

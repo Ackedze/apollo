@@ -44,3 +44,20 @@ test('old 23-family v1 is accepted by the audit transport but the replacement br
   assert.match((await result).error,/карту Liquid Glass/);assert.equal(imports,0);assert.equal(mutations,0);
  }finally{f.port.close();}
 });
+
+
+test('cold migration crosses the real UI relay without an index and never guesses a Pages registry',async()=>{
+ const {createV3UiClient}=require('../src/v3-audit/ui-client'),transport=require('../src/v3-audit/transport');
+ const value=fixture();let port,ui,offline=false;const urls=[];
+ const registry=value.registry;value.port.close();
+ port=runtime.exports.createV3NativePort({pluginVersion:'fixture',readRevision:()=>0,isUnavailable:()=>false,canMutate:()=>true,onBusy(){},onMutation(){},post(message){
+  if(message.type==='v3-audit-data-request'){assert.equal(transport.dataRequest(message),true);assert.equal(message.dataId,null);}
+  ui.accept(message);
+ }});
+ ui=createV3UiClient({send:message=>port.accept(message),request:async url=>{urls.push(url);return offline?{ok:false,status:404}:{ok:true,json:async()=>registry};}});
+ try{
+  assert.deepEqual(await port.loadLiquidGlassPolicy(()=>{}),registry);assert.equal(urls.length,1);
+  offline=true;await assert.rejects(port.loadLiquidGlassPolicy(()=>{}),/MIGRATION_UNAVAILABLE/);
+  assert.equal(urls.length,2);assert(urls.every(url=>url==='http://localhost:3001/v1/audit-data/legacy-components'));
+ }finally{ui.close();port.close();}
+});

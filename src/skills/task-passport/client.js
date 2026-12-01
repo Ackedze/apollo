@@ -26,7 +26,7 @@ const MESSAGES = {
 const problem = code => Object.assign(Error(MESSAGES[code] || 'Не удалось связаться с Proxy. Проверьте подключение.'),{code});
 const busyPhase = phase => ['reading','awaiting_approval','analyzing','saving'].includes(phase);
 
-function createTaskPassportClient({send, endpoint, request = fetch, beforeOperation, isBusy = () => false, onChange = () => {}}) {
+function createTaskPassportClient({send, endpoint, request = fetch, beforeOperation, isBusy = () => false, onChange = () => {}, telemetry = null}) {
   let selectionKey = '', active = null, capture = null;
   let state = {phase:'idle',brief:'',scope:'',validSelection:false,available:true,error:'',briefInvalid:false,result:null,stale:false,saved:false};
   const listeners = new Set(), pending = new Map();
@@ -49,7 +49,7 @@ function createTaskPassportClient({send, endpoint, request = fetch, beforeOperat
     });
   }
   async function proxy(path, init) {
-    const response = await request(endpoint+path,init);
+    const response = await (telemetry?telemetry.request(active?.telemetry,endpoint+path,init):request(endpoint+path,init));
     const body = await response.json().catch(() => null);
     if (!response.ok) throw problem(response.status === 404 && path === '/runs' ? 'TASK_PASSPORT_INCOMPATIBLE' : body?.error);
     return body;
@@ -64,6 +64,7 @@ function createTaskPassportClient({send, endpoint, request = fetch, beforeOperat
     const operation = active;
     if (!operation) return;
     active = null;
+    try{operation.telemetry?.finish('cancelled');}catch(_){}
     operation.controller.abort();
     void cancelRemote(operation);
     set({phase:'idle',error:'Сборка остановлена.'});
@@ -112,6 +113,8 @@ function createTaskPassportClient({send, endpoint, request = fetch, beforeOperat
       if (error) { set({error,briefInvalid:true}); return; }
       const operation = {controller:new AbortController(),scope:selectionKey,id:null,headers:null};
       active = operation;
+      try{operation.telemetry=telemetry?.begin('task-passport','create');}catch(_){}
+      let outcome='failed',screens=null;
       set({phase:'reading',error:'',result:null,stale:false,saved:false,briefInvalid:false});
       try {
         await beforeOperation?.();
@@ -119,6 +122,7 @@ function createTaskPassportClient({send, endpoint, request = fetch, beforeOperat
         const read = await native('capture',null);
         ensureLive(operation);
         if (!read?.captureId || !read?.snapshot?.screens?.length) throw problem('TASK_PASSPORT_AREA_INVALID');
+        screens=read.snapshot.screens.length;
         const bytes = new Uint8Array(32);
         globalThis.crypto.getRandomValues(bytes);
         operation.headers = {'Content-Type':'application/json',[RUN_KEY]:Array.from(bytes,b => b.toString(16).padStart(2,'0')).join('')};
@@ -141,12 +145,13 @@ function createTaskPassportClient({send, endpoint, request = fetch, beforeOperat
         }
         if (run.status !== 'completed') throw problem(run.error);
         if (!resultValid(run.result)) throw problem('TASK_PASSPORT_RESPONSE_INVALID');
-        capture = read;
-        set({phase:run.result.status,result:run.result});
+        capture = read;capture.telemetryOperationId=operation.telemetry?.id||null;
+        set({phase:run.result.status,result:run.result});outcome='completed';
       } catch (error) {
         void cancelRemote(operation);
         if (active === operation) set({phase:'idle',error:error instanceof TypeError ? problem().message : error.message});
       } finally {
+        try{operation.telemetry?.finish(active!==operation?'cancelled':outcome,{screens,output_stage:outcome==='completed'?state.result?.status||null:null});}catch(_){}
         if (active === operation) active = null;
       }
     },
@@ -154,11 +159,12 @@ function createTaskPassportClient({send, endpoint, request = fetch, beforeOperat
     async save() {
       if (busy() || isBusy() || state.stale || state.saved || state.result?.status !== 'draft' || !capture) return;
       set({phase:'saving',error:''});
+      let tracked=null;try{tracked=telemetry?.begin('task-passport','apply',{parentId:capture.telemetryOperationId});}catch(_){}
       try {
         const saved = await native('save',{captureId:capture.captureId,result:state.result});
         if (typeof saved?.frameId !== 'string') throw problem('TASK_PASSPORT_WRITE_FAILED');
-        set({phase:'draft',saved:true});
-      } catch (error) { set({phase:'draft',error:error.message,stale:state.stale || error.code === 'TASK_PASSPORT_STALE'}); }
+        set({phase:'draft',saved:true});try{tracked?.finish('completed',{applied:1,output_stage:'figma-frame'});}catch(_){}
+      } catch (error) { try{tracked?.finish('failed');}catch(_){}set({phase:'draft',error:error.message,stale:state.stale || error.code === 'TASK_PASSPORT_STALE'}); }
     },
     download() {
       const url = URL.createObjectURL(new Blob([passportCsv(state.result)],{type:'text/csv;charset=utf-8'}));

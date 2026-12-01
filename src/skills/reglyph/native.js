@@ -5,6 +5,7 @@ function createReglyphBridge({api, post, isBusy = () => false, onMutation = () =
   const data = catalogs || {default:require('./default.json'),services:require('./services.json')};
   let context = null, contextRevision = -1, active = null, mutated = false;
   const engine = createReglyphEngine({api, catalogs:data, detection:detection || require('./detection.json'),
+    isDesktop:() => p.desktop(context),
     readReview:runId=>{if(!readReview)throw Error('Результат ревью недоступен. Повтори проверку в Apollo.');return readReview(runId,context.pickerLabel);},
     post:event => {
       post({type:'reglyph-event',schemaVersion:p.SCHEMA,revision:active ? active.revision : contextRevision,requestId:active ? active.requestId : null,event});
@@ -30,7 +31,7 @@ function createReglyphBridge({api, post, isBusy = () => false, onMutation = () =
     if (message.schemaVersion !== p.SCHEMA || typeof message.requestId !== 'string' || !/^reglyph-[a-zA-Z0-9-]{1,100}$/.test(message.requestId) || !p.OPERATIONS.has(message.operation) || !message.payload || typeof message.payload !== 'object' || Array.isArray(message.payload)) {
       reply('Параметры навыка несовместимы. Обновите Apollo.'); return true;
     }
-    if (!p.supported(context)) { reply('Навык доступен для АБМ: выберите iOS или Android.'); return true; }
+    if (!p.supported(context)) { reply('Навык доступен на Desktop в канале b2b, а также на iOS и Android.'); return true; }
     if (message.revision !== contextRevision) { reply('Контекст изменился. Проверьте иконки ещё раз.'); return true; }
     if (active || isBusy()) { reply('Дождитесь завершения другой операции Apollo.'); return true; }
     active = {requestId:message.requestId,revision:message.revision,operation:message.operation};

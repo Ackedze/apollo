@@ -157,7 +157,11 @@ async function run() {
 
     await panel.getByText('Черновик',{exact:true}).waitFor();
     const firstPanel = await panel.locator('.apollo-passport-panel').first().boundingBox();
-    assert.deepEqual([firstPanel.x,firstPanel.y,firstPanel.width],[36,156,728]);
+    assert.deepEqual([firstPanel.x,firstPanel.y,firstPanel.width],[36,138,728]);
+    const chip = await tab('Основное').evaluate(node => ({
+      height:node.getBoundingClientRect().height, radius:getComputedStyle(node).borderRadius,
+    }));
+    assert.deepEqual(chip,{height:32,radius:'999px'});
     await screenshot('MAIN');
     await tab('Основное').focus();
     await page.keyboard.press('ArrowRight');

@@ -12,8 +12,6 @@ function canvas() {
       absoluteBoundingBox:{x:100,y:100,width:400,height:800},
       setSharedPluginData:(ns,key,value) => data.set(ns+key,value),
       getSharedPluginData:(ns,key) => data.get(ns+key)||'',
-      setPluginData:(key,value) => data.set(key,value),
-      getPluginData:key => data.get(key)||'',
       resize(width) { this.width = width; },
       remove() {
         if (this.parent) this.parent.children.splice(this.parent.children.indexOf(this),1);
@@ -88,62 +86,32 @@ test('reads visible selected screens, identifies actions and binds arrows and pr
   ]);
 });
 
-test('editorial review reads live passport fields, guards visual freshness and replaces only its own body', async () => {
-  const {api,page,section,label,success,nodes} = canvas();
+test('passport tags editorial fields and excludes review frames from editorial capture', async () => {
+  const {api,section,label,nodes} = canvas();
   const passport = bridge(api);
-  const {captureReview,createTextReviewerBridge} = require('../src/skills/text-reviewer/native');
-  const p = require('../src/skills/text-reviewer/protocol');
-  let pngVersion = 1;
-  for (const screen of section.children) Object.assign(screen,{width:400,height:800,exportAsync:async () => Uint8Array.of(pngVersion)});
-  api.base64Encode = bytes => Buffer.from(bytes).toString('base64');
-  assert.equal(captureReview(api).status,'missing');
-  const start = await passport('capture',null);
-  const rows = p.REQUIRED.map(field => ({label:p.LABELS[field],items:[{value:field === 'goal'?'Нужно заполнить':'Сведения '+field,source:'missing',screen:null,quote:null}]}));
-  const written = await passport('save',{captureId:start.result.captureId,result:{status:'draft',sections:[{title:'Паспорт',rows}]}});
-  const frame = nodes.get(written.result.frameId);
-  assert.deepEqual(captureReview(api).missing,['Цель бизнеса']);
-  const value = frame.children[0].children.find(n => n.name === 'Паспорт').children.find(n => n.getSharedPluginData(p.NS,'review-field') === 'goal');
-  value.characters = 'Уменьшить ошибки при оплате';
-  assert.equal(captureReview(api).data.passport.find(x => x.field === 'goal').text,value.characters);
-  value.setSharedPluginData(p.NS,'review-field','');
-  assert.equal(captureReview(api).data.passport.find(x => x.field === 'goal').text,value.characters);
-  assert.equal(captureReview(api).data.screens[0].texts[0].id,label.id);
-  const pending=new Map(); let sequence=0;
-  const native=createTextReviewerBridge({api,hash:JSON.stringify,post:message => pending.get(message.requestId)(message)});
-  const call=(operation,payload) => new Promise(resolve => {
-    const requestId='review-'+(++sequence);
-    pending.set(requestId,resolve);
-    native.accept({type:'text-reviewer-request',schemaVersion:p.WIRE,requestId,operation,payload});
+  const {result:started} = await passport('capture',null);
+  const rows = [
+    {label:' Действие ',value:'Подписать'},
+    {label:' Цель бизнеса ',value:'Уменьшить число ошибок'},
+    {label:'Новая фича или доработка',value:'Доработка'},
+  ].map(({label,value}) => ({label,items:[{value,source:'brief',screen:null,quote:null}]}));
+  const {result:saved} = await passport('save',{
+    captureId:started.captureId,result:{status:'draft',sections:[{title:'Паспорт',rows}]},
   });
-  const resultFor=(read,run) => {
-    const screens=read.data.screens.map(({id,name}) => ({id,name}));
-    const date='2026-11-30T12:00:00Z', verdict='fast-track';
-    return {schemaVersion:p.WIRE,name:read.data.name,verdict,run,date,screens,
-      gaps:[],coverage:[],findings:[],toFastTrack:[],comparison:null,hub:null,counts:{red:0,yellow:0,nonText:0},
-      history:{version:1,run,open:[],runs:[{run,date,verdict,model:'fake',version:'0.2.0'}],stats:{given:0,asRecommended:0,ownWay:0,dropped:0}}};
-  };
-  const {result:read}=await call('capture');
-  assert.equal(read.data.screens[0].image,'data:image/png;base64,AQ==');
-  pngVersion=2;
-  assert.equal((await call('save',{captureId:read.captureId,result:resultFor(read,1)})).error,'TEXT_REVIEWER_STALE');
-  pngVersion=1;
-  const {result:saved}=await call('save',{captureId:read.captureId,result:resultFor(read,1)});
-  const reviewFrame=nodes.get(saved.frameId), previous=reviewFrame.children[0];
-  assert.equal(captureReview(api).data.history.run,1);
-  page.selection=[success,frame];
-  assert.equal(captureReview(api).data.history,null);
-  page.selection=[section];
-  const {result:again}=await call('capture');
-  const createText=api.createText;
-  api.createText=() => { throw Error('native refusal'); };
-  assert.equal((await call('save',{captureId:again.captureId,result:resultFor(again,2)})).error,'TEXT_REVIEWER_WRITE_FAILED');
-  assert.deepEqual(reviewFrame.children,[previous]);
-  assert.equal(captureReview(api).data.history.run,1);
-  api.createText=createText;
-  assert.deepEqual((await call('save',{captureId:again.captureId,result:resultFor(again,2)})).result,saved);
-  assert.equal(previous.removed,true);
-  assert.equal(captureReview(api).data.history.run,2);
-  assert.equal(label.characters,'Подписать');
+  const group = nodes.get(saved.frameId).children[0].children.find(node => node.name === 'Паспорт');
+  const tagged = group.children.filter(node => node.getSharedPluginData('neuroredakciya','review-field'));
+  assert.deepEqual(tagged.map(node => [node.getSharedPluginData('neuroredakciya','review-field'),node.characters]),[
+    ['goal','Уменьшить число ошибок'],['task_type','Доработка'],
+  ]);
+  assert.ok(group.children.some(node => node.characters === 'Подписать'));
+
+  const review = api.createFrame();
+  review.name = 'Ревью';
+  review.setSharedPluginData('neuroredakciya','type','apollo-text-review');
+  section.appendChild(review);
+  const capture = captureFlow(api,{review:true});
+  assert.deepEqual(capture.snapshot.screens.map(screen => screen.name),['Сумма','Готово']);
+  assert.deepEqual(capture.reviewTexts.get(capture.screenIds[0]),[{id:label.id,text:'Подписать',role:'button'}]);
 });
 
 test('save checks the current text after loading fonts and updates the same frame', async () => {

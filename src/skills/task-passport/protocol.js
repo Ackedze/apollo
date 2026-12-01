@@ -1,5 +1,22 @@
 const WIRE = 'apollo.task-passport.v1';
 const MAX_BRIEF = 8000;
+const TEXT_REVIEW_FRAME_TYPE = 'apollo-text-review';
+const REVIEW_FIELDS = new Map([
+  ['Тип задачи', 'task_type'],
+  ['Новая фича или доработка', 'task_type'],
+  ['Откуда приходит пользователь', 'origin'],
+  ['Цель бизнеса', 'goal'],
+  ['Целевое действие', 'action'],
+  ['Что тексты обязаны донести', 'required_copy'],
+  ['Точка входа', 'entry'],
+  ['Сценарий по экранам', 'scenario'],
+  ['Джоба пользователя', 'job'],
+  ['Чувствительные места', 'sensitivity'],
+  ['Корнер-кейсы', 'states'],
+  ['Как работает фича', 'mechanics'],
+  ['Не входит в эту итерацию', 'out_of_scope'],
+  ['Подстановки', 'substitutions'],
+]);
 const SOURCE = { brief:'Из брифа', layout:'Из макета', hypothesis:'Гипотеза — подтвердите', missing:'Нужно заполнить', none:'' };
 const BRIEF_HINTS = [
   'Это новая фича, доработка или редизайн?',
@@ -11,6 +28,10 @@ const BRIEF_HINTS = [
 const PLACEHOLDER = 'Доработка: …\nЦель бизнеса: …\nПользователь приходит из…\nМожет потерять… / Ограничения…\nУсловия и исключения…';
 const text = (value, max) => typeof value === 'string' && value.trim().length > 0 && value.length <= max && !value.includes('\0');
 const list = (value, max, test) => Array.isArray(value) && value.length > 0 && value.length <= max && value.every(test);
+
+function reviewFieldForLabel(label) {
+  return typeof label === 'string' ? REVIEW_FIELDS.get(label.trim()) : undefined;
+}
 
 function briefError(brief) {
   return brief.trim().length > MAX_BRIEF ? 'Сократите бриф до 8 000 символов.' : '';
@@ -42,4 +63,7 @@ function passportCsv(result) {
     ])))].map(line => line.map(field).join(',')).join('\r\n');
 }
 
-module.exports = { WIRE, MAX_BRIEF, BRIEF_HINTS, PLACEHOLDER, briefError, resultValid, itemSource, passportCsv };
+module.exports = {
+  WIRE, MAX_BRIEF, BRIEF_HINTS, PLACEHOLDER, TEXT_REVIEW_FRAME_TYPE,
+  briefError, resultValid, itemSource, passportCsv, reviewFieldForLabel,
+};

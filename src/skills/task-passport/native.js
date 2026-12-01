@@ -1,7 +1,6 @@
 const { minimalRoots } = require('../../document-audit/scoped-recheck');
 const { currentPageTarget } = require('../../canvas-target');
-const { resultValid, itemSource, WIRE } = require('./protocol');
-const { fieldForLabel, TYPE:REVIEW_FRAME } = require('../text-reviewer/protocol');
+const { resultValid, itemSource, WIRE, TEXT_REVIEW_FRAME_TYPE, reviewFieldForLabel } = require('./protocol');
 
 const NS = 'neuroredakciya';
 const TYPE = 'task-passport';
@@ -38,7 +37,7 @@ function captureFlow(api, {selection = api.currentPage.selection, review = false
   function visit(node) {
     if (++seen > 12000) fail('TASK_PASSPORT_CAPTURE_LIMIT');
     const type = node.getSharedPluginData?.(NS,'type');
-    return visible(node) && type !== TYPE && (!review || ![REVIEW_FRAME,'text-review-summary','text-review-screen','text-review'].includes(type));
+    return visible(node) && type !== TYPE && (!review || ![TEXT_REVIEW_FRAME_TYPE,'text-review-summary','text-review-screen','text-review'].includes(type));
   }
   function findScreens(node, expandFrame) {
     if (!visit(node)) return;
@@ -176,7 +175,7 @@ function render(api, capture, result, fonts) {
         for (const item of row.items) {
           const source = itemSource(item);
           const value = line(container,item.value,15,false);
-          const field = fieldForLabel(row.label);
+          const field = reviewFieldForLabel(row.label);
           if (field) value.setSharedPluginData(NS,'review-field',field);
           if (source) line(container,source,12,false,true);
         }

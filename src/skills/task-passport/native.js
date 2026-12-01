@@ -1,10 +1,14 @@
 const { minimalRoots } = require('../../document-audit/scoped-recheck');
 const { currentPageTarget } = require('../../canvas-target');
-const { resultValid, itemSource, WIRE, TEXT_REVIEW_FRAME_TYPE, reviewFieldForLabel } = require('./protocol');
+const {
+  resultValid, editorialContextValid, EDITORIAL_FIELDS, itemSource, WIRE, WIRE_V2,
+  TEXT_REVIEW_FRAME_TYPE, reviewFieldForLabel,
+} = require('./protocol');
 
 const NS = 'neuroredakciya';
 const TYPE = 'task-passport';
 const BODY = 'apollo-body-v1';
+const EDITORIAL_DATA = 'task-passport-editorial-v2';
 const WIDTH = 760;
 const FRAMES = new Set(['FRAME','COMPONENT','INSTANCE']);
 const CONTAINERS = new Set(['SECTION','GROUP']);
@@ -26,7 +30,7 @@ function bounds(nodes) {
   return boxes;
 }
 
-function captureFlow(api, {selection = api.currentPage.selection, review = false} = {}) {
+function captureFlow(api, {selection = api.currentPage.selection, review = false, rawReview = false} = {}) {
   const page = api.currentPage;
   const roots = minimalRoots(Array.from(selection))
     .filter(node => currentPageTarget(node,page.id) && visibleRoot(node))
@@ -60,10 +64,10 @@ function captureFlow(api, {selection = api.currentPage.selection, review = false
   if (frames.length > 24 || notes.length > 40) fail('TASK_PASSPORT_CAPTURE_LIMIT');
   const ordered = bounds(frames).map((b,i) => ({node:frames[i], b}))
     .sort((a,b) => a.b.x+a.b.y-b.b.x-b.b.y || a.node.id.localeCompare(b.node.id));
-  const screens = [], reactions = [], reviewTexts = new Map();
+  const screens = [], reactions = [], reviewTexts = new Map(), rawReviewTexts = rawReview ? new Map() : null;
 
   for (const [index, {node,b}] of ordered.entries()) {
-    const id = 's'+(index+1), texts = [], buttons = new Map(), components = new Set();
+    const id = 's'+(index+1), texts = [], buttons = new Map(), components = new Set(), raw = rawReview ? [] : null;
     function scan(layer, button) {
       if (!visit(layer)) return;
       screenByNode.set(layer.id,id);
@@ -72,8 +76,10 @@ function captureFlow(api, {selection = api.currentPage.selection, review = false
       }
       if (layer !== node && FRAMES.has(layer.type) && /button|btn|кнопк|cta/i.test(layer.name)) button = layer.id;
       if (layer.type === 'TEXT') {
-        const value = clean(layer.characters);
+        const characters = layer.characters;
+        const value = clean(characters);
         if (value) {
+          if (raw) raw.push([layer.id,characters]);
           const bounds = box(layer);
           const text = {value,x:bounds?.x ?? b.x,y:bounds?.y ?? b.y};
           if (review) {
@@ -93,6 +99,7 @@ function captureFlow(api, {selection = api.currentPage.selection, review = false
       for (const child of layer.children || []) scan(child,button);
     }
     scan(node,null);
+    if (raw) rawReviewTexts.set(node.id,raw);
     const orderedTexts = texts.sort((a,b) => a.y-b.y || a.x-b.x)
       .flatMap(({value}) => (value.match(/.{1,200}/gu) || []).map(part => part.trim()).filter(Boolean));
     if (review) reviewTexts.set(node.id,texts.map(t => t.layer));
@@ -115,8 +122,10 @@ function captureFlow(api, {selection = api.currentPage.selection, review = false
   const name = roots.length === 1 ? clean(roots[0].name).slice(0,240) : 'Выделение · '+screens.length+' экранов';
   const snapshot = {name:name || 'Выбранный флоу',screens,links:Array.from(links.values()),notes};
   if (links.size > 160 || JSON.stringify(snapshot).length > 65000) fail('TASK_PASSPORT_CAPTURE_LIMIT');
-  const capture = {page,roots,key:roots.map(n => n.id).join(','),screenIds:ordered.map(({node}) => node.id),snapshot};
+  const capture = {page,roots,key:roots.map(n => n.id).join(','),screenIds:ordered.map(({node}) => node.id),snapshot,
+    fileKey:api.fileKey || null};
   if (review) { capture.nodes = ordered.map(({node}) => node); capture.reviewTexts = reviewTexts; }
+  if (rawReview) capture.rawReviewTexts = rawReviewTexts;
   return capture;
 }
 
@@ -127,7 +136,35 @@ function ownFrame(page, key) {
   return found[0] || null;
 }
 
-function render(api, capture, result, fonts) {
+function screenMap(capture) {
+  return capture.snapshot.screens.map((screen,index) => ({snapshotId:screen.id,nodeId:capture.screenIds[index]}));
+}
+function scopeDigest(capture, hash) {
+  return hash([capture.fileKey,capture.page.id,capture.key,capture.screenIds,capture.snapshot]);
+}
+function bodyDigest(body, hash) {
+  // Only the owned, flat passport content participates in the proof.
+  const line = node => [node.type,node.type === 'TEXT' ? node.characters : node.name,visible(node),
+    node.getSharedPluginData(NS,'review-field')];
+  return hash([line(body),body.children.map(node => [line(node),node.type === 'FRAME' ? node.children.map(line) : []])]);
+}
+function readPassportEditorialContext(body, capture, hash) {
+  try {
+    if (body?.getSharedPluginData(NS,'body') === BODY) {
+      const saved = JSON.parse(body.getPluginData(EDITORIAL_DATA));
+      const expected = screenMap(capture);
+      if (saved?.schemaVersion === WIRE_V2 && saved.scopeDigest === scopeDigest(capture,hash) &&
+          saved.bodyDigest === bodyDigest(body,hash) && JSON.stringify(saved.screenMap) === JSON.stringify(expected) &&
+          editorialContextValid(saved.editorialContext,capture.snapshot)) {
+        return {editorialContext:saved.editorialContext,screenMap:expected};
+      }
+    }
+  } catch {}
+  return {editorialContext:{readiness:'unknown',
+    fields:Object.fromEntries(Object.keys(EDITORIAL_FIELDS).map(field => [field,'unknown'])),links:[]},screenMap:[]};
+}
+
+function render(api, capture, result, fonts, version, hash) {
   const {page,key,snapshot,roots} = capture;
   const existing = ownFrame(page,key);
   if (existing?.locked) fail('TASK_PASSPORT_WRITE_FAILED');
@@ -181,6 +218,14 @@ function render(api, capture, result, fonts) {
         }
       }
     }
+    if (version === WIRE_V2) {
+      const metadata = {schemaVersion:WIRE_V2,scopeDigest:scopeDigest(capture,hash),bodyDigest:bodyDigest(body,hash),
+        screenMap:screenMap(capture),editorialContext:result.editorialContext};
+      const encoded = JSON.stringify(metadata);
+      body.setPluginData(EDITORIAL_DATA,encoded);
+      if (body.getPluginData(EDITORIAL_DATA) !== encoded ||
+          readPassportEditorialContext(body,capture,hash).editorialContext.readiness === 'unknown') fail('TASK_PASSPORT_WRITE_FAILED');
+    }
     if (!frame) {
       frame = stack('Паспорт задачи — '+snapshot.name,0);
       frame.resize(WIDTH,1);
@@ -207,22 +252,23 @@ function render(api, capture, result, fonts) {
 
 function createTaskPassportBridge({api,hash,post,isBusy = () => false,onMutation = () => {}}) {
   let session = null, saving = false;
-  const digest = capture => hash([capture.screenIds,capture.snapshot]);
+  const digest = capture => scopeDigest(capture,hash);
   async function respond(message) {
     const {requestId, operation, payload} = message;
     const type = 'task-passport-reply';
     try {
-      if (message.schemaVersion !== WIRE) fail('TASK_PASSPORT_INCOMPATIBLE');
+      const version = message.schemaVersion;
+      if (version !== WIRE && version !== WIRE_V2) fail('TASK_PASSPORT_INCOMPATIBLE');
       if (saving || (operation !== 'capture' && isBusy())) fail('TASK_PASSPORT_BUSY');
       if (operation === 'capture') {
         session = null;
         const capture = captureFlow(api);
-        session = {id:requestId,capture,digest:digest(capture)};
+        session = {id:requestId,version,capture,digest:digest(capture)};
         post({type,requestId,result:{captureId:requestId,snapshot:capture.snapshot}});
         return;
       }
-      if (operation !== 'save' || !session || payload?.captureId !== session.id ||
-          !resultValid(payload.result) || payload.result.status !== 'draft') fail('TASK_PASSPORT_STALE');
+      if (operation !== 'save' || !session || session.version !== version || payload?.captureId !== session.id ||
+          !resultValid(payload.result,version,session.capture.snapshot) || payload.result.status !== 'draft') fail('TASK_PASSPORT_STALE');
       const expected = session;
       saving = true;
       try {
@@ -232,7 +278,7 @@ function createTaskPassportBridge({api,hash,post,isBusy = () => false,onMutation
         try { current = captureFlow(api); } catch { fail('TASK_PASSPORT_STALE'); }
         if (current.page.id !== expected.capture.page.id || current.key !== expected.capture.key ||
             digest(current) !== expected.digest || session !== expected || isBusy()) fail('TASK_PASSPORT_STALE');
-        const result = render(api,current,payload.result,fonts);
+        const result = render(api,current,payload.result,fonts,version,hash);
         onMutation();
         post({type,requestId,result});
       } finally { saving = false; }
@@ -250,4 +296,4 @@ function createTaskPassportBridge({api,hash,post,isBusy = () => false,onMutation
   };
 }
 
-module.exports = { createTaskPassportBridge, captureFlow };
+module.exports = { createTaskPassportBridge, captureFlow, readPassportEditorialContext };

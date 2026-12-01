@@ -12,6 +12,8 @@ import {readTrackedGlyph26} from './glyph26';
 declare const __APOLLO_NATIVE_BUILD_INPUTS_SHA__: string;
 const p=require('./transport');
 const {createRunTrace}=require('./run-trace');
+const {captureFlow}=require('../skills/task-passport/native');
+const {reviewScope}=require('../skills/text-reviewer/protocol');
 const pluginBuildId=typeof __APOLLO_NATIVE_BUILD_INPUTS_SHA__==='string'?__APOLLO_NATIVE_BUILD_INPUTS_SHA__:null;
 const athenaIndexProgress=(source:string)=>source==='proxy'
  ?'Подготавливаем индексы Athena из Proxy…':'Подготавливаем индексы';
@@ -153,6 +155,7 @@ export function createV3NativePort(options:{post(message:any):void;readRevision(
     scope.stage='actions';scope.trace.add('session-start',{stage:scope.stage});
     await settleNotifications(scope,context.guard);
     scope.pageId=context.pageId;scope.revision=context.revision;
+    if(textOnly)scope.reviewFacts=result.textReport?.facts?.texts;
     scope.staleActions=new Map();
     scope.actionDependencies=new Map();
     try{
@@ -280,7 +283,19 @@ export function createV3NativePort(options:{post(message:any):void;readRevision(
    guard();
    if(scope.data)await scope.data.open(guard);
    guard();await settleNotifications(scope,guard);
-   if(message.type==='v3-audit-verify')return{};
+   if(message.type==='v3-audit-verify'){
+    if(scope.message.kind!=='texts'||!scope.fileKey||!Array.isArray(scope.reviewFacts))return{};
+    try{
+     const roots=scope.rootIds.map((id:string)=>scope.observation.observedNode(id));
+     if(roots.some((root:SceneNode|null)=>!root))return{};
+     const flow=captureFlow(figma,{selection:roots,review:true,rawReview:true});
+     const platform=['iOS','Android'].includes(scope.message.channel)?'abm':'ab';
+     const proof=reviewScope(flow,platform,(value:unknown)=>sha256Hex(JSON.stringify(value),guard),scope.reviewFacts);
+     if(!proof)return{};
+     proof.scopeRevision=await proof.scopeRevision;
+     guard();return{reviewScope:proof};
+    }catch{guard();return{};}
+   }
    if(!options.canMutate())throw Error('AUDIT_OBSERVER_UNAVAILABLE');
    if(textReplacement&&scope.message.kind!=='texts')throw Error('AUDIT_ACTION_UNAVAILABLE');
    const beforeWrite=()=>{
@@ -368,6 +383,7 @@ export function createV3NativePort(options:{post(message:any):void;readRevision(
     }):null;
     actionReply(task,type,Object.assign({code,message:outcome?.message||'',mutationStarted:task.started,recheckRequestId:recheckId},
      paintFix?{paintFix}:textRetained?{stale:false}:(paint||textReplacement)&&task.started?{stale:true}:{},
+     !code&&message.type==='v3-audit-verify'&&outcome?.reviewScope?{reviewScope:outcome.reviewScope}:{},
      completedTexts?{textReplacements:completedTexts,failedTextNodeId:error?.failedTextNodeId}:{},
      (code==='AUDIT_SOURCE_CHANGED'||code==='AUDIT_ACTION_SOURCE_CHANGED')?{sourceChange:error.actionChange?Object.assign({stage:'operation'},error.actionChange):sourceChange(scope,'operation')}:{}));
     if(recheckId){

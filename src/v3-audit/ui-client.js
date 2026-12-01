@@ -1,6 +1,6 @@
 'use strict';
 const p=require('./transport'),{nativeMetrics}=require('./ui-model');
-const {textReplacements,normalizeUnverifiedTexts,confirmedTextReplacements}=require('./text-review-model');
+const {textReplacements,textReviewGroups,groupedTextFindings,normalizeUnverifiedTexts,confirmedTextReplacements}=require('./text-review-model');
 const {createRunTrace,readTrace,MAX_SESSIONS}=require('./run-trace');
 const compactIndexPath='/v1/audit-data/compact-index';
 const compactIndexUrl='https://ackedze.github.io/design-system_ab/JSONS/apollo/indexes/athena-audit.json';
@@ -32,9 +32,11 @@ function downloadJson(name,content){
  const url=URL.createObjectURL(new Blob([content],{type:'application/json'})),link=document.createElement('a');
  link.href=url;link.download=name;link.click();setTimeout(()=>URL.revokeObjectURL(url),0);
 }
-function createV3UiClient({send,request=(...args)=>fetch(...args),endpoint='http://localhost:3001',onChange=()=>{},statistics=null,onStart=()=>{},pollDelay=700}){
+function createV3UiClient({send,request=(...args)=>fetch(...args),endpoint='http://localhost:3001',onChange=()=>{},statistics=null,telemetry=null,onStart=()=>{},pollDelay=700}){
  let sequence=0,closed=false,active=null,operation=null;
  let glyph26History=null;
+ const telemetryRuns=new Map();
+ let acceptedReviewProof=null;
  let agentInputAccess=null;
  const listeners=new Set(),reads=new Map(),operations=new Map();
  const traces={components:[],texts:[]},droppedTraces={components:0,texts:0};
@@ -61,7 +63,7 @@ function createV3UiClient({send,request=(...args)=>fetch(...args),endpoint='http
  let state={result:null,runId:null,stale:false,paintFixes:[],texts:{result:null,capture:null,runId:null,stale:false},agentInput:{available:false,loading:false,error:''},attempts:{components:null,texts:null},busy:false,stopping:false,kind:null,progress:'',error:'',notice:'',sourceChange:null,operation:{busy:false,status:'idle',message:''}};
  const emit=patch=>{if(closed)return;state=Object.assign({},state,patch);onChange(state);for(const listener of listeners)listener();};
  const id=prefix=>prefix+'-'+(++sequence);
- async function json(path,options){const response=await request(endpoint+path,options),value=await response.json();if(!response.ok||value?.success===false||value?.error)throw Error(value?.error||'AUDIT_DATA_UNAVAILABLE');return value;}
+ async function json(path,options){const response=await (telemetry?telemetry.request(active?.telemetry,endpoint+path,options):request(endpoint+path,options)),value=await response.json();if(!response.ok||value?.success===false||value?.error)throw Error(value?.error||'AUDIT_DATA_UNAVAILABLE');return value;}
  async function loadCompactIndex(signal,onProgress){
   const local=new AbortController(),abortLocal=()=>local.abort();
   signal.addEventListener('abort',abortLocal,{once:true});
@@ -132,6 +134,7 @@ function createV3UiClient({send,request=(...args)=>fetch(...args),endpoint='http
   settings=JSON.parse(JSON.stringify(settings));
   const work={requestId,kind,settings,cancelled:false,stale:false,phase:'capture',abort:new AbortController(),trace:uiTrace(requestId,requestId,kind)};active=work;work.trace.add(recheck?'recheck-start':'run-start',{stage:work.phase});
   if(kind==='components')statistics?.start(requestId,'native-document',settings.pickerLabel,recheck?'recheck':'check',sourceRunId);
+  try{work.telemetry=telemetry?.begin(kind==='texts'?'ux-writer-v2':'design-check',recheck?'recheck':'check',{parentId:telemetryRuns.get(sourceRunId)||null,platform:settings.pickerLabel||null});if(work.telemetry){telemetryRuns.set(requestId,work.telemetry.id);if(telemetryRuns.size>100)telemetryRuns.delete(telemetryRuns.keys().next().value);}}catch(_){}
   onStart(requestId,recheck);
   if(kind==='texts'){agentInputAccess=null;state=Object.assign({},state,{agentInput:{available:false,loading:false,error:''}});}
   emit({stale:kind==='components'&&state.runId?true:state.stale,texts:kind==='texts'?Object.assign({},state.texts,{stale:!!state.texts.runId}):state.texts,busy:true,stopping:false,kind,progress:recheck?'Перепроверяем область…':'Подключаем данные проверки…',error:'',notice:'',sourceChange:null,operation:recheck?{busy:true,status:'refreshing',message:'Перепроверяем область…'}:{busy:false,status:'idle',message:''}});return work;
@@ -196,8 +199,10 @@ function createV3UiClient({send,request=(...args)=>fetch(...args),endpoint='http
       if(Object.prototype.hasOwnProperty.call(validation,'unverifiedTexts'))validation=Object.assign({},validation,{unverifiedTexts:normalizeUnverifiedTexts(validation.unverifiedTexts,nodes,targets)});
      }else if(typeof validation.responseMarkdown!=='string'||validation.findings.some(finding=>finding.nodeId&&!nodes.has(finding.nodeId)))throw Error('AUDIT_FAILED');
      modelPending=false;
-     await rpc('v3-audit-verify',work.requestId);current(work);
-     emit({texts:{result:validation,capture,runId:work.requestId,settings:work.settings,stale:false,drafts:{},applied:{}}});finish(work);return;
+     const verified=await rpc('v3-audit-verify',work.requestId);current(work);
+     acceptedReviewProof=uxWriter?{localRunId:work.requestId,remoteRunId:remoteId,reviewScope:verified.reviewScope||null,
+      platform:['iOS','Android'].includes(work.settings.pickerLabel)?'abm':'ab'}:null;
+     work.telemetryResult=validation;emit({texts:{result:validation,capture,runId:work.requestId,settings:work.settings,stale:false,drafts:{},applied:{}}});finish(work);return;
     }
     emit({progress:typeof run.message==='string'&&run.message.trim()?run.message:'Проверяем тексты по редакционным правилам…'});
     await new Promise(resolve=>{const timer=setTimeout(done,pollDelay);function done(){clearTimeout(timer);work.abort.signal.removeEventListener('abort',done);resolve();}work.abort.signal.addEventListener('abort',done,{once:true});});current(work);
@@ -210,6 +215,9 @@ function createV3UiClient({send,request=(...args)=>fetch(...args),endpoint='http
   }
  }
  const api={
+  reviewEvidence(){
+   return acceptedReviewProof?.localRunId===state.texts.runId?Object.assign({},state.texts,acceptedReviewProof):null;
+  },
   getState:()=>state,subscribe(fn){listeners.add(fn);return()=>listeners.delete(fn);},busy:()=>Boolean(active||operation),
   removeReplacedGlyph26(ids){
    if(!state.result||!Array.isArray(ids))return;
@@ -293,15 +301,26 @@ function createV3UiClient({send,request=(...args)=>fetch(...args),endpoint='http
    emit({texts:Object.assign({},state.texts,{drafts:Object.assign({},state.texts.drafts,{[nodeId]:text})})});return true;
   },
   async replaceTexts(nodeIds){
+   if(!Array.isArray(nodeIds)||nodeIds.length!==1)return false;
    const replacements=textReplacements(state.texts,nodeIds);
    if(!replacements.length)return false;
    return api.operate('v3-audit-text-replace',state.texts.runId,{replacements});
   },
+  async replaceTextGroup(runId,tabId,groupKey){
+   const texts=state.texts;
+   if(texts.runId!==runId||api.busy()||!['errors','clarifications'].includes(tabId)||typeof groupKey!=='string')return false;
+   const groups=groupedTextFindings(texts,textReviewGroups(texts.result,texts.applied)[tabId]);
+   const replacements=groups.find(group=>group.key===groupKey)?.replacements;
+   if(!replacements?.length)return false;
+   return api.operate('v3-audit-text-replace',runId,{replacements});
+  },
   async operate(type,runId,payload){
    const saved=runId===state.runId?{stale:state.stale}:runId===state.texts.runId?state.texts:null;
    if(closed||api.busy()||!saved||saved.stale||type==='v3-audit-action'&&state.staleActionIds?.includes(payload.actionId))return false;
+   let appliedTelemetry=null;try{appliedTelemetry=telemetry?.begin(runId===state.texts.runId?'ux-writer-v2':'design-check','apply',{parentId:telemetryRuns.get(runId)||null});}catch(_){}
    const task={runId};operation=task;emit({operation:{busy:true,status:'applying',message:'Применяем исправление…'}});
-   try{const reply=await rpc(type,runId,payload);if(operation!==task)return false;
+   try{const reply=await rpc(type,runId,payload);if(operation!==task){appliedTelemetry?.finish('cancelled');return false;}
+    try{appliedTelemetry?.finish('completed',{applied:type==='v3-audit-text-replace'?Object.keys(confirmedTextReplacements(state.texts,runId,payload.replacements,reply.textReplacements)).length:p.readPaintFix(reply.paintFix)?1:null});}catch(_){}
     if(reply.recheckRequestId){operation=null;begin(reply.recheckRequestId,'components',state.resultSettings,true,runId);emit({stale:true});}
     else{
      operation=null;
@@ -311,16 +330,21 @@ function createV3UiClient({send,request=(...args)=>fetch(...args),endpoint='http
      emit({paintFixes,texts:type==='v3-audit-text-replace'&&runId===state.texts.runId?Object.assign({},state.texts,{stale:state.texts.stale||!!reply.stale,applied:confirmedTextReplacements(state.texts,runId,payload.replacements,reply.textReplacements)}):state.texts,operation:{busy:false,status:'success',message:reply.message||''}});
     }return true;
    }catch(error){
+    try{appliedTelemetry?.finish('failed');}catch(_){}
     if(operation!==task)return false;
     operation=null;const reply=error.reply;
     if(reply?.recheckRequestId){begin(reply.recheckRequestId,'components',state.resultSettings,true,runId);emit({stale:true});}
     else{
      const textAction=type==='v3-audit-text-replace';
      const textStale=textAction&&['AUDIT_SOURCE_CHANGED','AUDIT_ACTION_SOURCE_CHANGED','AUDIT_SCOPE_UNAVAILABLE','AUDIT_SESSION_UNAVAILABLE'].includes(error.message);
-     const message=textAction&&error.message==='AUDIT_ACTION_FAILED'?'Не удалось завершить замену текста. Повтори проверку текстов.':readable(error.message);
+     const applied=textAction?confirmedTextReplacements(state.texts,runId,payload.replacements,reply?.textReplacements):state.texts.applied;
+     const confirmedCount=textAction?Object.keys(applied).length-Object.keys(state.texts.applied||{}).length:0;
+     const partial=textAction&&reply?.mutationStarted;
+     const message=textAction&&error.message==='AUDIT_ACTION_FAILED'?'Не удалось завершить замену текста.'+
+       (partial?'':' Повтори проверку текстов.'):readable(error.message);
      emit({stale:state.stale||runId===state.runId&&reply?.stale===true,
-      texts:runId===state.texts.runId?Object.assign({},state.texts,{stale:state.texts.stale||!!reply?.stale||textStale,applied:textAction?confirmedTextReplacements(state.texts,runId,payload.replacements,reply?.textReplacements):state.texts.applied}):state.texts,
-      operation:{busy:false,status:'error',message:message+(textAction&&reply?.mutationStarted?' Заменено текстовых слоёв: '+Object.keys(confirmedTextReplacements(state.texts,runId,payload.replacements,reply.textReplacements)).length+'. Часть текста могла измениться. Повтори проверку текстов.':'')}});
+      texts:runId===state.texts.runId?Object.assign({},state.texts,{stale:state.texts.stale||!!reply?.stale||textStale,applied}):state.texts,
+      operation:{busy:false,status:'error',message:message+(partial?' Заменено текстовых слоёв: '+confirmedCount+'. Часть текста могла измениться. Повтори проверку текстов.':'')}});
     }return false;
    }
   },
@@ -388,7 +412,7 @@ function createV3UiClient({send,request=(...args)=>fetch(...args),endpoint='http
     if(work.kind==='texts')void analyze(work,result);
     else{
      const staleActionIds=Array.isArray(message.staleActionIds)?message.staleActionIds.filter(p.id):[];
-     statistics?.finish(work.requestId,'native-document',nativeMetrics(result,work.settings));
+     work.telemetryResult=result;statistics?.finish(work.requestId,'native-document',nativeMetrics(result,work.settings));
      glyph26History={runId:work.requestId,sequence:0,status:result.glyph26?.status||'incomplete',unknown:new Set(),entries:new Map((result.visibleViews?.glyph26||[]).map(item=>[item.id,item])),findings:new Map((result.glyph26?.findings||[]).map(item=>[item.nodeId,item]))};
      emit({result,runId:work.requestId,resultSettings:work.settings,stale:false,staleActionIds,paintFixes:[],sourceChange:sourceChange(message.sourceChange)});
      finish(work);

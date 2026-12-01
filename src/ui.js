@@ -3,8 +3,10 @@ let layerNamesClient=null;
 let figmaAuditClient=null;
 let patternAuditClient=null;
 let taskPassportClient=null;
+let textReviewerClient=null;
 const {createPatternAuditClient}=require("./skills/pattern-audit/client");
 const {createTaskPassportClient}=require("./skills/task-passport/client");
+const {createTextReviewerClient}=require("./skills/text-reviewer/client");
 let v3Client=null;
 const {createFigmaAuditClient}=require("./figma-audit/client");
 let reglyphClient=null;
@@ -96,6 +98,13 @@ taskPassportClient=createTaskPassportClient({
   isBusy:()=>legacyOperationUnavailable(false,false,false,true)||contractFocusClient.busy()||['loading','cancelling'].includes(designCheck.getState().documentAudit.status),
   onChange:()=>controls(),
 });
+textReviewerClient=createTextReviewerClient({
+  send,endpoint:BASE+'/skills/text-reviewer',beforeOperation:compatibility.ensure,
+  readUxWriter:()=>v3Client?.reviewEvidence(),
+  platform:()=>['iOS','Android'].includes(designCheck.getState().settings.pickerLabel)?'abm':'ab',
+  isBusy:()=>legacyOperationUnavailable(false,false,false,false,true)||contractFocusClient.busy()||['loading','cancelling'].includes(designCheck.getState().documentAudit.status),
+  onChange:()=>controls(),
+});
 function dependencyReason(reason) {
   if (['dependency-reference-not-captured', 'dependency-reference-capture-failed', 'dependency-main-component-unavailable', 'dependency-instance-unavailable'].includes(reason)) return 'Не удалось получить независимый библиотечный эталон.';
   if (reason === 'dependency-variable-modes-unavailable') return 'Не удалось воспроизвести режимы переменных.';
@@ -105,10 +114,11 @@ function dependencyReason(reason) {
   return 'Недостаточно подтверждённых фактов о структуре, варианте или происхождении компонента.';
 }
 function status(text, error = false) { $('status').textContent = text; $('status').classList.toggle('error', error); }
-function legacyOperationUnavailable(ignoreReglyph=false,ignoreFigmaAudit=false,ignorePatterns=false,ignoreTaskPassport=false) { return (!ignoreTaskPassport && Boolean(taskPassportClient?.busy())) || (!ignorePatterns && Boolean(patternAuditClient?.busy())) || (!ignoreFigmaAudit && Boolean(figmaAuditClient?.busy())) || (!ignoreReglyph && Boolean(reglyphClient?.busy())) || Boolean(layerNamesClient?.busy()) || designCheck.getState().documentAction.busy || Boolean(v3Client?.busy()) || busy || generationBusy; }
+function legacyOperationUnavailable(ignoreReglyph=false,ignoreFigmaAudit=false,ignorePatterns=false,ignoreTaskPassport=false,ignoreTextReviewer=false) { return (!ignoreTextReviewer && Boolean(textReviewerClient?.busy())) || (!ignoreTaskPassport && Boolean(taskPassportClient?.busy())) || (!ignorePatterns && Boolean(patternAuditClient?.busy())) || (!ignoreFigmaAudit && Boolean(figmaAuditClient?.busy())) || (!ignoreReglyph && Boolean(reglyphClient?.busy())) || Boolean(layerNamesClient?.busy()) || designCheck.getState().documentAction.busy || Boolean(v3Client?.busy()) || busy || generationBusy; }
 function controls() {
   landingUi?.refresh();layerNamesClient?.refresh();reglyphClient?.refresh();figmaAuditClient?.refresh();patternAuditClient?.refresh();
   taskPassportClient?.refresh();
+  textReviewerClient?.refresh();
   const unavailable=legacyOperationUnavailable();
   $('audit').disabled=!validSelection||unavailable;
   $('audit').textContent=busy?'Проверяем…':'Проверить выделение';
@@ -304,12 +314,13 @@ window.onmessage = event => {
   if (auditStatisticsClient.accept(data) || tokenJournalClient.accept(data) || uiClient.accept(data) || contractData.accept(data) || auditReports.accept(data)) return;
   if (patternAuditClient?.accept(data)) return;
   if (taskPassportClient?.accept(data)) return;
+  if (textReviewerClient?.accept(data)) return;
   if (figmaAuditClient?.accept(data)) return;
   if (layerNamesClient?.accept(data)) return;
   if (reglyphClient?.accept(data)) return;
   if (landingUi?.accept(data)) return;
   if(contractFocusClient.accept(data)){controls();return;}
-  if (data.type === 'selection') { statisticsUserName=typeof data.statisticsUserName==='string'?data.statisticsUserName:null; taskPassportClient?.selection(data); patternAuditClient?.selection(data); figmaAuditClient?.selection(data); layerNamesClient?.selection(data); reglyphClient?.selection(data); documentAuditClient.selection(data); if(currentPageId&&data.pageId&&currentPageId!==data.pageId){v3Client.invalidate();markContractStale();}currentPageId=data.pageId||currentPageId; validSelection = data.valid===true; $('selection').dataset.validSelection = String(validSelection); $('selection').textContent = validSelection ? data.name || 'Выбранная область' : 'Выделите область или слои с компонентами'; }
+  if (data.type === 'selection') { statisticsUserName=typeof data.statisticsUserName==='string'?data.statisticsUserName:null; taskPassportClient?.selection(data); textReviewerClient?.selection(data); patternAuditClient?.selection(data); figmaAuditClient?.selection(data); layerNamesClient?.selection(data); reglyphClient?.selection(data); documentAuditClient.selection(data); if(currentPageId&&data.pageId&&currentPageId!==data.pageId){v3Client.invalidate();markContractStale();}currentPageId=data.pageId||currentPageId; validSelection = data.valid===true; $('selection').dataset.validSelection = String(validSelection); $('selection').textContent = validSelection ? data.name || 'Выбранная область' : 'Выделите область или слои с компонентами'; }
   if (data.type === 'contract-loaded') { $('contract-name').textContent = `${data.name} · r${data.revision} · локальный авторский контракт`; status('Локальный пакет загружен. Можно проверять выделение.'); }
   if (data.type === 'source-mode') { clearResult(); $('contract-name').textContent = 'Прокси подберёт контракты по ключам компонентов'; status('Автоматическая загрузка контрактов включена.'); }
   if(['v3-catalog-request','v3-catalog-cancel'].includes(data.type)){void catalogTransport.accept(data);return;}
@@ -340,10 +351,10 @@ async function readContractData() {
     auditDataError:auditData.status==='rejected'?'Данные проверки текстов в Proxy недоступны.':'',
   });
 }
-mountDesignCheck($('design-check-root'), designCheck, { setup: $('legacy-setup'), audit: $('result'), auditDiagnostics: $('audit-diagnostics'), generation: $('generation-panel') }, { v3Client, readContractData, resizeWindow, skillsClient: layerNamesClient, reglyphClient, figmaAuditClient, patternAuditClient, taskPassportClient, statisticsClient:tokenJournalClient, auditStatisticsClient });
+mountDesignCheck($('design-check-root'), designCheck, { setup: $('legacy-setup'), audit: $('result'), auditDiagnostics: $('audit-diagnostics'), generation: $('generation-panel') }, { v3Client, readContractData, resizeWindow, skillsClient: layerNamesClient, reglyphClient, figmaAuditClient, patternAuditClient, taskPassportClient, textReviewerClient, statisticsClient:tokenJournalClient, auditStatisticsClient });
 void designCheck.restorePreferences();
 designCheck.subscribe(()=>landingUi?.refresh());
-window.addEventListener('pagehide',()=>{v3Client.close();landingUi?.close();taskPassportClient?.cancel();});
+window.addEventListener('pagehide',()=>{v3Client.close();landingUi?.close();taskPassportClient?.cancel();textReviewerClient?.cancel();});
 
 // Retained metadata is retried independently of audits and model requests.
 void tokenJournalClient.flush();

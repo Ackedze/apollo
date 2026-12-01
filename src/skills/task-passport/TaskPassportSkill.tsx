@@ -7,8 +7,9 @@ import '../../v3-audit/text-review-table.css';
 import './ui.css';
 
 const icons = require('../layer-names/assets');
-const {BRIEF_HINTS, MAX_BRIEF, PLACEHOLDER, itemSource} = require('./protocol');
+const {BRIEF_HINTS, MAX_BRIEF, PLACEHOLDER, EDITORIAL_FIELDS, LINK_SIGNALS, itemSource} = require('./protocol');
 const progress: Record<string,string> = {
+  connecting:'Проверяем подключение к Apollo Proxy…',
   reading:'Читаем выделение в Figma…',
   awaiting_approval:'Подтвердите отправку данных флоу в Apollo Proxy.',
   analyzing:'Собираем паспорт задачи…',
@@ -21,16 +22,24 @@ const tabs = [
   {id:'assessment', label:'Для оценки', section:'Для оценки задачи'},
   {id:'questions', label:'Вопросы дизайнеру', section:'Вопросы дизайнеру'},
 ] as const;
-const briefHint = 'С брифом паспорт будет точнее.';
+const briefHint = 'Расскажите, что меняется и зачем. Можно ответить одним абзацем.';
 const draftPrefix = 'Черновик: ';
+const confidenceLabels = {high:'Высокая',medium:'Средняя',low:'Низкая'};
+const fieldLabels = {grounded:'Подтверждено',vague:'Нужно уточнить',missing:'Не хватает данных'};
 
 type Tab = typeof tabs[number];
 type Item = {value:string; source:string; screen:string|null; quote:string|null};
 type Section = {title:string; rows:{label:string;items:Item[]}[]};
+type EditorialContext = {
+  readiness:'sufficient'|'insufficient';
+  fields:Record<string,keyof typeof fieldLabels>;
+  links:{from:string;to:string;signal:string;confidence:keyof typeof confidenceLabels;confirmation:'observed'|'unconfirmed'}[];
+};
+type Draft = {status:'draft';sections:Section[];editorialContext?:EditorialContext};
 type PassportState = {
   phase:string; scope:string; brief:string; validSelection:boolean; available:boolean; error:string;
-  briefInvalid:boolean; stale:boolean; saved:boolean;
-  result:{status:'draft';sections:Section[]}|{status:'brief_insufficient';questions:string[]}|null;
+  briefInvalid:boolean; stale:boolean; saved:boolean; screenNames:Record<string,string>;
+  result:Draft|{status:'brief_insufficient';questions:string[]}|null;
 };
 type PassportClient = {
   subscribe:(listener:()=>void)=>()=>void; getState:()=>PassportState;
@@ -38,10 +47,10 @@ type PassportClient = {
   edit:(value:string)=>void; editBrief:()=>void;
 };
 
-function passportView(state:PassportState,briefOpen:boolean) {
+function passportView(state:PassportState) {
   if (state.phase !== 'saving' && progress[state.phase]) return 'progress';
   if (state.result?.status === 'draft') return 'result';
-  if (briefOpen || state.briefInvalid || state.result?.status === 'brief_insufficient') return 'brief';
+  if (state.validSelection || state.brief.trim() || state.briefInvalid || state.result?.status === 'brief_insufficient') return 'brief';
   return 'intro';
 }
 
@@ -78,7 +87,8 @@ function PassportValue({item,label}:{item:Item;label:string}) {
   </>;
 }
 
-function PassportPreview({sections,tab,id}:{sections:Section[];tab:Tab;id:string}) {
+function PassportPreview({draft,screenNames,tab,id}:{draft:Draft;screenNames:Record<string,string>;tab:Tab;id:string}) {
+  const {sections,editorialContext} = draft;
   const shown = sections.filter(section => tab.section
     ? section.title === tab.section
     : !tabs.some(option => option.section === section.title));
@@ -99,40 +109,57 @@ function PassportPreview({sections,tab,id}:{sections:Section[];tab:Tab;id:string
         {row.items.map(item => <dd key={itemKey(item)} data-source={item.source}><PassportValue item={item} label={row.label} /></dd>)}
       </div>)}</dl>
     </section>)}
+    {tab.id === 'assessment' && <section className="apollo-passport-panel">
+      <h3>Достаточность брифа</h3>
+      {editorialContext ? <>
+        <p>{editorialContext.readiness === 'sufficient' ? 'Подтверждены все пять полей.' : 'Часть полей требует уточнения.'}</p>
+        <dl>{Object.keys(EDITORIAL_FIELDS).map(key => <div key={key}>
+          <dt>{EDITORIAL_FIELDS[key]}</dt><dd>{fieldLabels[editorialContext.fields[key]]}</dd>
+        </div>)}</dl>
+      </> : <p>Достаточность не подтверждена.</p>}
+    </section>}
+    {tab.id === 'flow' && !!editorialContext?.links.length && <section className="apollo-passport-panel">
+      <h3>Подтверждение переходов</h3>
+      <dl>{editorialContext.links.map(link => <div key={[link.from,link.to,link.signal].join(':')}>
+        <dt>{screenNames[link.from]} → {screenNames[link.to]}</dt>
+        <dd>{LINK_SIGNALS[link.signal]} · {link.confirmation === 'observed' ? 'Подтверждён' : 'Гипотеза'}
+          <small>Уверенность — {confidenceLabels[link.confidence].toLowerCase()}</small>
+        </dd>
+      </div>)}</dl>
+    </section>}
   </div>;
 }
 
 function BriefForm({client,state,id}:{client:PassportClient;state:PassportState;id:string}) {
   const form = useRef<HTMLTextAreaElement>(null);
-  const questions = state.result?.status === 'brief_insufficient' ? state.result.questions : [];
+  const questions = state.result?.status === 'brief_insufficient' ? Array.from(new Set(state.result.questions)) : [];
   useEffect(() => {
     form.current?.focus();
   },[state.briefInvalid]);
   return <>
-    {questions.length > 0 && <section aria-labelledby={id+'-questions'}>
+    <label htmlFor={id+'-brief'}>Бриф дизайнера</label>
+    <p className="apollo-passport-hint" id={id+'-brief-note'}>{briefHint}</p>
+    <ol id={id+'-hint'}>{BRIEF_HINTS.map((hint:string) => <li key={hint}>{hint}</li>)}</ol>
+    <textarea ref={form} id={id+'-brief'} required aria-invalid={state.briefInvalid}
+      aria-describedby={id+'-brief-note '+id+'-hint'+(state.briefInvalid && state.error ? ' '+id+'-error' : '')+
+        (questions.length ? ' '+id+'-questions' : '')}
+      maxLength={MAX_BRIEF} value={state.brief} onChange={event => client.edit(event.currentTarget.value)}
+      placeholder={PLACEHOLDER} rows={6} />
+    {state.briefInvalid && state.error && <p className="apollo-passport-error apollo-passport-field-error" id={id+'-error'} role="alert">{state.error}</p>}
+    {questions.length > 0 && <section className="apollo-passport-brief-questions" aria-labelledby={id+'-questions'}>
       <h3 id={id+'-questions'}>Дополните бриф</h3>
       <ul>{questions.map(question => <li key={question}>{question}</li>)}</ul>
     </section>}
-    <label htmlFor={id+'-brief'}>Бриф дизайнера (необязательно)</label>
-    <p className="apollo-passport-hint" id={id+'-brief-note'}>{briefHint}</p>
-    <ol id={id+'-hint'}>{BRIEF_HINTS.map((hint:string) => <li key={hint}>{hint}</li>)}</ol>
-    <textarea ref={form} id={id+'-brief'} aria-invalid={state.briefInvalid}
-      aria-describedby={id+'-brief-note '+id+'-hint'+(state.briefInvalid ? ' '+id+'-error' : '')}
-      maxLength={MAX_BRIEF} value={state.brief} onChange={event => client.edit(event.currentTarget.value)}
-      placeholder={PLACEHOLDER} rows={8} />
   </>;
 }
 
-function Actions({client,state,stage,showForm,toggleBrief,newPassport}:{
-  client:PassportClient;state:PassportState;stage?:string;showForm:boolean;toggleBrief:()=>void;newPassport:()=>void;
+function Actions({client,state,stage,newPassport}:{
+  client:PassportClient;state:PassportState;stage?:string;newPassport:()=>void;
 }) {
   if (state.phase === 'saving') return <Button label="Сохраняем в Figma" loading disabled onPress={() => {}} />;
   if (stage) return <Button label="Остановить" type="secondary" loading onPress={client.cancel} />;
   if (state.result?.status === 'draft') return <Button label="Создать новый паспорт" onPress={newPassport} />;
-  return <>
-    <Button label={showForm ? 'Готово' : state.brief.trim() ? 'Изменить бриф' : 'Заполнить бриф'} type="secondary" onPress={toggleBrief} />
-    <Button label="Собрать паспорт" disabled={!state.validSelection} onPress={() => void client.start()} />
-  </>;
+  return <Button label="Собрать паспорт" disabled={!state.validSelection} onPress={() => void client.start()} />;
 }
 
 function Content({client,state,id,stage,showForm,tab}:{
@@ -142,18 +169,17 @@ function Content({client,state,id,stage,showForm,tab}:{
     description={<p className="apollo-skill-scope-name" title={state.scope}>{state.scope}</p>} />;
   if (!showForm && state.result?.status !== 'draft') return <>
     <SkillStage idle message={<>Посмотрю макеты, сформирую описание<br />и паспорт задачи</>} announce={false} description={<>
-      <p className="apollo-skill-scope-name" title={state.scope} role="status">{state.scope || 'Выбери область и запусти проверку'}</p>
-      {!state.brief.trim() && <p className="apollo-passport-stage-hint">{briefHint}</p>}
+      <p className="apollo-skill-scope-name" title={state.scope} role="status">{state.scope || 'Выделите секцию, группу или экраны в Figma.'}</p>
     </>} />
     {state.error && <p className="apollo-passport-error apollo-passport-stage-error" role="alert">{state.error}</p>}
   </>;
   return <>
-    {state.error && <p className="apollo-passport-error" id={id+'-error'} role="alert">{state.error}</p>}
+    {state.error && !state.briefInvalid && <p className="apollo-passport-error" role="alert">{state.error}</p>}
     {state.stale && <p role="status">Выделение изменилось. Соберите паспорт заново перед сохранением.</p>}
     {state.saved && <p role="status">Паспорт сохранён рядом с флоу.</p>}
     {state.result?.status === 'draft' ? <>
       {!state.available && !state.saved && <p role="status">Сохранить паспорт в Figma можно после завершения другой операции Apollo.</p>}
-      <PassportPreview sections={state.result.sections} tab={tab} id={id} />
+      <PassportPreview draft={state.result} screenNames={state.screenNames} tab={tab} id={id} />
     </> : <>
       <p className="apollo-passport-scope" role="status">{state.scope || 'Выделите секцию, группу или экраны в Figma.'}</p>
       <BriefForm client={client} state={state} id={id} />
@@ -170,12 +196,11 @@ function PassportFiles({client,state,hasResult,saving}:{client:PassportClient;st
 export function TaskPassportSkill({client}:{client:PassportClient}) {
   const state = useSyncExternalStore(client.subscribe,client.getState);
   const [open,setOpen] = useState(false);
-  const [briefOpen,setBriefOpen] = useState(false);
   const [tab,setTab] = useState<Tab>(tabs[0]);
   const id = useId(), card = useRef<HTMLButtonElement>(null), dialog = useRef<HTMLDialogElement>(null);
   const content = useRef<HTMLElement>(null);
   const saving = state.phase === 'saving';
-  const view = passportView(state,briefOpen);
+  const view = passportView(state);
   const stage = view === 'progress' ? progress[state.phase] : undefined;
   const hasResult = view === 'result';
   const showForm = view === 'brief';
@@ -193,14 +218,9 @@ export function TaskPassportSkill({client}:{client:PassportClient}) {
     setTab(next);
     if (content.current) content.current.scrollTop = 0;
   }
-  function toggleBrief() {
-    if (state.result?.status === 'brief_insufficient') client.editBrief();
-    setBriefOpen(!showForm);
-  }
   function newPassport() {
     client.editBrief();
     client.edit('');
-    setBriefOpen(false);
     selectTab(tabs[0]);
   }
 
@@ -227,7 +247,7 @@ export function TaskPassportSkill({client}:{client:PassportClient}) {
         <Content client={client} state={state} id={id} stage={stage} showForm={showForm} tab={tab} />
       </main>
       <footer className="apollo-skill-footer" aria-label="Действия паспорта задачи"><div className="apollo-skills-actions">
-        <Actions client={client} state={state} stage={stage} showForm={showForm} toggleBrief={toggleBrief} newPassport={newPassport} />
+        <Actions client={client} state={state} stage={stage} newPassport={newPassport} />
       </div></footer>
       <PassportFiles client={client} state={state} hasResult={hasResult} saving={saving} />
     </dialog>,document.body)}

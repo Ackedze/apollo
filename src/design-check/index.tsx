@@ -3,6 +3,7 @@ import {Button} from './v3/ui-app/components/Button';
 import {V3Findings} from '../v3-audit/V3Findings';
 import {TextAudit} from '../v3-audit/TextAudit';
 import {TaskPassportSkill} from '../skills/task-passport/TaskPassportSkill';
+import {TextReviewerSkill} from '../skills/text-reviewer/TextReviewerSkill';
 const {buildV3Groups}=require('../v3-audit/ui-model');
 import { DocumentAuditCards, documentCheckForTab } from "./DocumentAudit";
 import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
@@ -31,7 +32,7 @@ const skillIcons = require("../skills/layer-names/assets");
 const textToolTitle = 'Проверка текстов';
 
 type Controller = ReturnType<typeof createDesignCheckController>;
-type DataOptions = { resizeWindow?: (compact: boolean) => Promise<void>; v3Client?:any; patternAuditClient?: any; taskPassportClient?: any; figmaAuditClient?: any; skillsClient?: any; reglyphClient?: any; statisticsClient?: any; auditStatisticsClient?: any; readContractData?: () => Promise<import('./ContractDataModal').ContractData> };
+type DataOptions = { resizeWindow?: (compact: boolean) => Promise<void>; v3Client?:any; patternAuditClient?: any; taskPassportClient?: any; textReviewerClient?: React.ComponentProps<typeof TextReviewerSkill>['client']; figmaAuditClient?: any; skillsClient?: any; reglyphClient?: any; statisticsClient?: any; auditStatisticsClient?: any; readContractData?: () => Promise<import('./ContractDataModal').ContractData> };
 type Slots = { setup?: HTMLElement; audit?: HTMLElement; auditDiagnostics?: HTMLElement; generation?: HTMLElement; patterns?: HTMLElement; texts?: HTMLElement };
 const readReasonLabels:Record<string,string>={'access-denied':'нет доступа','not-found-or-unpublished':'не найден или не опубликован',network:'ошибка соединения',timeout:'таймаут','invalid-response':'некорректный ответ',unavailable:'источник недоступен',cancelled:'чтение отменено',unknown:'причина не определена'};
 
@@ -450,6 +451,7 @@ function DesignCheckShell({ controller, slots, dataOptions }: { controller: Cont
               <img className="apollo-skill-chevron" src={skillIcons['chevron-right']} alt="" />
             </button>
             {dataOptions.taskPassportClient && <TaskPassportSkill client={dataOptions.taskPassportClient} />}
+            {dataOptions.textReviewerClient && <TextReviewerSkill client={dataOptions.textReviewerClient} />}
           </SkillsPanel>
           {v3 && <details className="apollo-sources apollo-text-diagnostics">
             <summary>Диагностика проверки текстов</summary>

@@ -55,28 +55,35 @@ function invalidateArea(){areaNotificationProof?.close();areaNotificationProof=n
 function observeArea(event:NodeChangeEvent){if(documentAuditBridge.isActionApplying())return;if(event.nodeChanges?.some(change=>areaObservedIds.has(change.id)||('node' in change&&change.node&&'parent' in change.node&&change.node.parent&&areaObservedIds.has(change.node.parent.id)))){if(documentAuditBridge.observeRefreshChange())return;if(areaNotificationProof)void areaNotificationProof.notify();else invalidateArea();}}
 function bindAreaPage(){if(areaPage&&typeof areaPage.off==='function')areaPage.off('nodechange',observeArea);areaPage=figma.currentPage;if(typeof areaPage.on==='function')areaPage.on('nodechange',observeArea);}
 
-let reglyphBridge:any=null,landingCanvas:any=null,figmaAuditBridge:any=null;
-const documentAuditBridge = createDocumentAuditBridge({ catalogPolicyReader:require('./document-audit/catalog-policy').createCatalogPolicyReader(catalogPort,engine.stableHash), deprecatedStyleReader:require('./document-audit/deprecated-styles').createDeprecatedStyleReader(catalogPort,engine.stableHash), api: figma, hash: engine.stableHash, post, observeSelection: false, isBusy:()=>busy||Boolean(landingCanvas?.busy())||Boolean(contractFocusTask)||Boolean(reglyphBridge?.busy()), onMutation:()=>{invalidateArea();invalidateNativeDiagnostic();}, onRecheckStart:beginScopedRecheck, bindingAdapter:createBindingAdapter(catalogReaders.readCatalogs,(nodeId,property,context,data)=>{if(data)return findReferenceCandidate(data,nodeId,property);if(lastAuditRevision!==generation||areaNotificationProof?.hasPending()||auditPageId!==context.pageId||!areaSession||selectionSignature(areaSession.roots)!==context.selectionSignature)return null;return findReferenceCandidate(areaSession,nodeId,property);},catalogReaders.verifyCatalog), focus: (node: SceneNode) => {
+let glassurBridge:any=null,reglyphBridge:any=null,landingCanvas:any=null,figmaAuditBridge:any=null;
+const documentAuditBridge = createDocumentAuditBridge({ catalogPolicyReader:require('./document-audit/catalog-policy').createCatalogPolicyReader(catalogPort,engine.stableHash), deprecatedStyleReader:require('./document-audit/deprecated-styles').createDeprecatedStyleReader(catalogPort,engine.stableHash), api: figma, hash: engine.stableHash, post, observeSelection: false, isBusy:()=>busy||Boolean(landingCanvas?.busy())||Boolean(contractFocusTask)||(Boolean(reglyphBridge?.busy())||Boolean(glassurBridge?.busy())), onMutation:()=>{invalidateArea();invalidateNativeDiagnostic();}, onRecheckStart:beginScopedRecheck, bindingAdapter:createBindingAdapter(catalogReaders.readCatalogs,(nodeId,property,context,data)=>{if(data)return findReferenceCandidate(data,nodeId,property);if(lastAuditRevision!==generation||areaNotificationProof?.hasPending()||auditPageId!==context.pageId||!areaSession||selectionSignature(areaSession.roots)!==context.selectionSignature)return null;return findReferenceCandidate(areaSession,nodeId,property);},catalogReaders.verifyCatalog), focus: (node: SceneNode) => {
   selectionId = selectionSignature([node]); figma.currentPage.selection = [node]; figma.viewport.scrollAndZoomIntoView([node]);
 } });
-figmaAuditBridge=require('./figma-audit/native').createFigmaAuditBridge({api:figma,hash:engine.stableHash,post,isBusy:()=>busy||Boolean(landingCanvas?.busy())||Boolean(contractFocusTask)||documentAuditBridge.isActionBusy()||Boolean(reglyphBridge?.busy())||layerNamesBridge.isApplying()});
-const layerNamesBridge=createLayerNamesBridge({api:figma,hash:engine.stableHash,post,observer:()=>nativePageObserver.snapshot(),isBusy:()=>busy||Boolean(landingCanvas?.busy())||Boolean(contractFocusTask)||documentAuditBridge.isActionBusy()||Boolean(reglyphBridge?.busy()),onMutation:()=>{documentAuditBridge.invalidate();invalidateArea();invalidateNativeDiagnostic();}});
-reglyphBridge=createReglyphBridge({api:figma,post,onReplaced:(ids:string[])=>v3Port?.recordGlyph26Replacements(ids),onUndo:()=>v3Port?.syncTrackedGlyph26(),readReview:(runId:string,platform:string)=>{if(!v3Port)throw Error('Ревью недоступно.');return v3Port.glyph26Review(runId,platform);},isBusy:()=>busy||Boolean(landingCanvas?.busy())||Boolean(contractFocusTask)||documentAuditBridge.isActionBusy()||layerNamesBridge.isApplying(),onMutation:()=>{documentAuditBridge.invalidate();invalidateArea();invalidateNativeDiagnostic();}});
-landingCanvas=require('./landing/context-native').createLandingCanvasBridge({api:figma,hash:engine.stableHash,post,buildId:__APOLLO_NATIVE_BUILD_INPUTS_SHA__,isUnavailable:()=>busy||Boolean(contractFocusTask)||documentAuditBridge.isActionBusy()||layerNamesBridge.isApplying()||reglyphBridge.busy()});
+figmaAuditBridge=require('./figma-audit/native').createFigmaAuditBridge({api:figma,hash:engine.stableHash,post,isBusy:()=>busy||Boolean(landingCanvas?.busy())||Boolean(contractFocusTask)||documentAuditBridge.isActionBusy()||(Boolean(reglyphBridge?.busy())||Boolean(glassurBridge?.busy()))||layerNamesBridge.isApplying()});
+const layerNamesBridge=createLayerNamesBridge({api:figma,hash:engine.stableHash,post,observer:()=>nativePageObserver.snapshot(),isBusy:()=>busy||Boolean(landingCanvas?.busy())||Boolean(contractFocusTask)||documentAuditBridge.isActionBusy()||(Boolean(reglyphBridge?.busy())||Boolean(glassurBridge?.busy())),onMutation:()=>{documentAuditBridge.invalidate();invalidateArea();invalidateNativeDiagnostic();}});
+reglyphBridge=createReglyphBridge({api:figma,post,onReplaced:(ids:string[])=>v3Port?.recordGlyph26Replacements(ids),onUndo:()=>v3Port?.syncTrackedGlyph26(),readReview:(runId:string,platform:string)=>{if(!v3Port)throw Error('Ревью недоступно.');return v3Port.glyph26Review(runId,platform);},isBusy:()=>Boolean(glassurBridge?.busy())||busy||Boolean(landingCanvas?.busy())||Boolean(contractFocusTask)||documentAuditBridge.isActionBusy()||layerNamesBridge.isApplying(),onMutation:()=>{documentAuditBridge.invalidate();invalidateArea();invalidateNativeDiagnostic();}});
+landingCanvas=require('./landing/context-native').createLandingCanvasBridge({api:figma,hash:engine.stableHash,post,buildId:__APOLLO_NATIVE_BUILD_INPUTS_SHA__,isUnavailable:()=>busy||Boolean(contractFocusTask)||documentAuditBridge.isActionBusy()||layerNamesBridge.isApplying()||(reglyphBridge.busy()||Boolean(glassurBridge?.busy()))});
 const taskPassportBridge=createTaskPassportBridge({
  api:figma,hash:engine.stableHash,post,
- isBusy:()=>busy||Boolean(landingCanvas?.busy())||Boolean(contractFocusTask)||documentAuditBridge.isActionBusy()||layerNamesBridge.isApplying()||reglyphBridge.busy()||textReviewerBridge.busy(),
+ isBusy:()=>busy||Boolean(landingCanvas?.busy())||Boolean(contractFocusTask)||documentAuditBridge.isActionBusy()||layerNamesBridge.isApplying()||(reglyphBridge.busy()||Boolean(glassurBridge?.busy()))||textReviewerBridge.busy(),
  onMutation:()=>{v3Revision++;v3Port?.invalidate();documentAuditBridge.invalidate();invalidateArea();invalidateNativeDiagnostic();},
 });
 const textReviewerBridge=createTextReviewerBridge({
  api:figma,hash:engine.stableHash,post,
- isBusy:()=>busy||Boolean(landingCanvas?.busy())||Boolean(contractFocusTask)||documentAuditBridge.isActionBusy()||layerNamesBridge.isApplying()||reglyphBridge.busy()||taskPassportBridge.busy(),
+ isBusy:()=>busy||Boolean(landingCanvas?.busy())||Boolean(contractFocusTask)||documentAuditBridge.isActionBusy()||layerNamesBridge.isApplying()||(reglyphBridge.busy()||Boolean(glassurBridge?.busy()))||taskPassportBridge.busy(),
  onMutation:()=>{v3Revision++;v3Port?.invalidate();documentAuditBridge.invalidate();invalidateArea();invalidateNativeDiagnostic();},
 });
 v3Port=createV3NativePort({post,useCompactIndex:true,pluginVersion:require('../package.json').version,readRevision:()=>v3Revision,
- isUnavailable:()=>busy||Boolean(landingCanvas?.busy())||Boolean(contractFocusTask)||documentAuditBridge.isActionBusy()||layerNamesBridge.isApplying()||reglyphBridge.busy()||taskPassportBridge.busy()||textReviewerBridge.busy(),
+ isUnavailable:()=>busy||Boolean(landingCanvas?.busy())||Boolean(contractFocusTask)||documentAuditBridge.isActionBusy()||layerNamesBridge.isApplying()||(reglyphBridge.busy()||Boolean(glassurBridge?.busy()))||taskPassportBridge.busy()||textReviewerBridge.busy(),
  canMutate:()=>{const observation=nativePageObserver.snapshot();return observation.status==='available'&&observation.pageId===figma.currentPage.id;},
  onBusy:value=>{busy=value;},onMutation:()=>{v3Revision++;v3Port?.invalidate();documentAuditBridge.invalidate();invalidateArea();invalidateNativeDiagnostic();}});
+
+glassurBridge=require('./skills/glassur/native').createGlassurBridge({api:figma,post,
+ readReview:(runId:string,platform:string)=>v3Port.liquidGlassReview(runId,platform),onReplaced:(ids:string[])=>v3Port.recordLiquidGlassReplacements(ids),
+ readRegistry:(guard:()=>void)=>{if(!v3Port)throw Error('Реестр стекла недоступен.');return v3Port.loadLiquidGlassPolicy(guard);},
+ isBusy:()=>busy||Boolean(landingCanvas?.busy())||Boolean(contractFocusTask)||documentAuditBridge.isActionBusy()||layerNamesBridge.isApplying()||reglyphBridge.busy()||taskPassportBridge.busy()||textReviewerBridge.busy(),
+ canMutate:()=>{const observation=nativePageObserver.snapshot();return observation.status==='available'&&observation.pageId===figma.currentPage.id;},
+ onMutation:()=>{v3Revision++;v3Port?.invalidate();documentAuditBridge.invalidate();invalidateArea();invalidateNativeDiagnostic();}});
 
 function post(value: any) { figma.ui.postMessage(value); }
 const auditReportBridge=createAuditReportBridge({post,read:(id:string)=>{
@@ -87,6 +94,7 @@ function statisticsUserName():string|null {try{return figma.currentUser?.name||n
 function refreshSelection() {
   documentAuditBridge.selectionChanged();
   reglyphBridge?.selectionChanged();
+  glassurBridge?.selectionChanged();
   invalidateNativeDiagnostic();
   const nodes = figma.currentPage.selection, id = selectionSignature(nodes), invalidated = selectionId !== id;
   if (invalidated) {
@@ -198,7 +206,7 @@ async function runAuditRequest(message:any){
  finally{if(activeAuditRun===run)activeAuditRun=null;if(run.cancelled)post({type:'audit-cancelled',requestId:message.requestId});}
 }
 async function audit(requestId: string, options:any={}) {
-  if (busy || reglyphBridge?.busy()) throw new Error('Проверка уже выполняется.');
+  if (busy || reglyphBridge?.busy() || glassurBridge?.busy()) throw new Error('Проверка уже выполняется.');
   const roots:SceneNode[] = options.roots||Array.from(figma.currentPage.selection);
   if (!roots.length) throw new Error('Выделите область или слой, чтобы проверить компоненты.');
   const timingStarted = Date.now();
@@ -538,6 +546,7 @@ figma.ui.onmessage = async (message: any) => {
   if (catalogPort.accept(message) || contractDataBridge.accept(message) || auditReportBridge.accept(message)) return;
   if (auditStatisticsBridge.accept(message) || tokenJournalBridge.accept(message)) return;
   if (reglyphBridge.accept(message)) return;
+  if (glassurBridge.accept(message)) return;
   if (figmaAuditBridge.accept(message)) return;
   if (layerNamesBridge.accept(message)) return;
   if (taskPassportBridge.accept(message)) return;
@@ -550,7 +559,7 @@ figma.ui.onmessage = async (message: any) => {
   if(message.type==='audit-focus-cancel'){if(Object.keys(message).length===2&&typeof message.requestId==='string'&&message.requestId.length<=150){if(contractFocusTask?.requestId===message.requestId)contractFocusTask=null;post({type:'audit-focus-cancelled',requestId:message.requestId});}return;}
   if(message.type==='audit-context-invalidated'){if(Object.keys(message).length===2&&lastAudit?.auditId===message.auditId)invalidateArea();return;}
   try {
-    if((landingCanvas.busy()||documentAuditBridge.isActionBusy()||reglyphBridge.busy()||textReviewerBridge.busy())&&['audit','load-contract','use-proxy','generation-prepare','generation-execute','native-diagnostic-request','focus','focus-scope'].includes(message.type))throw new Error('Дождитесь завершения действия с макетом.');
+    if((landingCanvas.busy()||documentAuditBridge.isActionBusy()||(reglyphBridge.busy()||Boolean(glassurBridge?.busy()))||textReviewerBridge.busy())&&['audit','load-contract','use-proxy','generation-prepare','generation-execute','native-diagnostic-request','focus','focus-scope'].includes(message.type))throw new Error('Дождитесь завершения действия с макетом.');
     if(message.type==='contracts-progress'){
       const run=activeAuditRun;if(run&&typeof message.requestId==='string'&&message.requestId.startsWith(run.requestId+':')&&pending.has(message.requestId)&&['PROXY_TIMEOUT','PROXY_UNAVAILABLE'].includes(message.code)){
         const diagnostic=require('./document-audit/protocol').failureDiagnostic({code:message.code},run.requestId,run.stage,engine.stableHash,[message.requestId,Date.now()]);run.failures.push(diagnostic);if(run.failures.length>20)run.failures.splice(1,1);post({type:'audit-recovery',requestId:run.requestId,diagnostic,message:'Ожидаем ответ Proxy. Проверка продолжится автоматически…'});

@@ -1,5 +1,6 @@
+import {useSkillCheckGate} from '../shared/SkillCheckGate';
 import React, {createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react';
-import {createPortal} from 'react-dom';
+import {SkillDialog,Presence,ExitContext} from '../shared/SkillDialog';
 import {AuditMascot} from '../../design-check/AuditMascot';
 import './ui.css';
 const catalogIcons = require('../layer-names/assets');
@@ -9,14 +10,6 @@ const {desktop} = require('./protocol');
 const {keepWords} = require('./typography');
 const {motion,reveal} = require('./motion');
 
-const ExitContext=createContext({closing:false,finish:()=>{}});
-function Presence({children}:{children:React.ReactNode}) {
-  const last=useRef<React.ReactNode>(null),[retained,setRetained]=useState(false);
-  if(children)last.current=children;
-  useLayoutEffect(()=>{if(children)setRetained(true);},[Boolean(children)]);
-  if(!children && !retained)return null;
-  return <ExitContext.Provider value={{closing:!children,finish:()=>{last.current=null;setRetained(false);}}}>{children || last.current}</ExitContext.Provider>;
-}
 function ResultRows({children,elementRef,changeToken}:{children:React.ReactNode;elementRef:React.RefObject<HTMLDivElement|null>;changeToken:any}) {
   const {closing,finish}=useContext(ExitContext);
   useLayoutEffect(()=>{
@@ -29,20 +22,7 @@ function ResultRows({children,elementRef,changeToken}:{children:React.ReactNode;
 function Button({label,type='primary',disabled=false,onPress}:{label:string;type?:'primary'|'secondary';disabled?:boolean;onPress:()=>void}) {
   return <button type="button" className={`apollo-reglyph-pill${type==='primary'?' is-primary':''}`} aria-label={label} disabled={disabled} onClick={onPress}>{keepWords(label)}</button>;
 }
-function Dialog({title,onClose,children,className='',workspace=false}:{title:string;onClose:()=>void;children:React.ReactNode;className?:string;workspace?:boolean}) {
-  const ref=useRef<HTMLDialogElement>(null),titleId=useId();
-  const {closing,finish}=useContext(ExitContext),fade=className.includes('apollo-reglyph-image-dialog');
-  useLayoutEffect(()=>{const opener=document.activeElement as HTMLElement|null,dialog=ref.current;dialog?.showModal();if(!workspace)dialog?.focus({preventScroll:true});return()=>{dialog?.close();if(opener?.isConnected)opener.focus();};},[]);
-  useLayoutEffect(()=>{
-    const dialog=ref.current;if(!dialog)return;
-    dialog.inert=closing;
-    motion(dialog,closing?(fade?[{opacity:1},{opacity:0}]:[{opacity:1,transform:'translateY(0) scale(1)'},{opacity:0,transform:'translateY(8px) scale(.98)'}]):(fade?[{opacity:0},{opacity:1}]:[{opacity:0,transform:'translateY(12px) scale(.98)'},{opacity:1,transform:'translateY(0) scale(1)'}]),closing?160:220,closing?finish:undefined);
-  },[closing]);
-  return createPortal(<dialog ref={ref} tabIndex={-1} data-closing={closing} className={`apollo-skill-dialog apollo-reglyph-dialog ${workspace?'apollo-reglyph-workspace':'apollo-reglyph-modal'} ${className}`} aria-labelledby={titleId} onCancel={event=>{event.preventDefault();if(!closing)onClose();}}>
-    <header className="apollo-skill-header"><h2 id={titleId}>{keepWords(title)}</h2><button type="button" className="apollo-skill-close" aria-label={`Закрыть: ${title}`} onClick={onClose}><img src={icons.close} alt=""/></button></header>
-    {children}
-  </dialog>,document.body);
-}
+function Dialog(props:any){return <SkillDialog {...props} closeIcon={icons.close}/>;}
 function Assistant({state,finishing=false}:{state:any;finishing?:boolean}) {
   const bubble=useRef<HTMLDivElement>(null);
   const status=state.status,result=status==='done'?state.result:null,preview=status==='preview';
@@ -53,10 +33,11 @@ function Assistant({state,finishing=false}:{state:any;finishing?:boolean}) {
   const emptyTitle=desktopMode?'Иконок для замены нет':'Здесь иконок не нашлось';
   const title=!state.supported?'Выбери поддерживаемую платформу':state.errorCode==='SELECTION_CHANGED'?(finishing?'Выделение изменилось':'Проверим новый макет'):state.errorCode==='OUTDATED'?'Проверим ещё раз':state.errorCode==='NO_SELECTION'?'Сначала выбери макет':state.errorOperation==='replace' && status==='error'?'Не удалось обновить иконки':status==='scanning'?'Ищу иконки…':status==='replacing'?'Обновляю иконки…':status==='error'?'Не получилось завершить':result?.failed?'Не удалось обновить иконки':result?.skipped?'Почти готово':result?'Готово! Иконки обновлены':preview?(state.rows.length || state.observedRows.length?'Иконки найдены':emptyTitle):desktopMode?'Давай обновим иконки в компонентах Web Core':'Давай обновим иконки';
   const text=!state.supported?'Навык доступен на Desktop в канале b2b, а также на iOS и Android.':state.errorCode==='SELECTION_CHANGED'?(finishing?'Дожидаюсь завершения текущей операции. Затем можно проверить новый макет.':'Выделение изменилось. Запусти проверку ещё раз.'):state.errorCode==='OUTDATED'?'Выдели нужный макет и начни новую проверку.':state.errorCode==='NO_SELECTION'?'Выдели макет в Figma и нажми «Проверить».':state.errorOperation==='replace' && status==='error'?'Попробуй ещё раз или вернись к замене.':status==='error'?'Попробуй ещё раз. Если не поможет — перезапусти плагин.':result?.failed?'Попробуй ещё раз или вернись к замене.':result?.skipped?(desktopMode?`Пропущено: ${result.skipped}`:`Без замены: ${result.skipped}. Рекомендую вернуться к замене`):result?'Выбери другой макет, чтобы начать новую проверку.':preview?(state.rows.length || state.observedRows.length?'Проверь список и при необходимости выбери замену.':'Выдели другую область и попробуй ещё раз.'):['scanning','replacing'].includes(status)?'':'Выдели макет в Figma и нажми «Проверить».';
+  const scanProgress=status==='scanning'&&!state.errorCode&&state.progress?`Просмотрено слоёв: ${state.progress.processed}`:'';
   useLayoutEffect(()=>{
     if(bubble.current)reveal(bubble.current);
   },[status,state.supported]);
-  return <section className={`apollo-reglyph-assistant${state.supported?'':' is-platform-required'}`} data-mood={mood} aria-label="Помощник"><div className="apollo-reglyph-bubble" ref={bubble} role="status" aria-live="polite"><h3>{checking?<>{title.replace(/…$/,'')}<span className="apollo-reglyph-loading-dots" aria-hidden="true"><span>.</span><span>.</span><span>.</span></span></>:title}</h3><p>{text}</p><img className="apollo-reglyph-bubble-tail" src={icons['bubble-tail']} alt=""/></div><div className="apollo-reglyph-mascot"><AuditMascot checking={checking} quality={quality} label={title}/></div></section>;
+  return <section className={`apollo-reglyph-assistant${state.supported?'':' is-platform-required'}${scanProgress?' is-scanning':''}`} data-mood={mood} aria-label="Помощник"><div className="apollo-reglyph-bubble" ref={bubble} role="status" aria-live="polite"><h3>{checking?<>{title.replace(/…$/,'')}<span className="apollo-reglyph-loading-dots" aria-hidden="true"><span>.</span><span>.</span><span>.</span></span></>:title}</h3>{text&&<p>{text}</p>}<img className="apollo-reglyph-bubble-tail" src={icons['bubble-tail']} alt=""/></div><div className="apollo-reglyph-mascot"><AuditMascot checking={checking} quality={quality} label={title}/>{scanProgress&&<p className="apollo-reglyph-scan-progress" role="status">{scanProgress}</p>}</div></section>;
 }
 function Tile({item,fallback,onOpen,name,onError}:{item:any;fallback?:string;onOpen:()=>void;name:string;onError?:()=>void}) {
   return <button type="button" className={`apollo-reglyph-tile${item?.image && item.monochrome?' is-monochrome':''}`} style={item?.image?{'--reglyph-image':`url("${item.image}")`} as React.CSSProperties:undefined} aria-label={`Превью: ${name}`} onClick={onOpen}>
@@ -106,9 +87,10 @@ function Picker({row,state,client,onClose,onPreview}:{row:any;state:any;client:a
   </Dialog>;
 }
 export function ReglyphSkill({client,openRequest=0}:{client:any;openRequest?:number}) {
+  const gate=useSkillCheckGate(client);
   const state:any=useSyncExternalStore(client.subscribe,client.getState);
   const [open,setOpen]=useState(false),[picker,setPicker]=useState<any>(null),[confirm,setConfirm]=useState(false),[large,setLarge]=useState<any>(null);
-  useEffect(()=>{if(openRequest){setOpen(true);client.open();}},[openRequest,client]);
+  useEffect(()=>{if(openRequest){setOpen(true);if(!gate.running)client.open();}},[openRequest,client]);
   const previewToken=useRef(0);
   const content=useRef<HTMLElement>(null),groups=useRef<HTMLDivElement>(null),previousStatus=useRef(state.status),scroll=useRef(0),previewScroll=useRef(0);
   useLayoutEffect(()=>{
@@ -122,6 +104,7 @@ export function ReglyphSkill({client,openRequest=0}:{client:any;openRequest?:num
     }
     scroll.current=main.scrollTop;previousStatus.current=state.status;
   },[open,state.status,state.rows,state.observedRows]);
+  useEffect(()=>{if(open&&state.supported&&!gate.running&&!gate.stopping)client.open();},[open,state.supported,gate.running,gate.stopping]);
   const running=['scanning','replacing'].includes(state.status),busy=running || client.busy(),finishing=busy && state.errorCode==='SELECTION_CHANGED';
   useEffect(()=>{
     if(!open || !state.supported)return;
@@ -159,7 +142,7 @@ export function ReglyphSkill({client,openRequest=0}:{client:any;openRequest?:num
   const replacementFailure=(state.status==='done' && result?.failed>0) || (state.status==='error' && state.errorOperation==='replace');
   const description='Заменит устаревшие иконки на Glyph-26 в поддерживаемых компонентах Web Core на Desktop и в макетах АБМ на iOS и Android';
   return <>
-    <button className="apollo-skill-card" type="button" aria-label="Перевести на Glyph-26" aria-haspopup="dialog" onClick={()=>{setOpen(true);client.open();}}>
+    <button className="apollo-skill-card" type="button" aria-label="Перевести на Glyph-26" aria-haspopup="dialog" onClick={()=>{setOpen(true);if(!gate.running)client.open();}}>
       <span className="apollo-skill-copy"><strong>Перевести на Glyph-26</strong><span>{description}</span></span><img className="apollo-skill-chevron" src={catalogIcons['chevron-right']} alt=""/>
     </button>
     <Presence>{open && <Dialog title="Перевести на Glyph-26" workspace onClose={()=>{setPicker(null);setLarge(null);client.closePreview();setConfirm(false);client.dismissConfirmation();setOpen(false);}}>
@@ -176,7 +159,6 @@ export function ReglyphSkill({client,openRequest=0}:{client:any;openRequest?:num
               })}
             </section>)}
           </ResultRows>}</Presence>{state.status!=='preview' && <div className="apollo-reglyph-result-details">
-            {state.status==='scanning' && state.progress && <p role="status">Проверено компонентов: {state.progress.processed} из {state.progress.total}</p>}
             {result && <p role="status">Заменено: {result.replaced}. Пропущено: {result.skipped}. Не удалось заменить: {result.failed}.</p>}
           </div>}</>}
         {state.error && <p className="apollo-reglyph-error" role="alert">{state.error}</p>}
@@ -187,7 +169,7 @@ export function ReglyphSkill({client,openRequest=0}:{client:any;openRequest?:num
           state.status==='preview'?<><Button label="Новая проверка" type="secondary" disabled={busy || !state.available} onPress={()=>client.reset()}/><Button label={`Заменить · ${replacementCount}`} disabled={!replacementCount || busy || !state.available || state.planStale} onPress={()=>{if(missingCount)setConfirm(true);else client.replace();}}/></>:
           replacementFailure?<><Button label="Назад к замене" type="secondary" disabled={busy || !state.available} onPress={()=>client.back()}/><Button label="Попробовать ещё раз" disabled={!replacementCount || busy || !state.available || state.planStale} onPress={()=>client.retryReplace()}/></>:
           state.status==='done'?result?.skipped?<><Button label="Назад к замене" disabled={busy || !state.available} onPress={()=>client.back()}/><Button label="Новая проверка" type="secondary" disabled={busy || !state.available} onPress={()=>client.reset()}/></>:<Button label="Новая проверка" disabled={busy || !state.available} onPress={()=>client.reset()}/>:
-          <Button label="Проверить" disabled={!state.catalog?.newIcons.length || busy || !state.available} onPress={()=>client.start()}/>}
+          <Button label="Проверить" disabled={gate.stopping || !state.supported || (!gate.running&&(!state.catalog?.newIcons.length || busy || !state.available))} onPress={()=>gate.request(()=>{void Promise.resolve(client.open()).then(()=>{if(client.getState().catalog?.newIcons.length)client.start();});})}/>}
       </div></footer>}
     </Dialog>}</Presence>
     <Presence>{open && picker && state.status==='preview' && <Picker row={state.rows.find((row:any)=>rowIdentity(row)===rowIdentity(picker)) || picker} state={state} client={client} onClose={()=>setPicker(null)} onPreview={openPreview}/>}</Presence>

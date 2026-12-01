@@ -23,7 +23,7 @@ function FindingActions({actions=[],disabled,onAction}:{actions?:any[];disabled:
  return <SmallButton label={actions[0].label} disabled={disabled} singleIcon={false} onPress={()=>onAction(actions[0].id)}/>;
 }
 function FocusIcon(){return <svg viewBox="0 0 16 16" width="16" height="16" fill="none" aria-hidden="true"><path d="m6 3.5 4.5 4.5L6 12.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/></svg>;}
-export function V3Findings({category,client,runId,stale,busy,mutationAvailable,staleActionIds=[],onOpenGlyph26}:{category:any;client:any;runId:string|null;stale:boolean;busy:boolean;mutationAvailable:boolean;staleActionIds?:string[];onOpenGlyph26?:()=>void}){
+export function V3Findings({category,client,runId,stale,busy,mutationAvailable,staleActionIds=[],onOpenGlyph26,onOpenLiquidGlass}:{category:any;client:any;runId:string|null;stale:boolean;busy:boolean;mutationAvailable:boolean;staleActionIds?:string[];onOpenGlyph26?:()=>void;onOpenLiquidGlass?:()=>void}){
  if(!category?.connected)return <p className="placeholder">Запусти проверку выбранной области.</p>;
  if(!category.entries.length)return <p className="placeholder">В этой категории замечаний нет.</p>;
  const disabled=stale||busy||!mutationAvailable||!runId;
@@ -33,6 +33,7 @@ export function V3Findings({category,client,runId,stale,busy,mutationAvailable,s
  const occurrences=new Map<string,number>();
  return <div className="apollo-findings apollo-v3-findings">
   {category.id==='glyph26'&&<div className="apollo-glyph26-banner"><span className="apollo-glyph26-banner-title">Для автозамены используй навык «Перевести на Glyph-26»</span><SmallButton label="Перейти" singleIcon={false} className="apollo-glyph26-banner-button" disabled={busy||!onOpenGlyph26} onPress={onOpenGlyph26}/></div>}
+  {category.id==='liquidGlass'&&onOpenLiquidGlass&&category.entries.some((row:any)=>row.item?.id)&&<div className="apollo-glyph26-banner apollo-liquid-glass-banner"><span className="apollo-glyph26-banner-title">Для автозамены используй навык «Заменить на Liquid Glass»</span><SmallButton label="Перейти" singleIcon={false} className="apollo-glyph26-banner-button" disabled={busy} onPress={onOpenLiquidGlass}/></div>}
   {category.entries.map((row:any)=>{
    // A layer can have several findings with the same report ID, such as multiple shadows.
    const occurrence=occurrences.get(row.id)??0;

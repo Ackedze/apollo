@@ -1132,3 +1132,17 @@ test('review handoff rechecks live Services titles before preparation and before
   }else assert.deepEqual(f.swaps,['new']);
  }
 });
+
+test('opening ReGlyph twice waits for the same pending catalog instead of losing the scan',async()=>{
+ const sent=[],client=createReglyphClient({send:m=>sent.push(m)});client.setContext({channelId:'b2b',pickerLabel:'iOS'});
+ const first=client.open(),second=client.open();assert.equal(first,second);assert.equal(sent.filter(m=>m.operation==='ready').length,1);
+ let started=false;const scan=Promise.resolve(second).then(()=>{started=true;return client.start();});await Promise.resolve();assert.equal(started,false);
+ const ready=sent.find(m=>m.operation==='ready');client.accept({type:'reglyph-event',schemaVersion:p.SCHEMA,revision:ready.revision,requestId:ready.requestId,event:{type:'catalog',catalog:{scenarioId:'default',oldIcons:[],newIcons:[{key:'new',name:'Icon'}],observedIcons:[],mappings:[]}}});
+ client.accept({type:'reglyph-result',schemaVersion:p.SCHEMA,revision:ready.revision,requestId:ready.requestId,error:null});const flush=sent.find(m=>m.operation==='flush-previews');if(flush)client.accept({type:'reglyph-result',schemaVersion:p.SCHEMA,revision:flush.revision,requestId:flush.requestId,error:null});await scan;
+ assert.equal(started,true);assert(sent.some(m=>m.operation==='scan'));
+});
+
+test('cancelCheck invalidates an icon scan but refuses to interrupt replacement',()=>{
+ const sent=[],client=createReglyphClient({send:m=>sent.push(m)});client.setContext({channelId:'b2b',pickerLabel:'iOS'});client.start();const scan=sent.at(-1);assert.equal(client.cancelCheck(),true);assert(sent.at(-1).revision>scan.revision);client.accept({type:'reglyph-event',schemaVersion:p.SCHEMA,requestId:scan.requestId,revision:scan.revision,event:{type:'scan',rows:[{oldKey:'stale'}],observedRows:[]}});assert.deepEqual(client.getState().rows,[]);
+ const h=historyClient();h.client.replace();assert.equal(h.client.cancelCheck(),false);
+});

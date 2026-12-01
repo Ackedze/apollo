@@ -1,3 +1,4 @@
+import {useSkillCheckGate} from '../skills/shared/SkillCheckGate';
 import React,{useSyncExternalStore,useState,useRef,useEffect,useId} from 'react';
 import {createPortal} from 'react-dom';
 import {Button} from '../design-check/v3/ui-app/components/Button';
@@ -50,6 +51,7 @@ function LifecycleResults({catalog,all,setAll,report,state,sourceData,client}:an
     </details>;
 }
 export function FigmaAuditSkill({client}:{client:any}){
+ const gate=useSkillCheckGate(client);
  const [open,setOpen]=useState(false),dialog=useRef<HTMLDialogElement>(null),card=useRef<HTMLButtonElement>(null),titleId=useId();
  useEffect(()=>{if(!open)return;const node=dialog.current;if(node&&!node.open)node.showModal();return()=>{node?.close();card.current?.focus({preventScroll:true});};},[open]);
  const state:any=useSyncExternalStore(client.subscribe,client.getState),[all,setAll]=useState(false),report=state.report,busy=client.busy(),preview=!report?state.run?.preview:null;
@@ -73,7 +75,7 @@ export function FigmaAuditSkill({client}:{client:any}){
    <header className="apollo-skill-header"><h2 id={titleId}>Проверка по DS AI HUB</h2><button className="apollo-skill-close" type="button" aria-label="Закрыть проверку по DS AI HUB" onClick={()=>setOpen(false)}><img src={icons.close} alt=""/></button></header>
    <section tabIndex={0} className="apollo-figma-audit apollo-skill-content" aria-label="Результаты проверки по DS AI HUB">
     <p>Компоненты, паттерны и переопределения в выделенной области. Макет остаётся без изменений.</p>
-    <div className="apollo-figma-audit-actions"><Button label={sourceData?'Проверить заново':'Проверить область'} onPress={()=>void client.start()} disabled={busy||!state.available||!state.validSelection}/>{busy&&<Button label="Остановить" type="secondary" onPress={()=>void client.cancel()}/>}</div>
+    <div className="apollo-figma-audit-actions"><Button label={sourceData?'Проверить заново':'Проверить область'} onPress={()=>gate.request(()=>void client.start())} disabled={gate.stopping||busy||(!state.available&&!gate.running)||!state.validSelection}/>{busy&&<Button label="Остановить" type="secondary" onPress={()=>void client.cancel()}/>}</div>
     {!state.validSelection&&!busy&&<p>Выделите фрейм или компонент в Figma, чтобы начать проверку.</p>}
     <div className="apollo-figma-audit-progress" role="status" aria-live="polite" aria-atomic="true">
      {busy?<><strong>{current?.label||phases[state.run?.phase]||'Читаем выделенную область'}</strong>{current?.detail&&<p className="apollo-figma-audit-context">{current.detail}</p>}{progress?.planned>0&&<p>Получено выводов: {progress.received} из {progress.planned} запланированных проверок. План может дополняться.</p>}</>:state.status==='done'?<strong>{uncheckedChanges?'Проверка завершена с непроверенными изменениями':unknownChanges?'Проверка завершена с неопределёнными результатами по изменениям':routing?.gaps?.length?'Проверка завершена с пробелами в источниках':'Проверка завершена'}</strong>:preview?<strong>Проверка не завершена. Предварительные результаты сохранены.</strong>:null}

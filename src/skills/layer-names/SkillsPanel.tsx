@@ -1,3 +1,4 @@
+import {useSkillCheckGate} from '../shared/SkillCheckGate';
 import React, {useEffect, useId, useRef, useState, useSyncExternalStore} from 'react';
 import {createPortal} from 'react-dom';
 import {Button} from '../../design-check/v3/ui-app/components/Button';
@@ -38,6 +39,7 @@ export function SkillsPanel({client,children,scopeName=''}: {client?:any;childre
 }
 
 function LayerNamesSkill({client,scopeName}: {client:any;scopeName:string}) {
+  const gate=useSkillCheckGate(client);
   const state:any = useSyncExternalStore(client.subscribe,client.getState);
   const [detailOpen,setDetailOpen] = useState(false);
   const cardRef = useRef<HTMLButtonElement>(null), dialogRef = useRef<HTMLDialogElement>(null), titleId = useId();
@@ -63,7 +65,7 @@ function LayerNamesSkill({client,scopeName}: {client:any;scopeName:string}) {
   const allSelected = changes.length>0 && changes.every((change:any)=>selected.has(change.nodeId));
   const someSelected = changes.some((change:any)=>selected.has(change.nodeId));
   useEffect(()=>{if(selectAllRef.current)selectAllRef.current.indeterminate=someSelected && !allSelected;},[someSelected,allSelected,preview,detailOpen]);
-  const canStart = state.available && state.validSelection && !state.pendingMutation;
+  const canStart = !gate.stopping && (state.available || gate.running) && !running && state.validSelection && !state.pendingMutation;
   const reasons = new Map<string,string>((state.plan?.changes || []).map((change:any)=>[change.nodeId,change.reason]));
   const cardDescription = !hasRun ? 'Предложит понятные названия по содержимому слоёв, а ты выберешь, какие применить'
     : running ? progress
@@ -125,18 +127,18 @@ function LayerNamesSkill({client,scopeName}: {client:any;scopeName:string}) {
       <footer className="apollo-skill-footer" aria-label="Действия навыка"><div className="apollo-skills-actions">
         {waiting && <Button label="Остановить" type="secondary" loading onPress={()=>void client.cancel()} />}
         {running && !waiting && <Button label={progress} disabled loading onPress={()=>{}} />}
-        {state.status==='idle' && <Button label="Проверить названия" disabled={!canStart} onPress={()=>void client.start()} />}
+        {state.status==='idle' && <Button label="Проверить названия" disabled={!canStart} onPress={()=>gate.request(()=>void client.start())} />}
         {state.status==='error' && <>
-          {state.batch && <Button label="Новая проверка" type="secondary" disabled={!canStart} onPress={()=>void client.start({fresh:true})} />}
-          <Button label={state.pendingMutation?'Проверить результат':state.batch?'Продолжить проверку':'Повторить проверку'} disabled={state.pendingMutation?!state.available:!canStart} onPress={()=>void client.start()} />
+          {state.batch && <Button label="Новая проверка" type="secondary" disabled={!canStart} onPress={()=>gate.request(()=>void client.start({fresh:true}))} />}
+          <Button label={state.pendingMutation?'Проверить результат':state.batch?'Продолжить проверку':'Повторить проверку'} disabled={state.pendingMutation?!state.available:!canStart} onPress={()=>gate.request(()=>void client.start())} />
         </>}
-        {state.status==='empty' && <Button label="Новая проверка" disabled={!canStart} onPress={()=>void client.start()} />}
+        {state.status==='empty' && <Button label="Новая проверка" disabled={!canStart} onPress={()=>gate.request(()=>void client.start())} />}
         {preview && <>
-          <Button label="Новая проверка" type="secondary" disabled={!canStart} onPress={()=>void client.start()} />
+          <Button label="Новая проверка" type="secondary" disabled={!canStart} onPress={()=>gate.request(()=>void client.start())} />
           <Button label="Переименовать" ariaLabel={`Переименовать выбранные слои: ${state.selected.length}`} disabled={!state.selected.length || !state.available} onPress={()=>void client.apply()} />
         </>}
         {finished && <>
-          <Button label={state.pendingMutation?'Проверить результат':'Новая проверка'} disabled={state.pendingMutation?!state.available:!canStart} onPress={()=>void client.start()} />
+          <Button label={state.pendingMutation?'Проверить результат':'Новая проверка'} disabled={state.pendingMutation?!state.available:!canStart} onPress={()=>gate.request(()=>void client.start())} />
           {(state.status==='done' || state.result.undoAvailable) && <Button label={state.status==='undone'?'Вернуть оставшиеся названия':'Вернуть прежние названия'} type="secondary" disabled={state.pendingMutation || state.undoBlocked || !state.result.verified || !(state.result.undoAvailable || changes.length) || !state.available} onPress={()=>void client.undo()} />}
         </>}
       </div></footer>

@@ -144,3 +144,7 @@
 .apollo-reglyph-dialog button.apollo-reglyph-pill:hover:not(:disabled) { background:var(--rg-hover); }
 .apollo-reglyph-dialog button.apollo-reglyph-pill.is-primary:hover:not(:disabled) { background:#37373b; }
 @media(max-width:500px) { .apollo-reglyph-dialog button.apollo-reglyph-pill { padding-inline:16px; font-size:15px; } }
+
+.apollo-reglyph-assistant.is-scanning { height:384px; }
+.apollo-reglyph-assistant.is-scanning .apollo-reglyph-bubble { bottom:268px; }
+.apollo-reglyph-dialog .apollo-reglyph-scan-progress { position:absolute; top:100%; left:50%; translate:-50% 0; width:min(320px,calc(100vw - 100px)); margin:12px 0 0; color:var(--rg-muted); font-size:14px; line-height:20px; text-align:center; }

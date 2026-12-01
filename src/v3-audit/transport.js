@@ -7,7 +7,8 @@ function dataRequest(message){
  const keys=['type','schemaVersion','requestId','ownerRequestId','operation'];
  return message?.schemaVersion===VERSION&&id(message.requestId)&&id(message.ownerRequestId)&&message.type==='v3-audit-data-request'&&
   (['manifest','compact-index'].includes(message.operation)?exact(message,keys):
-   message.operation==='legacy-components'?exact(message,keys.concat('dataId'))&&hash(message.dataId):
+   // null is a cold Proxy-only read; ordinary audits send their captured index ID.
+   message.operation==='legacy-components'?exact(message,keys.concat('dataId'))&&(message.dataId===null||hash(message.dataId)):
    message.operation==='asset'&&exact(message,keys.concat('dataId','fileId'))&&hash(message.dataId)&&hash(message.fileId));
 }
 function command(message){

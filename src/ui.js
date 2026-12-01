@@ -9,7 +9,9 @@ const {createTaskPassportClient}=require("./skills/task-passport/client");
 const {createTextReviewerClient}=require("./skills/text-reviewer/client");
 let v3Client=null;
 const {createFigmaAuditClient}=require("./figma-audit/client");
+let glassurClient=null;
 let reglyphClient=null;
+const {createGlassurClient}=require("./skills/glassur/client");
 const {createReglyphClient}=require("./skills/reglyph/client");
 const {createLayerNamesClient}=require("./skills/layer-names/client");
 const {createAuditFocusClient}=require("./audit-focus-client");
@@ -84,6 +86,7 @@ designCheck.subscribe(() => {
   flushAuditDeliveries();
   const settings=designCheck.getState().settings;
   reglyphClient?.setContext({channelId:settings.channelId,pickerLabel:settings.pickerLabel});
+  glassurClient?.setContext({channelId:settings.channelId,pickerLabel:settings.pickerLabel});
 });
 async function resizeWindow(compact) {
   await uiClient.resize(compact);
@@ -91,6 +94,8 @@ async function resizeWindow(compact) {
 layerNamesClient=createLayerNamesClient({send,beforeOperation:compatibility.ensure,onOperation:kind=>tokenJournalClient.begin(kind),isBusy:()=>legacyOperationUnavailable()||contractFocusClient.busy()||['loading','cancelling'].includes(designCheck.getState().documentAudit.status),onChange:()=>controls()});
 reglyphClient=createReglyphClient({send,onReplaced:ids=>v3Client?.removeReplacedGlyph26(ids),onOperation:kind=>tokenJournalClient.begin(kind),isBusy:()=>legacyOperationUnavailable(true)||contractFocusClient.busy()||['loading','cancelling'].includes(designCheck.getState().documentAudit.status),onChange:()=>controls()});
 reglyphClient.setContext({channelId:designCheck.getState().settings.channelId,pickerLabel:designCheck.getState().settings.pickerLabel});
+glassurClient=createGlassurClient({send,isBusy:()=>legacyOperationUnavailable(false,false,false,false,true)||contractFocusClient.busy()||['loading','cancelling'].includes(designCheck.getState().documentAudit.status),onChange:()=>controls()});
+glassurClient.setContext({channelId:designCheck.getState().settings.channelId,pickerLabel:designCheck.getState().settings.pickerLabel});
 figmaAuditClient=createFigmaAuditClient({send,beforeOperation:compatibility.ensure,readPlatform:()=>designCheck.getState().settings.pickerLabel,isBusy:()=>legacyOperationUnavailable(false,true)||contractFocusClient.busy()||['loading','cancelling'].includes(designCheck.getState().documentAudit.status),onChange:()=>controls()});
 patternAuditClient=createPatternAuditClient({send,beforeOperation:compatibility.ensure,readPlatform:()=>designCheck.getState().settings.pickerLabel,isBusy:()=>legacyOperationUnavailable(false,false,true)||contractFocusClient.busy()||['loading','cancelling'].includes(designCheck.getState().documentAudit.status),onChange:()=>controls()});
 taskPassportClient=createTaskPassportClient({
@@ -102,7 +107,7 @@ textReviewerClient=createTextReviewerClient({
   send,endpoint:BASE+'/skills/text-reviewer',beforeOperation:compatibility.ensure,
   readUxWriter:()=>v3Client?.reviewEvidence(),
   platform:()=>['iOS','Android'].includes(designCheck.getState().settings.pickerLabel)?'abm':'ab',
-  isBusy:()=>legacyOperationUnavailable(false,false,false,false,true)||contractFocusClient.busy()||['loading','cancelling'].includes(designCheck.getState().documentAudit.status),
+  isBusy:()=>legacyOperationUnavailable(false,false,false,false,false,true)||contractFocusClient.busy()||['loading','cancelling'].includes(designCheck.getState().documentAudit.status),
   onChange:()=>controls(),
 });
 function dependencyReason(reason) {
@@ -114,9 +119,9 @@ function dependencyReason(reason) {
   return 'Недостаточно подтверждённых фактов о структуре, варианте или происхождении компонента.';
 }
 function status(text, error = false) { $('status').textContent = text; $('status').classList.toggle('error', error); }
-function legacyOperationUnavailable(ignoreReglyph=false,ignoreFigmaAudit=false,ignorePatterns=false,ignoreTaskPassport=false,ignoreTextReviewer=false) { return (!ignoreTextReviewer && Boolean(textReviewerClient?.busy())) || (!ignoreTaskPassport && Boolean(taskPassportClient?.busy())) || (!ignorePatterns && Boolean(patternAuditClient?.busy())) || (!ignoreFigmaAudit && Boolean(figmaAuditClient?.busy())) || (!ignoreReglyph && Boolean(reglyphClient?.busy())) || Boolean(layerNamesClient?.busy()) || designCheck.getState().documentAction.busy || Boolean(v3Client?.busy()) || busy || generationBusy; }
+function legacyOperationUnavailable(ignoreReglyph=false,ignoreFigmaAudit=false,ignorePatterns=false,ignoreTaskPassport=false,ignoreGlassur=false,ignoreTextReviewer=false) { return (!ignoreTextReviewer && Boolean(textReviewerClient?.busy())) || (!ignoreGlassur && Boolean(glassurClient?.busy())) || (!ignoreTaskPassport && Boolean(taskPassportClient?.busy())) || (!ignorePatterns && Boolean(patternAuditClient?.busy())) || (!ignoreFigmaAudit && Boolean(figmaAuditClient?.busy())) || (!ignoreReglyph && Boolean(reglyphClient?.busy())) || Boolean(layerNamesClient?.busy()) || designCheck.getState().documentAction.busy || Boolean(v3Client?.busy()) || busy || generationBusy; }
 function controls() {
-  landingUi?.refresh();layerNamesClient?.refresh();reglyphClient?.refresh();figmaAuditClient?.refresh();patternAuditClient?.refresh();
+  glassurClient?.refresh();landingUi?.refresh();layerNamesClient?.refresh();reglyphClient?.refresh();figmaAuditClient?.refresh();patternAuditClient?.refresh();
   taskPassportClient?.refresh();
   textReviewerClient?.refresh();
   const unavailable=legacyOperationUnavailable();
@@ -318,6 +323,7 @@ window.onmessage = event => {
   if (figmaAuditClient?.accept(data)) return;
   if (layerNamesClient?.accept(data)) return;
   if (reglyphClient?.accept(data)) return;
+  if (glassurClient?.accept(data)) return;
   if (landingUi?.accept(data)) return;
   if(contractFocusClient.accept(data)){controls();return;}
   if (data.type === 'selection') { statisticsUserName=typeof data.statisticsUserName==='string'?data.statisticsUserName:null; taskPassportClient?.selection(data); textReviewerClient?.selection(data); patternAuditClient?.selection(data); figmaAuditClient?.selection(data); layerNamesClient?.selection(data); reglyphClient?.selection(data); documentAuditClient.selection(data); if(currentPageId&&data.pageId&&currentPageId!==data.pageId){v3Client.invalidate();markContractStale();}currentPageId=data.pageId||currentPageId; validSelection = data.valid===true; $('selection').dataset.validSelection = String(validSelection); $('selection').textContent = validSelection ? data.name || 'Выбранная область' : 'Выделите область или слои с компонентами'; }
@@ -340,7 +346,7 @@ window.onmessage = event => {
 
 controls();
 send({ type: 'ready' });
-landingUi=require('./landing/ui').mountLanding({root:$('generation-panel'),send,beforeOperation:compatibility.ensure,isVisible:()=>designCheck.getState().mode==='generation'&&!designCheck.getState().chat.open,readPlatform:()=>designCheck.getState().settings.pickerLabel,isUnavailable:()=>busy||Boolean(v3Client?.busy())||Boolean(figmaAuditClient?.busy())||Boolean(patternAuditClient?.busy())||Boolean(taskPassportClient?.busy())||contractFocusClient.busy()||Boolean(reglyphClient?.busy())||Boolean(layerNamesClient?.busy())||designCheck.getState().documentAction.busy||['loading','cancelling'].includes(designCheck.getState().documentAudit.status),onBusy:value=>{generationBusy=value;controls();}});
+landingUi=require('./landing/ui').mountLanding({root:$('generation-panel'),send,beforeOperation:compatibility.ensure,isVisible:()=>designCheck.getState().mode==='generation'&&!designCheck.getState().chat.open,readPlatform:()=>designCheck.getState().settings.pickerLabel,isUnavailable:()=>busy||Boolean(v3Client?.busy())||Boolean(figmaAuditClient?.busy())||Boolean(patternAuditClient?.busy())||Boolean(taskPassportClient?.busy())||Boolean(textReviewerClient?.busy())||contractFocusClient.busy()||Boolean(reglyphClient?.busy())||Boolean(glassurClient?.busy())||Boolean(layerNamesClient?.busy())||designCheck.getState().documentAction.busy||['loading','cancelling'].includes(designCheck.getState().documentAudit.status),onBusy:value=>{generationBusy=value;controls();}});
 async function readContractData() {
   const [auditData,generation] = await Promise.allSettled([v3Client.readData(),contractData.read()]);
   const state = v3Client.getState();
@@ -351,7 +357,7 @@ async function readContractData() {
     auditDataError:auditData.status==='rejected'?'Данные проверки текстов в Proxy недоступны.':'',
   });
 }
-mountDesignCheck($('design-check-root'), designCheck, { setup: $('legacy-setup'), audit: $('result'), auditDiagnostics: $('audit-diagnostics'), generation: $('generation-panel') }, { v3Client, readContractData, resizeWindow, skillsClient: layerNamesClient, reglyphClient, figmaAuditClient, patternAuditClient, taskPassportClient, textReviewerClient, statisticsClient:tokenJournalClient, auditStatisticsClient });
+mountDesignCheck($('design-check-root'), designCheck, { setup: $('legacy-setup'), audit: $('result'), auditDiagnostics: $('audit-diagnostics'), generation: $('generation-panel') }, { v3Client, readContractData, resizeWindow, skillsClient: layerNamesClient, reglyphClient, glassurClient, figmaAuditClient, patternAuditClient, taskPassportClient, textReviewerClient, statisticsClient:tokenJournalClient, auditStatisticsClient });
 void designCheck.restorePreferences();
 designCheck.subscribe(()=>landingUi?.refresh());
 window.addEventListener('pagehide',()=>{v3Client.close();landingUi?.close();taskPassportClient?.cancel();textReviewerClient?.cancel();});

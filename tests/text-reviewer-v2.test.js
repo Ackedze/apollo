@@ -3,7 +3,7 @@ const {createHash}=require('node:crypto');
 const p=require('../src/skills/text-reviewer/protocol');
 const {captureReview,createTextReviewerBridge}=require('../src/skills/text-reviewer/native');
 const {createTextReviewerClient}=require('../src/skills/text-reviewer/client');
-const {createTaskPassportBridge}=require('../src/skills/task-passport/native');
+const {captureFlow,createTaskPassportBridge}=require('../src/skills/task-passport/native');
 const {WIRE_V2:passportWire,EDITORIAL_FIELDS}=require('../src/skills/task-passport/protocol');
 
 const {WIRE,WIRE_V2,NS}=p;
@@ -116,6 +116,34 @@ test('v2 proves exact raw text and current native Passport evidence across selec
   const spanish=frame.children[0].children.find(n=>n.name==='Паспорт').children.find(n=>n.getSharedPluginData(NS,'review-field')==='goal');
   spanish.characters='Ручное изменение формулировки';
   assert.equal(captureReview(f.api,WIRE_V2,'ab',hash).data.passportEvidence,null);
+});
+
+test('Reviewer captures screenshots and saves results for 25 screens while Passport keeps its own limit',async()=>{
+  const f=scene(), passportFrame=await passport(f);
+  const screens=[f.first,f.second];
+  for(let i=3;i<=25;i++){
+    const frame=f.api.createFrame();
+    frame.name='Экран '+i;
+    frame.absoluteBoundingBox.x=i*500;
+    const layer=f.api.createText();
+    layer.characters='Текст экрана '+i;
+    frame.appendChild(layer);
+    screens.push(frame);
+  }
+  f.page.selection=screens;
+  assert.throws(()=>captureFlow(f.api),/TASK_PASSPORT_CAPTURE_LIMIT/);
+  f.page.selection=[passportFrame,...screens];
+
+  const call=rpc(createTextReviewerBridge,f.api,'text-reviewer-request');
+  const captured=await call('capture',{platform:'ab'});
+  assert.equal(captured.error,undefined);
+  const {captureId,data}=captured.result;
+  assert.equal(data.scope.screenIds.length,25);
+  assert.equal(data.screens.length,25);
+  assert.ok(data.screens.every(screen=>screen.image==='data:image/png;base64,AQ=='));
+  const result=results(data.screens);
+  assert.equal(p.resultValid(result),true);
+  assert.ok((await call('save',{platform:'ab',captureId,result})).result.frameId);
 });
 
 test('UX Writer evidence requires the exact source pin and distinguishes edits, partial coverage and different area/release',()=>{

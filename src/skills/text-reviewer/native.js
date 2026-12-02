@@ -1,7 +1,7 @@
 const {captureFlow,readPassportEditorialContext} = require('../task-passport/native');
 const {boundedRead,parallel} = require('../../document-audit/reads');
 const p = require('./protocol');
-const {NS,TYPE,MAX_SCREENS,clean} = p;
+const {NS,TYPE,clean} = p;
 const BODY = 'apollo-text-review-body-v1';
 const BODY_V2 = 'apollo-text-review-body-v2';
 const otherReviewTypes = new Set([TYPE,'text-review','text-review-summary','text-review-screen']);
@@ -84,7 +84,6 @@ function captureReview(api,version=p.WIRE,platform,hash) {
   if (!selection.length) return {status:'selection'};
   const isV2 = version === p.WIRE_V2;
   const capture = captureFlow(api,{selection,review:true,rawReview:isV2});
-  if (capture.screenIds.length > MAX_SCREENS) fix('TEXT_REVIEWER_CAPTURE_LIMIT');
   const ids = capture.screenIds.slice().sort();
   const candidates = explicitly.length ? explicitly : page.children.filter(n => {
     if (!passportNode(n) || !visible(n)) return false;

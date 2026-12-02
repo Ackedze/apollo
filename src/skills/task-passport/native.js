@@ -61,7 +61,7 @@ function captureFlow(api, {selection = api.currentPage.selection, review = false
   }
   for (const root of roots) findScreens(root,roots.length === 1);
   if (!frames.length) fail('TASK_PASSPORT_SELECTION_REQUIRED');
-  if (frames.length > 24 || notes.length > 40) fail('TASK_PASSPORT_CAPTURE_LIMIT');
+  if ((!review && frames.length > 24) || notes.length > 40) fail('TASK_PASSPORT_CAPTURE_LIMIT');
   const ordered = bounds(frames).map((b,i) => ({node:frames[i], b}))
     .sort((a,b) => a.b.x+a.b.y-b.b.x-b.b.y || a.node.id.localeCompare(b.node.id));
   const screens = [], reactions = [], reviewTexts = new Map(), rawReviewTexts = rawReview ? new Map() : null;

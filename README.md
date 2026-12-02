@@ -2,10 +2,11 @@
 
 В исходниках Apollo 0.4.22 добавлены «Паспорт задачи» v2, группировка подтверждённых механических правок UX Writer, экран «Все ошибки исправлены» и Text Reviewer v2 с отдельными проверками готовности и решением редактора `pending`. История v1 сохраняется. Для редакторских возможностей v2 нужны совместимый Proxy 1.4.63 и данные `1.4.63-data.20261201.1`. После изменения текста для Text Reviewer нужен свежий прогон UX Writer.
 
-Текущая поставка — [Apollo 0.4.21](https://github.com/Ackedze/apollo/releases/tag/v0.4.21),
-[Apollo Proxy 1.4.62](https://github.com/Ackedze/apollo-proxy/releases/tag/v1.4.62)
-и [данные 1.4.61-data.20261130.1](https://github.com/Ackedze/design-system_ab/releases/tag/apollo-data-1.4.61-data.20261130.1).
-Скачайте `Apollo-Figma-0.4.21.zip` из релиза Apollo, распакуйте и импортируйте
+Текущая поставка — [Apollo 0.4.24](https://github.com/Ackedze/apollo/releases/tag/v0.4.24),
+[Apollo Proxy 1.4.66](https://github.com/Ackedze/apollo-proxy/releases/tag/v1.4.66)
+и [данные 1.4.64-data.20261202.1](https://github.com/Ackedze/design-system_ab/releases/tag/apollo-data-1.4.64-data.20261202.1).
+[Что изменилось в Apollo 0.4.24](docs/release-notes/0.4.24.md). Скачайте
+`Apollo-Figma-0.4.24.zip` из релиза Apollo, распакуйте и импортируйте
 `manifest.json` как development plugin в Figma. В ApolloProxyControl выберите
 «Проверить обновления», чтобы получить совместимую версию Proxy.
 
@@ -268,6 +269,8 @@ ApolloProxyControl с включённым OpenRouter. Миниапп подтв
 В «Тулзах» откройте «Редакторское ревью». Выделите флоу с привязанным паспортом
 задачи или выделите паспорт вместе с экранами. Для запуска нужен совместимый
 Apollo Proxy с пакетом навыка `text-reviewer` и включённым OpenRouter.
+Размер флоу для одного ревью ограничен объёмом данных. На скриншоты
+отведено до 8 МиБ суммарно и до 2 МиБ на экран.
 Подтвердите отправку данных в миниаппе. В результате доступны вердикт,
 покрытие паспорта и рекомендации по экранам. Можно скачать CSV или сохранить
 ревью рядом с флоу. Повторный прогон сравнивается с последним сохранённым

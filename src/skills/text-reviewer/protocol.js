@@ -9,7 +9,6 @@ const LABELS = {
 };
 const REQUIRED = ['task_type','origin','goal','action','required_copy'];
 const TYPE = 'apollo-text-review';
-const MAX_SCREENS = 12;
 const clean = value => typeof value === 'string' ? value.replace(/\s+/gu,' ').trim() : '';
 const labels = new Map(Object.entries(LABELS).map(([key,label]) => [label,key]));
 labels.set('Новая фича или доработка','task_type');
@@ -37,14 +36,14 @@ const scopeKeys = ['fileKey','pageId','screenIds','scopeRevision'];
 
 function scopeValid(scope) {
   return !!(exact(scope,scopeKeys) && (scope.fileKey === null || id(scope.fileKey)) && id(scope.pageId) &&
-    array(scope.screenIds,MAX_SCREENS,id) && scope.screenIds.length > 0 &&
+    Array.isArray(scope.screenIds) && scope.screenIds.length > 0 && scope.screenIds.every(id) &&
     scope.screenIds.every((value,index) => !index || scope.screenIds[index-1] < value) && sha(scope.scopeRevision));
 }
 
 function reviewScope(capture, platform, hash, capturedFacts) {
   if (!['ab','abm'].includes(platform) || !capture?.rawReviewTexts) return null;
   const screenIds = capture.screenIds.slice().sort(), seen = new Set(), rows = [];
-  if (!screenIds.length || screenIds.length > MAX_SCREENS) return null;
+  if (!screenIds.length) return null;
   let chars = 0;
   for (const screenId of screenIds) {
     const layerTexts = capture.rawReviewTexts.get(screenId);
@@ -167,11 +166,12 @@ function resultValid(result) {
     'reviewRevision','history']) || !string(result.version,35) || !string(result.model,140) ||
     !sha(result.releaseId) || !sha(result.inputHash))) return false;
   if ((!v2 && (result?.schemaVersion !== WIRE || !branded(result.verdict,VERDICTS))) || !positive(result.run) || !string(result.name,240) ||
-      !string(result.date,32) || !array(result.screens,MAX_SCREENS,s => s && string(s.id,160) && string(s.name,240)) || !result.screens.length) return false;
+      !string(result.date,32) || !Array.isArray(result.screens) || !result.screens.length ||
+      !result.screens.every(s => s && string(s.id,160) && string(s.name,240))) return false;
   const screens = new Set(result.screens.map(s => s.id));
   return screens.size === result.screens.length && historyValid(result.history,screens) && result.history.run === result.run &&
     (v2 ? result.history.version === 2 && routingValid(result) : result.history.version === 1) &&
-    array(result.gaps,160,gap => string(gap)) && (result.hub === null || string(result.hub,200)) &&
+    array(result.gaps,result.screens.length+160,gap => string(gap)) && (result.hub === null || string(result.hub,200)) &&
     ['red','yellow','nonText'].every(key => nonnegative(result.counts?.[key])) &&
     array(result.toFastTrack,5,x => x && screens.has(x.screenId) && string(x.issue,1000)) &&
     array(result.coverage,75,x => x && (x.screenId === null || screens.has(x.screenId)) && string(x.requirementId,160) &&
@@ -210,6 +210,6 @@ function reviewCsv(result) {
   return '\ufeff'+rows.map(row => row.map(value => '"'+(/^[\t\r\n]|^\s*[=+\-@]/u.test(value)?"'"+value:value).replace(/"/g,'""')+'"').join(',')).join('\r\n');
 }
 
-module.exports = {WIRE,WIRE_V2,NS,TYPE,LABELS,REQUIRED,MAX_SCREENS,VERDICTS,SIGNALS,HOW,CHANGES,COVERAGE,
+module.exports = {WIRE,WIRE_V2,NS,TYPE,LABELS,REQUIRED,VERDICTS,SIGNALS,HOW,CHANGES,COVERAGE,
   RECOMMENDATIONS,DECISIONS,GATE_LABELS,clean,fieldForLabel,historyValid,historyEntry,historyLabel,historyExtends,resultValid,reviewCsv,
   readinessLabel,stopped,passedGate,scopeValid,reviewScope,uxWriterEvidence};

@@ -19,7 +19,7 @@ const messages = {
   TEXT_REVIEWER_APPROVAL_INCOMPATIBLE:'Обновите миниапп Apollo Proxy до версии с редакторским ревью.',
   TEXT_REVIEWER_DATA_REQUIRED:'В Proxy нужен пакет данных с редакторским ревью.',
   TEXT_REVIEWER_DATA_CHANGED:'Данные Proxy изменились. Запустите ревью заново.',
-  TEXT_REVIEWER_CAPTURE_LIMIT:'В выделении слишком много данных. Выберите до 12 экранов.',
+  TEXT_REVIEWER_CAPTURE_LIMIT:'В выделении слишком много данных для одного ревью. Выберите меньшую часть флоу.',
   TEXT_REVIEWER_IMAGE_LIMIT:'Скриншоты слишком большие. Уменьшите выделение.',
   TEXT_REVIEWER_CAPTURE_FAILED:'Не удалось прочитать выделение или получить скриншоты.',
   TEXT_REVIEWER_SELECTION_REQUIRED:'Выделите секцию, группу или экраны вместе с паспортом задачи.',

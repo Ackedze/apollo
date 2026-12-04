@@ -3,12 +3,18 @@ const {id}=require('./transport');
 const {readComponentTimings}=require('./component-timings');
 const VERSION='apollo.v3-audit-trace.v1',MAX_EVENTS=64,MAX_SESSIONS=4;
 const word=v=>typeof v==='string'&&/^[a-z][-a-z]{0,79}$/.test(v);
+const readPhases=new Set(['initial-capture','pre-use-verification','final-verification','notification-check','operation-check']);
+const propertyCategories=new Set(['identity-context','visibility','root-dimensions','child-identifiers','text-properties','instance-properties','component-properties','node-evidence','child-names','serialization']);
+const errorClasses=new Set(['access-denied','not-found-or-unpublished','timeout','network','invalid-response','cancelled','unavailable','unknown']);
 const count=v=>Number.isSafeInteger(v)&&v>=0;
 function event(value){
  if(!value||!word(value.event)||!count(value.sequence)||!Number.isFinite(value.elapsedMs)||value.elapsedMs<0)return null;
  const out={sequence:value.sequence,elapsedMs:value.elapsedMs,event:value.event};
  if(value.event==='operation-phase-end'&&Number.isFinite(value.durationMs)&&value.durationMs>=0)out.durationMs=value.durationMs;
  for(const key of ['stage','reason','outcome','resource','callsite'])if(word(value[key]))out[key]=value[key];
+ if(readPhases.has(value.readPhase))out.readPhase=value.readPhase;
+ if(propertyCategories.has(value.propertyCategory))out.propertyCategory=value.propertyCategory;
+ if(errorClasses.has(value.errorClass))out.errorClass=value.errorClass;
  if(typeof value.code==='string'&&/^AUDIT_[A-Z_]{1,80}$/.test(value.code))out.code=value.code;
  for(const key of ['nodeId','dataRequestId'])if(typeof value[key]==='string')out[key]=value[key].slice(0,200);
  for(const key of ['dataId','assetId'])if(typeof value[key]==='string'&&/^[a-f0-9]{64}$/.test(value[key]))out[key]=value[key];

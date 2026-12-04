@@ -50,6 +50,39 @@ test('text verification rejects an edit made while component identity is pending
  assert.equal(proof.diagnostic().nodeId,f.child.id);
  assert.deepEqual(proof.diagnostic().fields,['characters']);
 });
+test('text unreadable diagnostics distinguish initial and final reads without retaining content',async()=>{
+ const {createV3SourceObservation}=load('source-observation.ts');
+ const privateText='PRIVATE_TEXT_SENTINEL',privateName='PRIVATE_LAYER_SENTINEL',privateError='PRIVATE_EXCEPTION_SENTINEL';
+ for(const phase of ['initial-capture','final-verification']){
+  const f=scene();f.child.type='TEXT';f.child.name=privateName;
+  let unreadable=phase==='initial-capture',initialFailure=true;
+  Object.defineProperty(f.child,'characters',{configurable:true,get(){
+   if(unreadable&&(phase!=='initial-capture'||initialFailure)){
+    initialFailure=false;throw Error(privateError+' '+privateText);
+   }
+   return privateText;
+  }});
+  const proof=createV3SourceObservation('texts');
+  await proof.prepare([f.root],()=>{},false);
+  if(phase==='final-verification')unreadable=true;
+  await assert.rejects(proof.verify(()=>{}),/AUDIT_SOURCE_CHANGED/);
+  const diagnostic=proof.diagnostic(),serialized=JSON.stringify(diagnostic);
+  assert.equal(diagnostic.reason,'node-unreadable');
+  assert.equal(diagnostic.readPhase,phase);
+  assert.equal(diagnostic.propertyCategory,'text-properties');
+  assert.equal(diagnostic.errorClass,'unknown');
+  assert.equal(serialized.includes(privateText),false);
+  assert.equal(serialized.includes(privateName),false);
+  assert.equal(serialized.includes(privateError),false);
+ }
+ const unchanged=createV3SourceObservation('texts'),f=scene();f.child.type='TEXT';f.child.characters='safe';
+ await unchanged.prepare([f.root],()=>{},false);
+ await unchanged.verify(()=>{});
+ assert.equal(unchanged.diagnostic(),null);
+ f.child.characters='changed';
+ await assert.rejects(unchanged.verify(()=>{}),/AUDIT_SOURCE_CHANGED/);
+ assert.equal(unchanged.diagnostic().reason,'observed-facts-changed');
+});
 test('same-value native property notifications are redundant; actual fields, topology and unknown events still refuse',async()=>{
  const {createV3SourceObservation}=load('source-observation.ts'),f=scene(),proof=createV3SourceObservation();await proof.prepare([f.root],()=>{});
  assert.equal(await proof.unchanged(event(f.child)),true);f.child.width=32;assert.equal(await proof.unchanged(event(f.child)),false);await assert.rejects(proof.verify(()=>{}),/AUDIT_SOURCE_CHANGED/);f.child.width=24;

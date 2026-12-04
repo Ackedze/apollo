@@ -57,6 +57,59 @@ for(const scopeName of ['', ' \t '])test('native text capture allows unnamed sco
  const changed=await until(message=>message.requestId==='changed');
  assert.equal(changed.code,'AUDIT_SOURCE_CHANGED');
 });
+test('native text capture reports safe unreadable phases and never publishes an unverified result',async t=>{
+ const path=require('node:path'),crypto=require('node:crypto'),esbuild=require('esbuild');
+ const built=esbuild.buildSync({entryPoints:[path.join(__dirname,'../src/v3-audit/native-port.ts')],bundle:true,write:false,platform:'node',format:'cjs',supported:{'object-rest-spread':false}});
+ const mod={exports:{}};new Function('require','module','exports',built.outputFiles[0].text)(require,mod,mod.exports);
+ const protocol=require('../src/v3-audit/protocol'),bridge=require('../src/v3-audit/transport'),fileId='a'.repeat(64),url='https://ackedze.github.io/design-system_ab/policy.json';
+ const body={schemaVersion:protocol.SCHEMA,entryUrl:url,policyFileId:fileId,files:[{id:fileId,sha256:'b'.repeat(64),bytes:10,urls:[url]}]};
+ const manifest=Object.assign({dataId:crypto.createHash('sha256').update(protocol.canonical(body)).digest('hex')},body);
+ const privateText='PRIVATE_TEXT_SENTINEL',privateName='PRIVATE_LAYER_SENTINEL',privateError='PRIVATE_EXCEPTION_SENTINEL';
+ for(const phase of ['initial-capture','final-verification']){
+  const page={id:'page',type:'PAGE',name:'Page',children:[]};
+  const main={id:'main',type:'COMPONENT',name:privateName,key:'c'.repeat(40),remote:true,parent:page,children:[]};
+  const instance={id:'instance',type:'INSTANCE',name:privateName,visible:true,componentProperties:{},parent:page,children:[],getMainComponentAsync:async()=>{
+   if(phase==='final-verification')unreadable=true;
+   return main;
+  }};
+  let unreadable=phase==='initial-capture',firstFailure=true;
+  const text={id:'text',type:'TEXT',name:privateName,visible:true,opacity:1,parent:instance};
+  Object.defineProperty(text,'characters',{get(){
+   if(unreadable&&(phase!=='initial-capture'||firstFailure)){
+    firstFailure=false;throw Error(privateError+' '+privateText);
+   }
+   return privateText;
+  }});
+  instance.children=[text];page.children=[instance,main];page.selection=[instance];
+  globalThis.figma={currentPage:page,root:{name:privateName},fileKey:'fixture',editorType:'figma',mixed:Symbol('mixed'),
+   getNodeByIdAsync:async id=>[page,instance,text,main].find(node=>node.id===id),viewport:{scrollAndZoomIntoView(){}}};
+  const messages=[];let port;
+  port=mod.exports.createV3NativePort({pluginVersion:'test',readRevision:()=>0,isUnavailable:()=>false,canMutate:()=>false,onBusy(){},onMutation(){},post(message){
+   messages.push(message);
+   if(message.type==='v3-audit-data-request')queueMicrotask(()=>port.accept(Object.assign({type:'v3-audit-data-response',schemaVersion:bridge.VERSION,requestId:message.requestId,ownerRequestId:message.ownerRequestId},{result:manifest})));
+  }});
+  try{
+   port.accept({type:'v3-audit-run',schemaVersion:bridge.BRIDGE,requestId:'unreadable-'+phase,kind:'texts',channel:'Desktop',pageType:null,shellAuditEnabled:false});
+   const deadline=Date.now()+4000;
+   while(!messages.some(message=>['v3-audit-result','v3-audit-error'].includes(message.type))){assert(Date.now()<deadline,'native text capture did not finish');await new Promise(setImmediate);}
+   const terminal=messages.find(message=>['v3-audit-result','v3-audit-error'].includes(message.type));
+   assert.equal(terminal.type,'v3-audit-error');
+   assert.equal(terminal.code,'AUDIT_SOURCE_CHANGED');
+   assert.equal(terminal.sourceChange.reason,'node-unreadable');
+   assert.equal(terminal.sourceChange.readPhase,phase);
+   assert.equal(terminal.sourceChange.propertyCategory,'text-properties');
+   assert.equal(terminal.sourceChange.errorClass,'unknown');
+   assert.equal(terminal.trace.firstFailure.readPhase,phase);
+   assert.equal(terminal.trace.firstFailure.propertyCategory,'text-properties');
+   assert.equal(messages.some(message=>message.type==='v3-audit-result'),false);
+   assert.equal(terminal.trace.events.some(event=>event.event==='publish-ready'),false);
+   const safeTrace=JSON.stringify({sourceChange:terminal.sourceChange,trace:terminal.trace});
+   assert.equal(safeTrace.includes(privateText),false);
+   assert.equal(safeTrace.includes(privateName),false);
+   assert.equal(safeTrace.includes(privateError),false);
+  }finally{port.close();delete globalThis.figma;}
+ }
+});
 test('native text capture preserves path segments and checks sibling uniqueness outside the selection', async () => {
  const path=require('node:path'),esbuild=require('esbuild');
  const built=esbuild.buildSync({

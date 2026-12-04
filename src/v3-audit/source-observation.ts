@@ -7,6 +7,8 @@ type Observation={node:BaseNode;value:string|null;fields:Set<string>;identity:st
 type Impact=Map<string,ReadonlySet<string>|null>;
 const contextFields=['id','type','removed','parent','visible','explicitVariableModes','resolvedVariableModes','componentProperties','variantProperties','key','remote','detachedInfo','mainComponent'];
 type ObservationChange={reason:string;nodeId:string;fields:string[]};
+type ReadPhase='initial-capture'|'pre-use-verification'|'final-verification'|'notification-check'|'operation-check';
+type PropertyCategory='identity-context'|'visibility'|'root-dimensions'|'child-identifiers'|'text-properties'|'instance-properties'|'component-properties'|'node-evidence'|'child-names'|'serialization';
 const explicitModeContext=contextFields.filter(field=>field!=='resolvedVariableModes');
 const typographyFields=explicitModeContext.concat([
  'textStyleId','characters','fontName','fontSize','fontWeight','lineHeight','letterSpacing','openTypeFeatures',
@@ -103,25 +105,48 @@ export function createV3SourceObservation(kind:'components'|'texts'='components'
  let queuedChangeCount=0,captureNotificationsOverflow=false;
  const ownPaintChanges=new Map<string,Set<string>>();
  function refuse(reason:string,nodeId?:string,fields:string[]=[]){if(!diagnostic)diagnostic={reason,nodeId:nodeId?.slice(0,200),fields:fields.slice(0,32).map(field=>String(field).slice(0,80))};return false;}
- function textEvidence(node:BaseNode):Record<string,unknown>{
+ function textEvidence(node:BaseNode,setCategory:(category:PropertyCategory)=>void):Record<string,unknown>{
+  setCategory('identity-context');
   const value:Record<string,unknown>={id:node.id,type:node.type,name:node.name,removed:!!node.removed,parent:node.parent?.id??null};
   if(node.removed||node.type==='PAGE'||node.type==='DOCUMENT')return value;
+  setCategory('visibility');
   if('visible'in node)value.visible=node.visible;
   if('opacity'in node)value.opacity=node.opacity;
+  setCategory('root-dimensions');
   if(textRoots.has(node.id)&&'width'in node)value.width=node.width;
+  setCategory('child-identifiers');
   if('children'in node)value.children=Array.from(node.children,child=>child.id);
+  setCategory('text-properties');
   if(node.type==='TEXT'){value.characters=node.characters;value.autoRename=node.autoRename;value.componentPropertyReferences=node.componentPropertyReferences;}
+  setCategory('instance-properties');
   if(node.type==='INSTANCE')value.componentProperties=Object.entries(node.componentProperties).sort(([a],[b])=>a.localeCompare(b)).map(([key,property])=>[key,String(property.value)]);
+  setCategory('component-properties');
   if(node.type==='COMPONENT'){value.key=node.key;value.variantProperties=Object.entries(node.variantProperties??{}).sort(([a],[b])=>a.localeCompare(b));}
   return value;
  }
- function read(node:BaseNode,children?:readonly SceneNode[]){try{const value=textOnly?textEvidence(node):nodeEvidence(node,children);return{value:JSON.stringify(value),fields:new Set<string>(Object.keys(value)),visible:typeof value.visible==='boolean'?value.visible:undefined,text:typeof value.characters==='string'?value.characters:undefined};}catch{return{value:null,fields:new Set<string>()};}}
- function childNames(node:BaseNode):readonly string[]{
-  if(node.type==='PAGE'||node.type==='DOCUMENT'||!('children' in node))return [];
-  return node.children.map(child=>child.name);
+ function noteReadFailure(node:BaseNode,phase:ReadPhase,category:PropertyCategory,error:unknown){
+  if(!textOnly||diagnostic)return;
+  let nodeId:string|undefined;try{nodeId=typeof node.id==='string'?node.id.slice(0,200):undefined;}catch{}
+  let errorClass='unknown';try{errorClass=readFailureReason(error);}catch{}
+  diagnostic={reason:'node-unreadable',nodeId,fields:[],readPhase:phase,propertyCategory:category,errorClass};
  }
- function observationChange(record:Observation,fields:readonly string[]|null=null):ObservationChange|null{
-  const nodeId=record.node.id,current=read(record.node).value;
+ function read(node:BaseNode,children?:readonly SceneNode[],phase:ReadPhase='notification-check'){
+  let category:PropertyCategory=textOnly?'identity-context':'node-evidence';
+  try{
+   const value=textOnly?textEvidence(node,next=>{category=next;}):nodeEvidence(node,children);
+   category='serialization';
+   const serialized=JSON.stringify(value);
+   return{value:serialized,fields:new Set<string>(Object.keys(value)),visible:typeof value.visible==='boolean'?value.visible:undefined,text:typeof value.characters==='string'?value.characters:undefined};
+  }catch(error){noteReadFailure(node,phase,category,error);return{value:null,fields:new Set<string>()};}
+ }
+ function childNames(node:BaseNode,phase:ReadPhase='notification-check'):readonly string[]{
+  try{
+   if(node.type==='PAGE'||node.type==='DOCUMENT'||!('children' in node))return [];
+   return node.children.map(child=>child.name);
+  }catch(error){noteReadFailure(node,phase,'child-names',error);throw error;}
+ }
+ function observationChange(record:Observation,fields:readonly string[]|null=null,phase:ReadPhase='notification-check'):ObservationChange|null{
+  const nodeId=record.node.id,current=read(record.node,undefined,phase).value;
   if(record.value===null||current===null)return {reason:'node-unreadable',nodeId,fields:[]};
   if(current!==record.value){
    const before=JSON.parse(record.value),after=JSON.parse(current);
@@ -131,13 +156,13 @@ export function createV3SourceObservation(kind:'components'|'texts'='components'
   }
   if(fields||!record.childNames)return null;
   try{
-   const names=childNames(record.node),captured=record.childNames;
+   const names=childNames(record.node,phase),captured=record.childNames;
    if(names.length===captured.length&&names.every((name,index)=>name===captured[index]))return null;
    return {reason:'observed-facts-changed',nodeId,fields:['childNames']};
   }catch{return {reason:'node-unreadable',nodeId,fields:['childNames']};}
  }
- function stable(record:Observation){
-  const change=observationChange(record);
+ function stable(record:Observation,phase:ReadPhase='notification-check'){
+  const change=observationChange(record,null,phase);
   return change?refuse(change.reason,change.nodeId,change.fields):true;
  }
  function inspectMainComponent(main:ComponentNode|null,requireKey=false):{instance:{main:ComponentNode;identity:string}|null;issue?:string}{
@@ -176,7 +201,7 @@ export function createV3SourceObservation(kind:'components'|'texts'='components'
   return JSON.stringify(Array.from(rows).filter(([,fields])=>fields.length).sort(([a],[b])=>a.localeCompare(b)));
  }
  async function recordPaintChange(id:string,field:'fill'|'stroke',preimage:string|undefined,gradientStop:boolean,variable:Variable,guard:()=>void){
-  const record=nodes.get(id),current=record&&read(record.node);
+  const record=nodes.get(id),current=record&&read(record.node,undefined,'operation-check');
   if(!record?.value||!current?.value)throw Error('AUDIT_SOURCE_CHANGED');
   const paint=field==='fill'?'fills':'strokes';
   const style=field==='fill'?'fillStyleId':'strokeStyleId';
@@ -193,7 +218,7 @@ export function createV3SourceObservation(kind:'components'|'texts'='components'
    if(added.size===1&&added.has(variableCollectionId))fields.add('resolvedVariableModes');
    else if(added.size){
     const proven=await provesPaintModeAdditions(variable,afterModes,added,guard);guard();
-    const change=observationChange(Object.assign({},record,{value:current.value,childNames:undefined}));
+    const change=observationChange(Object.assign({},record,{value:current.value,childNames:undefined}),null,'operation-check');
     if(change){refuse(change.reason,change.nodeId,change.fields);throw Error('AUDIT_SOURCE_CHANGED');}
     if(proven)fields.add('resolvedVariableModes');
    }
@@ -304,7 +329,7 @@ export function createV3SourceObservation(kind:'components'|'texts'='components'
    if(record.identity===null||current===null)return refuse('identity-unavailable',record.node.id);
    if(current!==record.identity)return refuse('main-component-changed',record.node.id);
   }
-  return Array.from(records.keys()).every(stable);
+  return Array.from(records.keys()).every(record=>stable(record));
  }
  function knownOutside(change:NodeChange):boolean{
   if(!change.node||change.node.removed||nodes.has(change.id)||hidden.has(change.id)||excluded.has(change.id))return false;
@@ -371,7 +396,7 @@ export function createV3SourceObservation(kind:'components'|'texts'='components'
   }
   const capturedNames=record.childNames;
   if(includeChildNames&&capturedNames)try{
-   const names=childNames(record.node);
+   const names=childNames(record.node,'operation-check');
    if(names.length!==capturedNames.length||names.some((name,index)=>name!==capturedNames[index]))fields.add('childNames');
   }catch{return null;}
   return fields;
@@ -460,17 +485,17 @@ export function createV3SourceObservation(kind:'components'|'texts'='components'
    },
   };
  }
- function assertTextCurrent(guard:()=>void){
+ function assertTextCurrent(guard:()=>void,phase:ReadPhase='operation-check'){
   if(!textOnly)throw Error('AUDIT_ACTION_UNAVAILABLE');
-  for(const record of nodes.values()){guard();if(!stable(record))throw Error('AUDIT_SOURCE_CHANGED');}
+  for(const record of nodes.values()){guard();if(!stable(record,phase))throw Error('AUDIT_SOURCE_CHANGED');}
   guard();
  }
- async function verify(guard:()=>void){
+ async function verify(guard:()=>void,phase:ReadPhase='final-verification'){
   const checkpoint=createCooperativeYield(guard);
   if(textOnly){
    const instances:Observation[]=[];
    for(const record of nodes.values()){
-    await checkpoint();if(!stable(record))throw Error('AUDIT_SOURCE_CHANGED');
+    await checkpoint();if(!stable(record,phase))throw Error('AUDIT_SOURCE_CHANGED');
     if(record.mainCaptured)instances.push(record);
    }
    await forEachWithConcurrency(instances,8,async record=>{
@@ -478,10 +503,10 @@ export function createV3SourceObservation(kind:'components'|'texts'='components'
     if(current!==record.identity){refuse('main-component-changed',record.node.id);throw Error('AUDIT_SOURCE_CHANGED');}
    });
    // Text can change during a native lookup before Figma delivers nodechange.
-   assertTextCurrent(guard);return;
+   assertTextCurrent(guard,phase);return;
   }
   for(const record of nodes.values()){
-   await checkpoint();if(record.value!==null&&!stable(record))throw Error('AUDIT_SOURCE_CHANGED');
+   await checkpoint();if(record.value!==null&&!stable(record,phase))throw Error('AUDIT_SOURCE_CHANGED');
    if(record.node.type==='INSTANCE'&&record.identity!==null){const current=(await readInstance(record.node))?.identity??null;guard();if(current!==record.identity){refuse(current===null?'identity-unavailable':'main-component-changed',record.node.id);throw Error('AUDIT_SOURCE_CHANGED');}}
   }
   guard();
@@ -495,7 +520,7 @@ export function createV3SourceObservation(kind:'components'|'texts'='components'
   getChildNames(node){
    const record=nodes.get(node.id);
    if(!record)throw Error('AUDIT_SOURCE_CHANGED');
-   record.childNames??=childNames(node);
+   record.childNames??=childNames(node,'initial-capture');
    return record.childNames;
   },
   isVisible(node){return !hidden.has(node.id)&&!excluded.has(node.id)&&(nodes.get(node.id)?.visible??node.visible!==false);},
@@ -506,7 +531,7 @@ export function createV3SourceObservation(kind:'components'|'texts'='components'
  return{
   unchanged,verify,snapshot,assertTextCurrent,assertNodeCurrent,recordPaintChange,recordTextChanges,queueCaptureChange,finishCapture,impacts,dependencies,diagnostic:()=>diagnostic,
   observedNode(id:string){return nodes.get(id)?.node;},
-  paintPreimage(id:string){const node=nodes.get(id)?.node;return node?read(node).value:null;},
+  paintPreimage(id:string){const node=nodes.get(id)?.node;return node?read(node,undefined,'operation-check').value:null;},
   async beginTraversal(roots:SceneNode[],guard:()=>void,isSharedKey?:(key:string)=>boolean,readMain?:(node:InstanceNode)=>Promise<ComponentNode|null>){
    traversalCapture=true;
    const checkpoint=createCooperativeYield(guard,undefined,designTraversalBudget);
@@ -545,7 +570,7 @@ export function createV3SourceObservation(kind:'components'|'texts'='components'
    async function capture(node:BaseNode){
     if(nodes.has(node.id))return;
     const children=node.type!=='PAGE'&&node.type!=='DOCUMENT'&&'children'in node?Array.from(node.children):undefined;
-    const record:Observation=Object.assign({node,children,identity:null,main:null},read(node,children));
+    const record:Observation=Object.assign({node,children,identity:null,main:null},read(node,children,'initial-capture'));
     nodes.set(node.id,record);
     if(node.type==='INSTANCE'){
      const {instance,issue}=await main(node);guard();
@@ -617,7 +642,7 @@ export function createV3SourceObservation(kind:'components'|'texts'='components'
     await checkpoint();const {node,descend}=stack.pop()!;
     if(node.type!=='PAGE'&&node.type!=='DOCUMENT'&&snapshot.shouldSkipShared&&await snapshot.shouldSkipShared(node))continue;
     let record=nodes.get(node.id);
-    if(!record){record=Object.assign({node,identity:null,main:null},read(node));nodes.set(node.id,record);if(node.parent)stack.push({node:node.parent,descend:false});}
+    if(!record){record=Object.assign({node,identity:null,main:null},read(node,undefined,'initial-capture'));nodes.set(node.id,record);if(node.parent)stack.push({node:node.parent,descend:false});}
     if(descend&&!expanded.has(node.id)&&node.type!=='PAGE'&&node.type!=='DOCUMENT'&&'children'in node){
      expanded.add(node.id);
      try{
@@ -647,7 +672,7 @@ export function createV3SourceObservation(kind:'components'|'texts'='components'
     if(!verifyBeforeUse)record.main=instance?.main??null;
     record.identity=instance?.identity??null;
    }
-   if(verifyBeforeUse)await verify(guard);
+   if(verifyBeforeUse)await verify(guard,'pre-use-verification');
    ready=true;
    for(const event of queued)if(!await unchanged(event,true))throw Error('AUDIT_SOURCE_CHANGED');
    queued.length=0;guard();return included;

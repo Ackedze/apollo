@@ -137,8 +137,8 @@ test('ten focus actions leave the accepted component timing trace in the bounded
 test('failed capture keeps bounded source cause in exported diagnostic and distinguishes missing proof from a real edit',()=>{
  for(const reason of ['unobserved-property','observed-facts-changed']){
   const client=createV3UiClient({send(){}});client.start({requestId:'failed',uiPreferences:{pickerLabel:'Desktop'}});
-  client.accept({type:'v3-audit-error',schemaVersion:p.BRIDGE,requestId:'failed',code:'AUDIT_SOURCE_CHANGED',sourceChange:{reason,stage:'capture',nodeId:'held',fields:['width']}});
-  const snapshot=client.snapshot();assert.equal(snapshot.lastAttempt.error,'AUDIT_SOURCE_CHANGED');assert.equal(snapshot.sourceChange.reason,reason);assert.equal(snapshot.sourceChange.stage,'capture');assert.match(snapshot.error,reason==='unobserved-property'?/Не удалось подтвердить/:/Макет изменился/);client.close();
+  client.accept({type:'v3-audit-error',schemaVersion:p.BRIDGE,requestId:'failed',code:'AUDIT_SOURCE_CHANGED',sourceChange:{reason,stage:'capture',nodeId:'held',fields:['width'],readPhase:'final-verification',propertyCategory:'text-properties',errorClass:'unknown',text:'PRIVATE_TEXT',layerName:'PRIVATE_LAYER',errorMessage:'PRIVATE_EXCEPTION'}});
+  const snapshot=client.snapshot();assert.equal(snapshot.lastAttempt.error,'AUDIT_SOURCE_CHANGED');assert.equal(snapshot.sourceChange.reason,reason);assert.equal(snapshot.sourceChange.stage,'capture');assert.match(snapshot.error,reason==='unobserved-property'?/Не удалось подтвердить/:/Макет изменился/);assert.equal(snapshot.sourceChange.readPhase,'final-verification');assert.equal(snapshot.sourceChange.propertyCategory,'text-properties');assert.equal(snapshot.sourceChange.errorClass,'unknown');assert.equal('text'in snapshot.sourceChange,false);assert.equal('layerName'in snapshot.sourceChange,false);assert.equal('errorMessage'in snapshot.sourceChange,false);client.close();
  }
 });
 test('UI Stop preserves cancelled native trace, ignores the late result and keeps later run traces independent',()=>{

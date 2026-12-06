@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: Ackedze/apollo-proxy
-          ref: 1f3a72a84b75d8cc331db9597a31a50eb013b5d5
+          ref: 1319b49b465ae5180086dacf880575ae249da7be
           path: services/apollo-proxy
       - uses: actions/setup-node@v7
         with:

@@ -22,7 +22,7 @@ import { createAuditTraversalContext } from './services/auditTraversalContext';
 import { collectAuditTargets } from './services/auditTargetCollector';
 import { buildAuditResultViews, prepareAuditReport, prepareStatsAuditReport } from './services/auditResults';
 import { collectApolloTextFacts, buildApolloTextAuditReport } from './stats/textReport';
-import type { ApolloTextScope } from './stats/types';
+import type { ApolloTextAuditReport, ApolloTextScope } from './stats/types';
 import { slugifyUserName } from './stats/report';
 import { collectApolloLayoutRelations } from './stats/layoutRelations';
 import { FindingActionRegistry } from './remediation/findingActionRegistry';
@@ -41,6 +41,10 @@ import type { AuditSceneSnapshot } from './source-observation';
 import { untimed, type createComponentTimings } from './component-timings';
 import {evaluateLiquidGlass,excludeResultNavigationBars,type LiquidGlassData} from './liquid-glass';
 import {glyph26Evaluator,glyph26RuleIds} from './glyph26';
+import {sha256Hex} from './utils/sha256';
+
+type TextScreenImage = {scopeNodeId:string;image:string};
+export type TextScreenReader = (scopeIds:readonly string[],guard:()=>void)=>Promise<TextScreenImage[]>;
 
 export type V3AuditProgress = { stage:string; message:string; checked?:number };
 export type V3AuditOptions = {
@@ -56,6 +60,7 @@ export type V3AuditOptions = {
   findingActions?:FindingActionRegistry;
   snapshot?:AuditSceneSnapshot;
   liquidGlass?:LiquidGlassData;
+  retainTextScreenReader?(reader:TextScreenReader):void;
 };
 let activeDataId:string|null=null;
 
@@ -220,7 +225,7 @@ async function runOfflineComponentAudit(options:V3AuditRunOptions,index:OfflineA
   };
   const resolveNativeToken = async (id: string) => tokenByKey((await readNativeToken(id))?.key ?? null);
   const glyph26Findings:any[]=[],glyph26Unknown:any[]=[];let glyph26Services=false;
-  const glyphCheck=['iOS','Android'].includes(options.channel)?glyph26Evaluator(getMainComponent,guard):null;
+  const glyphCheck=['Desktop','iOS','Android'].includes(options.channel)?glyph26Evaluator(getMainComponent,guard,options.channel):null;
   const getReference=(key:string|null)=>{const found=index.find(key);return found.state==='found'?found.reference:null;};
   const traversal=createAuditTraversalContext({importComponentByKey:key=>measure('figmaImportComponentByKeyAsync',()=>figma.importComponentByKeyAsync(key)),
     customStyleOptions:{tokenLabelMap:labels,resolveStyleMetadata:style.resolveStyleMetadata,
@@ -262,6 +267,7 @@ async function runOfflineComponentAudit(options:V3AuditRunOptions,index:OfflineA
     const node=await pending;guard();return node;
   };
   const liquidGlassFamilies=new Map<string,string>();
+  const patternCheck=require('../skills/shared/liquid-glass-patterns').createLiquidGlassPatternEvaluator(figma,options.liquidGlass?.registry,guard);
   timings?.start();
   await collectAuditTargets(options.selection,state,options.channel,traversal,{shellAuditEnabled:options.shellAuditEnabled,dependencyConcurrency:4},{
     getComponentKeyCached:getKey,buildNodeSegments,getNodeById,throwIfCancelled:guard,indexed:{
@@ -309,7 +315,7 @@ async function runOfflineComponentAudit(options:V3AuditRunOptions,index:OfflineA
           if(node.type!=='INSTANCE')return null;
           const target=index.replacement(found.key,found.parentKey,options.channel);
           return target?{key:target.key,name:target.reference.displayName}:null;
-        });
+        },item.resolvedReferenceVariantName);
       },
       async classifyComponent(node,definition){
         const key=await getKey(node,traversal.componentKeyCache,{retryIfMissing:true});
@@ -355,7 +361,12 @@ async function runOfflineComponentAudit(options:V3AuditRunOptions,index:OfflineA
     },
   }).finally(()=>timings?.finish());
   guard();
-  state.liquidGlassEntries=excludeResultNavigationBars(state.liquidGlassEntries,liquidGlassFamilies,traversal.sceneNodeById);
+  if(options.channel==='iOS')for(const node of traversal.sceneNodeById.values()){
+   guard();if(node.type!=='FRAME'||snapshot?.isVisible(node)===false)continue;
+   const assessment=await patternCheck.identify(node);guard();
+   if(assessment&&assessment.status!=='current')state.liquidGlassEntries.push({id:node.id,name:node.name,nodeType:node.type,pageName:getPageName(node),pathSegments:buildNodeSegments(node),fullPath:buildNodePath(node),componentKey:null,reference:null,relevance:'current',diffs:[],librarySource:assessment.source.library,liquidGlassStatus:assessment.status==='legacy'?'violation':'unknown',liquidGlassReason:assessment.reason,liquidGlassPatternId:assessment.ruleId,liquidGlassMatchBasis:'pattern',liquidGlassSource:'proxy-pattern'} as any);
+  }
+  state.liquidGlassEntries=excludeResultNavigationBars(state.liquidGlassEntries,liquidGlassFamilies,traversal.sceneNodeById,options.liquidGlass?.registry);
   state.relevanceBuckets.current=state.relevanceBuckets.current.filter(item=>!item.isLocal);
   options.onProgress({stage:'base',message:'Проверяем тему и шрифт страницы…'});
   const baseChecks=await checkPageBase(figma,options.channel,options.selection,guard,Array.from(traversal.sceneNodeById.values()),snapshot?.shouldSkipShared);guard();
@@ -390,15 +401,93 @@ async function runOfflineComponentAudit(options:V3AuditRunOptions,index:OfflineA
   },true);guard();
   const liquidGlass={status:options.channel!=='iOS'?'not-applicable':options.liquidGlass?.registry?'connected':'unavailable',
     error:options.liquidGlass?.error??null,registryId:options.liquidGlass?.registry?.registryId??null,
-    source:options.liquidGlass?.registry?.policySource??null,localRules:['deleted-switch-name']};
+    source:options.liquidGlass?.registry?.policySource??null,localRules:options.liquidGlass?.registry&&!options.liquidGlass.registry.scope?['deleted-switch-name']:[]};
   if(glyph26Services)for(const item of state.glyph26Entries)Object.assign(item,{glyph26Status:'warning',glyph26Reason:'service-pattern-required'});
   if(glyph26Services)for(const finding of glyph26Findings)if(finding.classification==='violation'){finding.classification='warning';finding.ruleId=glyph26RuleIds.manual;finding.reason='service-pattern-required';}
-  const glyph26={status:!['iOS','Android'].includes(options.channel)?'not-applicable':!glyphCheck||glyph26Unknown.length?'incomplete':'complete',
+  const glyph26={status:!glyphCheck?'not-applicable':!glyphCheck||glyph26Unknown.length?'incomplete':'complete',
     source:'reglyph-bundled',findings:glyph26Findings,unknown:glyph26Unknown};
   Object.assign(result.report,{glyph26});
   Object.assign(result.report,{liquidGlass:Object.assign({},liquidGlass,{findings:state.liquidGlassEntries})});
   return Object.assign({schemaVersion:'apollo.v3-audit-result.v1',runId:options.runId,dataId:index.dataId,checkState:state,baseChecks,
     liquidGlass,glyph26,offlineCoverage:{gaps:index.inventoriesComplete?[]:['component-index-coverage-partial']}},result);
+}
+
+const {originalImages}=require('../skills/task-passport/editorial-native');
+const {nodeEvidence}=require('../document-audit/notification-proof');
+const textMutationOnlyFields=new Set(['componentPropertyReferences']);
+
+async function captureOverlayScreens(options:V3AuditOptions,facts:ApolloTextAuditReport['facts']) {
+  const overlays=new Set(facts.scopes?.filter(scope=>scope.overlay).map(scope=>scope.nodeId));
+  const scopes=new Set(facts.scopes?.map(scope=>scope.nodeId));
+  const roots=options.selection.filter(root=>(overlays.has(root.id) ||
+    options.retainTextScreenReader && scopes.has(root.id)) && typeof root.exportAsync==='function');
+  const assertTextCurrent=options.snapshot?.assertTextCurrent;
+  if(!roots.length||!assertTextCurrent)return;
+  const page=figma.currentPage,fileKey=figma.fileKey;
+  const guard=()=>{
+    options.assertCurrent();
+    if(figma.currentPage!==page||figma.fileKey!==fileKey)throw Error('AUDIT_SOURCE_CHANGED');
+  };
+  async function observe(root:SceneNode,check:()=>void) {
+    const checkpoint=createCooperativeYield(check);
+    const stack=[root],seen=new Map<string,ReturnType<typeof nodeEvidence>>();
+    try{
+      while(stack.length){
+        await checkpoint();
+        const node=stack.pop()!;
+        if(!node.visible)continue;
+        seen.set(node.id,nodeEvidence(node,undefined,node.type==='TEXT'?textMutationOnlyFields:undefined));
+        if('children'in node)for(const child of node.children)stack.push(child);
+      }
+    }catch{check();return undefined;}
+    check();
+    return seen;
+  }
+  const candidates=new Map(roots.map(root=>[root.id,root])),proofs=new Map<string,string>();
+  const textPositions=new Map<string,ApolloTextAuditReport['facts']['texts']>();
+  for (const text of facts.texts) {
+    if (!text.scopeNodeId || text.x===undefined || text.y===undefined) continue;
+    const rows=textPositions.get(text.scopeNodeId) || [];
+    rows.push(text);
+    textPositions.set(text.scopeNodeId,rows);
+  }
+  const fingerprint=(proof:NonNullable<Awaited<ReturnType<typeof observe>>>,check:()=>void)=>
+    sha256Hex(JSON.stringify(Array.from(proof.values())),check);
+  async function read(scopeIds:readonly string[],check:()=>void) {
+    const captured:TextScreenImage[]=[];
+    assertTextCurrent!(check);
+    const selected:SceneNode[]=[],before=new Map<string,string>();
+    for (const id of scopeIds) {
+      const root=candidates.get(id);
+      if (!root) continue;
+      const proof=await observe(root,check),origin=proof?.get(root.id)?.absoluteTransform;
+      if(!proof||!Array.isArray(origin))continue;
+      for(const text of textPositions.get(root.id)||[]){
+        const transform=proof.get(text.node.id)?.absoluteTransform;
+        if(!Array.isArray(transform)||text.x!==Math.round(transform[0][2]-origin[0][2])||
+          text.y!==Math.round(transform[1][2]-origin[1][2]))throw Error('AUDIT_SOURCE_CHANGED');
+      }
+      const current=await fingerprint(proof,check);
+      if(proofs.has(id)&&current!==proofs.get(id))throw Error('AUDIT_SOURCE_CHANGED');
+      before.set(id,current);
+      selected.push(root);
+    }
+    const images:Array<{screenId:string;image:string|null}>=await originalImages(figma,selected,check);
+    assertTextCurrent!(check);
+    for (const [index,image] of images.entries()) {
+      if (!image.image) continue;
+      const proof=await observe(selected[index],check);
+      if (!proof) continue;
+      if (await fingerprint(proof,check)!==before.get(image.screenId)) throw Error('AUDIT_SOURCE_CHANGED');
+      proofs.set(image.screenId,before.get(image.screenId)!);
+      captured.push({scopeNodeId:image.screenId,image:image.image});
+    }
+    assertTextCurrent!(check);
+    return captured;
+  }
+  const captured=overlays.size ? await read([...overlays],guard) : [];
+  if(captured.length)facts.overlayScreens=captured;
+  options.retainTextScreenReader?.((ids,check)=>read(ids,check));
 }
 
 export async function captureV3Texts(options:V3AuditOptions) {
@@ -412,7 +501,7 @@ export async function captureV3Texts(options:V3AuditOptions) {
     if(node.type==='INSTANCE'&&options.snapshot)return (await options.snapshot.getMainComponent(node))?.key??null;
     return getComponentKey(node);
   };
-  const facts=await collectApolloTextFacts(options.selection,buildNodePath,componentKey,guard,options.snapshot,scopes);
+  const facts=await collectApolloTextFacts(options.selection,buildNodePath,componentKey,guard,options.snapshot,scopes,true);
   const selection=await Promise.all(options.selection.map(async node=>({
     nodeId:node.id,name:node.name,nodeType:node.type,path:buildNodePath(node),componentKey:await componentKey(node),
   })));
@@ -434,6 +523,7 @@ export async function captureV3Texts(options:V3AuditOptions) {
       settings:{shellAuditEnabled:options.shellAuditEnabled,experimentalContractV2Enabled:false}},
   },facts);
   textReport.facts.scopes=scopes;
+  await captureOverlayScreens(options,textReport.facts);guard();
   await options.data.assertCurrent();guard();
   return {runId:options.runId,dataId,textReport};
 }

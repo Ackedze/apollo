@@ -1,0 +1,5 @@
+.apollo-product-statistics-content { display:grid; align-content:start; flex:1; min-height:0; gap:20px; padding:8px 28px 28px; overflow:auto; }
+.apollo-product-statistics-content p { max-width:65ch; margin:0; }
+.apollo-product-statistics-content :is(input,button):focus-visible { outline:2px solid #2a77ef; outline-offset:3px; }
+.apollo-product-statistics-content [role="alert"] { color:#a52b25; }
+.apollo-product-statistics-actions { display:flex; flex-wrap:wrap; gap:8px; }

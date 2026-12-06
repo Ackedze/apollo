@@ -28,6 +28,28 @@ function instanceAncestor(node) {
   return null;
 }
 
+async function excludedByAncestor(owner, node, exclusions, mainOf) {
+  const parent = instanceAncestor(owner);
+  if (!parent) return false;
+  const parentKey = (await mainOf(parent))?.key;
+  const swapProperty = node.componentPropertyReferences?.mainComponent;
+  const applicable = exclusions.filter(rule => rule.ownerParentComponentKey === parentKey &&
+    (!rule.swapProperty || rule.swapProperty === swapProperty));
+  if (!applicable.length) return false;
+  const sourceKey = applicable.some(rule => rule.sourceIconsByVisibilityProperty) ? (await mainOf(node))?.key : null;
+  const visibilityProperty = owner.componentPropertyReferences?.visible;
+  for (let ancestor = instanceAncestor(parent); ancestor; ancestor = instanceAncestor(ancestor)) {
+    const matching = applicable.filter(rule => rule.variants.includes(ancestor.variantProperties?.[rule.variantProperty]) &&
+      (!rule.sourceIconsByVisibilityProperty || (sourceKey &&
+        rule.sourceIconsByVisibilityProperty[visibilityProperty] === sourceKey)));
+    if (matching.length) {
+      const ancestorKey = familyKey(await mainOf(ancestor));
+      if (matching.some(rule => rule.componentSetKey === ancestorKey)) return true;
+    }
+  }
+  return false;
+}
+
 async function desktopIconSlot(node, mainOf) {
   const {components, swapProperties} = desktopRules();
   const property = node.componentPropertyReferences?.mainComponent;
@@ -38,12 +60,15 @@ async function desktopIconSlot(node, mainOf) {
   const slotMain = await mainOf(slot);
   const slotFamily = familyKey(slotMain);
   const directComponent = components.find(entry => entry.componentSetKeys.includes(slotFamily));
-  const directSlot = directComponent?.slots.find(entry => entry.direct && entry.swapProperties?.includes(property));
+  const directSlot = directComponent?.slots.find(entry => entry.direct &&
+    (!entry.componentSetKey || entry.componentSetKey === slotFamily) && entry.swapProperties?.includes(property));
   const owner = directSlot ? slot : instanceAncestor(slot);
   if (!owner) return null;
-  const ownerFamily = directSlot ? slotFamily : familyKey(await mainOf(owner));
-  const component = directSlot ? directComponent : components.find(entry => entry.componentSetKeys.includes(ownerFamily));
-  const definition = directSlot ?? component?.slots.find(entry => entry.componentSetKey === slotFamily);
+  const ownerMain = directSlot ? slotMain : await mainOf(owner);
+  const ownerFamily = familyKey(ownerMain);
+  const component = directSlot ? directComponent : components.find(entry =>
+    entry.componentSetKeys.includes(ownerFamily) || entry.componentKeys?.includes(ownerMain?.key));
+  const definition = directSlot ?? component?.slots.find(entry => !entry.direct && entry.componentSetKey === slotFamily);
   if (!definition || (definition.type && props.Type?.value !== definition.type) ||
     (definition.swapProperties && !definition.swapProperties.includes(property))) return null;
 
@@ -58,6 +83,7 @@ async function desktopIconSlot(node, mainOf) {
   if (rules.length !== 1) return null;
   const [rule] = rules;
   if (rule.sourceSize !== undefined && !hasIconSize(await mainOf(node), rule.sourceSize)) return null;
+  if (component.excludedAncestors && await excludedByAncestor(owner, node, component.excludedAncestors, mainOf)) return null;
   const targetVariant = rule.targetVariant ?? sourceVariant;
   if (rule.requireTargetVariantOption &&
     !slotMain.parent.componentPropertyDefinitions?.[variantProperty]?.variantOptions?.includes(targetVariant)) return null;

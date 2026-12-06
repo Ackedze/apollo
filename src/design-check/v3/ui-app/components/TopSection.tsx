@@ -37,6 +37,7 @@ type TopSectionProps = {
   proxyError?: string;
   settingsMessage?: string;
   onProxyRefresh?: () => Promise<void>;
+  onStatisticsOpen?: () => void;
   auditControlsVisible?: boolean;
   pageTypeInSettings?: boolean;
   overlayScope?: string;
@@ -187,6 +188,7 @@ export function TopSection({
   proxyError,
   settingsMessage,
   onProxyRefresh,
+  onStatisticsOpen,
   auditControlsVisible = true,
   pageTypeInSettings = false,
   overlayScope,
@@ -446,36 +448,6 @@ export function TopSection({
             <span>{proxyLabel}</span>
           </button>}
           {settingsMessage && <p className={styles.settingsMessage} role="status">{settingsMessage}</p>}
-          <div className={styles.settingsField}>
-            <div className={styles.settingsLabel}>Канал</div>
-            <div className={styles.pickerWrap} ref={workshopRootRef}>
-              <PickerButton
-                label={selectedWorkshop.label}
-                open={workshopOpen}
-                disabled={actionLoading || !controlAvailability.channelId}
-                onPress={() => {
-                  setPickerOpen(false);
-                  setWorkshopOpen((value) => !value);
-                }}
-              />
-              {workshopOpen ? (
-                <SettingsPickerMenu anchor={workshopRootRef} menuRef={pickerMenuRef} label="Канал" onClose={closeSettingsPicker}>
-                  {WORKSHOP_OPTIONS.map((option) => (
-                    <OptionListCell
-                      key={option.id}
-                      label={option.label}
-                      selected={selectedWorkshop.id === option.id}
-                      onPress={() => {
-                        setSelectedWorkshopId(option.id);
-                        onChannelChange?.(option.id);
-                        setWorkshopOpen(false);
-                      }}
-                    />
-                  ))}
-                </SettingsPickerMenu>
-              ) : null}
-            </div>
-          </div>
           <button
             type="button"
             className={styles.switchRow}
@@ -489,44 +461,12 @@ export function TopSection({
               <span className={styles.switchThumb} />
             </span>
           </button>
-          <button
-            type="button"
-            className={styles.switchRow}
-            disabled={actionLoading || !controlAvailability.connectCatalogs || !onConnectCatalogsToggle}
-            aria-pressed={connectCatalogs}
-            onClick={onConnectCatalogsToggle}
-          >
-            <span className={styles.switchText}>Подключить каталоги</span>
-            <span className={[styles.switchTrack, connectCatalogs ? styles.switchTrackActive : ''].filter(Boolean).join(' ')}>
-              <span className={styles.switchThumb} />
-            </span>
-          </button>
-          {pageTypeInSettings && <div className={styles.settingsField}>
-            <div className={styles.settingsLabel}>Тип страницы</div>
-            {pageTypeControl}
-          </div>}
           <div className={styles.settingsDivider} />
+          {onStatisticsOpen&&<button type="button" className={styles.settingsAction} aria-haspopup="dialog" onClick={()=>{setSettingsOpen(false);onStatisticsOpen();}}><span className={styles.settingsActionTitle}>Статистика</span><span className={styles.settingsActionCaption}>Очередь и отправка событий</span></button>}
           {readContractData && <button type="button" className={styles.settingsAction} aria-haspopup="dialog"
             onClick={() => { setSettingsOpen(false); setDataOpen(true); }}>
             <span className={styles.settingsActionTitle}>Посмотреть данные</span>
           </button>}
-          <button
-            type="button"
-            className={styles.settingsAction}
-            disabled={actionLoading || !controlAvailability.captureExample}
-            title={!controlAvailability.captureExample ? 'Подготовка примера ещё не подключена' : undefined}
-            onClick={() => {
-              setSettingsOpen(false);
-              setPickerOpen(false);
-              setWorkshopOpen(false);
-              setExampleModalOpen(true);
-            }}
-          >
-            <span className={styles.settingsActionTitle}>Подготовить пример</span>
-            <span className={styles.settingsActionCaption}>
-              Собрать JSON из выделенного макета
-            </span>
-          </button>
         </div>
       ) : null}
     </div>

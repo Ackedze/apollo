@@ -1,3 +1,4 @@
+import type { ComponentMigration, ComponentReplacementChoice } from '../embedded-data';
 const { gradientStopKey } = require('../transport');
 import { FindingActionRegistry } from './findingActionRegistry';
 import { executeFindingAction,type MutationControl } from '../actions/findingAction';
@@ -11,18 +12,22 @@ import { resolveSceneNodeById } from '../actions/sceneNodeResolver';
 import { createCooperativeYield } from '../utils/promisePool';
 import {replaceCapturedTexts,type CapturedTextTarget,type TextReplacement} from '../actions/textReplacement';
 
-type Descriptor={kind:'registry';id:string}|{kind:'reset';payload:CustomizationResetPayload}|{kind:'theme';evidence:any}|{kind:'font';evidence:any}|{kind:'component';nodeId:string;expectedComponentKey:string;targetComponentKey:string;exactTarget?:boolean};
+type Descriptor={kind:'registry';id:string}|{kind:'reset';payload:CustomizationResetPayload}|{kind:'theme';evidence:any}|{kind:'font';evidence:any}|{kind:'component';nodeId:string;expectedComponentKey:string;targetComponentKey:string;exactTarget?:boolean;migration?:ComponentMigration};
 function pageOf(node:BaseNode):PageNode|null{let n:BaseNode|null=node;const seen=new Set<string>();while(n&&!seen.has(n.id)){if(n.type==='PAGE')return n;seen.add(n.id);n=n.parent;}return null;}
 
 /** Only IDs/descriptors produced by the accepted native run cross this boundary. */
-export async function createAuditSession(result:any,registry:FindingActionRegistry,pageId:string,guard:()=>void,observedNode?:(id:string)=>BaseNode|undefined){
+export async function createAuditSession(result:any,registry:FindingActionRegistry,pageId:string,guard:()=>void,observedNode?:(id:string)=>BaseNode|undefined, resolveMigration?:(from:string,to:string)=>ComponentMigration|null, replacementChoices?:(from:string)=>readonly ComponentReplacementChoice[]){
  const checkpoint=createCooperativeYield(guard),focus=new Map<string,string>(),focusByNode=new Map<string,string>(),actions=new Map<string,Descriptor>(),seen=new Set<any>();
  const explicitModes=JSON.stringify(figma.currentPage.explicitVariableModes||{});
  function target(id:unknown){
   if(typeof id!=='string'||!id)return null;let key=focusByNode.get(id);
   if(!key){key='v3-focus-'+focus.size;focus.set(key,id);focusByNode.set(id,key);}return key;
  }
- function action(item:any,descriptor:Descriptor,label:string,kind:string){const id='v3-action-'+actions.size;actions.set(id,descriptor);item.actions=(item.actions||[]).concat({id,kind,label});}
+ function action(item:any,descriptor:Descriptor,label:string,kind:string,choice?:ComponentReplacementChoice){
+  const id='v3-action-'+actions.size;
+  actions.set(id,descriptor);
+  item.actions=(item.actions||[]).concat(choice?{id,kind,label,targetName:choice.name,variantChanges:choice.changes}:{id,kind,label});
+ }
  const views=result.views?.visibleViews||{};
  // Raw baseline controls must never become controls on the interpreted allowed row.
  if(views.changesWip)views.changesWip=views.changesWip.map((item:any)=>Object.assign({},item,{diffs:(item.diffs||[]).map((diff:any)=>Object.assign({},diff,{actions:[]}))}));
@@ -39,8 +44,18 @@ export async function createAuditSession(result:any,registry:FindingActionRegist
    if(seen.has(diff))continue;seen.add(diff);
    for(const choice of resetChoices(item.id,diff,rawDiffs.has(diff)))action(diff,{kind:'reset',payload:choice.payload},choice.label,'reset');
   }
-  if(item.kind==='corporateComponent'&&item.nodeId&&item.replacementComponentKey&&byNode.get(item.nodeId)?.componentKey){
-   action(item,{kind:'component',nodeId:item.nodeId,expectedComponentKey:byNode.get(item.nodeId).componentKey,targetComponentKey:item.replacementComponentKey,exactTarget:item.exactReplacement===true},'Заменить','swap-component');
+  const from=item.kind==='corporateComponent'&&byNode.get(item.nodeId)?.componentKey;
+  if(from){
+   const to=item.replacementComponentKey;
+   if(to){
+    const migration=resolveMigration?.(from,to);
+    if(!item.exactReplacement||migration)action(item,{kind:'component',nodeId:item.nodeId,expectedComponentKey:from,targetComponentKey:to,exactTarget:item.exactReplacement===true,migration:migration??undefined},'Заменить','swap-component');
+   }else{
+    for(const choice of replacementChoices?.(from)??[]){
+     action(item,{kind:'component',nodeId:item.nodeId,expectedComponentKey:from,targetComponentKey:choice.key,exactTarget:true,migration:choice.migration},
+      'Выбрать замену','choose-component',choice);
+    }
+   }
   }
   if(item.id==='theme'&&item.classification==='violation'&&item.status==='complete'&&item.evidence?.collectionRemote===true&&item.evidence.collectionKey&&item.evidence.collectionId&&item.evidence.expectedModeId){
    action(item,{kind:'theme',evidence:JSON.parse(JSON.stringify(item.evidence))},'Выбрать Corp','theme');

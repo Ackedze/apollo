@@ -1,8 +1,9 @@
 'use strict';
 const {currencyArtwork,iconContext,createProtectedIconReader,visibleInLayout}=require('../../skills/reglyph/icon-detection');
+const {desktopIconSlot,desktopTarget}=require('../../skills/reglyph/desktop-icon-slots');
 const RULE_IDS={automatic:'apollo.glyph26.automatic',manual:'apollo.glyph26.manual',ignore:'apollo.glyph26.ignore'};
 
-function createGlyph26Evaluator({catalogs,detection},{readMain,guard=()=>{}}){
+function createGlyph26Evaluator({catalogs,detection},{readMain,guard=()=>{},desktop=false}){
  const base=catalogs.default,services=catalogs.services;
  const legacy=new Map(base.oldIcons.map(row=>[row.key,row]));
  for(const row of base.observedIcons)if(row.category==='unused')legacy.set(row.key,row);
@@ -23,7 +24,7 @@ function createGlyph26Evaluator({catalogs,detection},{readMain,guard=()=>{}}){
   let main;
   try{main=await mainOf(node);}catch{guard();return {status:'unknown',reason:'identity-unreadable'};}
   if(!main?.key)return {status:'unknown',reason:'identity-unavailable'};
-  if(main.parent?.type==='COMPONENT_SET'&&serviceHeaders.has(main.parent.key)&&node.findAllWithCriteria){
+  if(!desktop&&main.parent?.type==='COMPONENT_SET'&&serviceHeaders.has(main.parent.key)&&node.findAllWithCriteria){
    try{
     for(const text of node.findAllWithCriteria({types:['TEXT']}))if(text.name==='_title'&&visibleInLayout(text)&&/(^|[^\p{L}\p{N}_])сервисы(?=$|[^\p{L}\p{N}_])/iu.test(text.characters))return {status:'service-pattern-required'};
    }catch{guard();return {status:'unknown',reason:'service-context-unreadable'};}
@@ -35,7 +36,12 @@ function createGlyph26Evaluator({catalogs,detection},{readMain,guard=()=>{}}){
    if(await protectedIcon(node,mainOf,protectedCache)){guard();return {status:'not-applicable',ruleId:RULE_IDS.ignore};}
    guard();
    let targetKey=mappings.get(main.key)||null;
-   if(currency){
+   if(desktop){
+    const slot=await desktopIconSlot(node,mainOf);guard();
+    if(!slot)return {status:'not-applicable',ruleId:RULE_IDS.ignore};
+    targetKey=desktopTarget(base.newIcons.find(icon=>icon.key===targetKey),base.newIcons,slot)||null;
+   }
+   if(currency&&!desktop){
     const artwork=currencyArtwork(node);
     const matches=artwork?base.legacyCurrencies.rows.filter(row=>row.artwork===artwork):[];
     if(matches.length===1)targetKey=matches[0].targetKey;

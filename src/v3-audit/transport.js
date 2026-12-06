@@ -6,17 +6,23 @@ const exact=(value,keys)=>value&&typeof value==='object'&&!Array.isArray(value)&
 function dataRequest(message){
  const keys=['type','schemaVersion','requestId','ownerRequestId','operation'];
  return message?.schemaVersion===VERSION&&id(message.requestId)&&id(message.ownerRequestId)&&message.type==='v3-audit-data-request'&&
-  (['manifest','compact-index'].includes(message.operation)?exact(message,keys):
-   message.operation==='legacy-components'?exact(message,keys.concat('dataId'))&&hash(message.dataId):
+  (['manifest','compact-index','liquid-glass-migration'].includes(message.operation)?exact(message,keys):
+   // Audits send their captured index ID. A standalone replacement has its own catalog.
+   message.operation==='legacy-components'?exact(message,keys.concat('dataId'))&&(message.dataId===null||hash(message.dataId)):
    message.operation==='asset'&&exact(message,keys.concat('dataId','fileId'))&&hash(message.dataId)&&hash(message.fileId));
 }
 function command(message){
  if(!message||message.schemaVersion!==BRIDGE||!id(message.requestId))return false;
  const keys=['type','schemaVersion','requestId'];
  if(['v3-audit-cancel','v3-audit-invalidate'].includes(message.type))return exact(message,keys);
- if(message.type==='v3-audit-run')return exact(message,keys.concat('kind','channel','pageType','shellAuditEnabled'))&&['components','texts'].includes(message.kind)&&['Desktop','MobileWeb','iOS','Android'].includes(message.channel)&&typeof message.shellAuditEnabled==='boolean'&&(message.pageType===null||['form','details','data-list','landing','dashboard','other'].includes(message.pageType));
+ if(message.type==='v3-audit-run')return (exact(message,keys.concat('kind','channel','pageType','shellAuditEnabled'))||
+  message.kind==='texts'&&message.nativeScreenRead===true&&exact(message,keys.concat('kind','channel','pageType','shellAuditEnabled','nativeScreenRead')))&&
+  ['components','texts'].includes(message.kind)&&['Desktop','MobileWeb','iOS','Android'].includes(message.channel)&&typeof message.shellAuditEnabled==='boolean'&&(message.pageType===null||['form','details','data-list','landing','dashboard','other'].includes(message.pageType));
  if(!id(message.runId))return false;
  if(message.type==='v3-audit-verify')return exact(message,keys.concat('runId'));
+ if(message.type==='v3-audit-read-screens')return exact(message,keys.concat('runId','scopeIds'))&&
+  Array.isArray(message.scopeIds)&&message.scopeIds.length>0&&new Set(message.scopeIds).size===message.scopeIds.length&&
+  message.scopeIds.every(value=>typeof value==='string'&&/^[a-zA-Z0-9:;_-]{1,160}$/.test(value));
  if(message.type==='v3-audit-text-replace')return exact(message,keys.concat('runId','replacements'))&&validTextReplacements(message.replacements);
  const field=message.type==='v3-audit-focus'?'focusActionId':message.type==='v3-audit-action'?'actionId':null;
  return!!field&&exact(message,keys.concat('runId',field))&&id(message[field]);

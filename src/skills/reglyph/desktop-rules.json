@@ -4,6 +4,38 @@
     {
       "name": "IconView",
       "componentSetKeys": ["f188fb1de981b2f32966f4844a4b10cffdb81c35"],
+      "excludedAncestors": [
+        {
+          "ownerParentComponentKey": "2d5fd9a8fd9cf6f63eaa20cb1db7cf1a41095595",
+          "componentSetKey": "985497c1f5a102a52e4d4dc40b6953303db72f8e",
+          "variantProperty": "View",
+          "variants": ["Error", "Empty", "Progress", "No adaptive"]
+        },
+        {
+          "ownerParentComponentKey": "cd63daaa121c06a5bdeeb5193c81ed0d87476e34",
+          "componentSetKey": "bbdbef1d2e22dcd4138bff4f58e609ad8d5d7302",
+          "variantProperty": "View",
+          "variants": ["Success", "Warning", "Error"]
+        },
+        {
+          "ownerParentComponentKey": "5f1b5ac203288140a7cd14af229f2612388ab434",
+          "componentSetKey": "b4cd3e21d108962a24b75aec2de71fba0672d63f",
+          "variantProperty": "Type",
+          "variants": ["Neurohelper"]
+        },
+        {
+          "ownerParentComponentKey": "2ad3305f7675013beda736c6a4b5a92aba280873",
+          "componentSetKey": "b4cd3e21d108962a24b75aec2de71fba0672d63f",
+          "variantProperty": "Type",
+          "variants": ["Neurohelper"]
+        },
+        {
+          "ownerParentComponentKey": "20de6d7648f0ece1c1611f65b66e2e1b91a3561b",
+          "componentSetKey": "b4cd3e21d108962a24b75aec2de71fba0672d63f",
+          "variantProperty": "Type",
+          "variants": ["Neurohelper"]
+        }
+      ],
       "slots": [
         {
           "componentSetKey": "913a526e98f177533ca3e4495d6658d0120e6afe",
@@ -33,7 +65,8 @@
       "name": "Button",
       "componentSetKeys": [
         "f9979d6cc8598aec25f721e0a45b7eef2eeb0088",
-        "5781a924d5b55813fab42082574f06e463eebd80"
+        "5781a924d5b55813fab42082574f06e463eebd80",
+        "0ec969ab700db8f0257403ebb2ad3c893646814a"
       ],
       "targetStyle": "Line",
       "targetColor": "False",
@@ -75,6 +108,66 @@
         "b59ba5bac0783413f28fec8ca8888520fa66df6a"
       ],
       "targetColor": "False",
+      "excludedAncestors": [
+        {
+          "ownerParentComponentKey": "79120802642e54163a042942dbdd7f9737ff696a",
+          "componentSetKey": "0bdb7604e06d6f7f829940a1b212cb983bee4887",
+          "variantProperty": "State",
+          "variants": ["Onboarding"]
+        },
+        {
+          "ownerParentComponentKey": "f729ecf268debe9ea53d681735884109a9286977",
+          "componentSetKey": "74ec63fc5f15a3370064a7e7a1260c2da923790e",
+          "variantProperty": "Amount",
+          "variants": ["slider"]
+        },
+        {
+          "ownerParentComponentKey": "bef26f1b44a6b8143768a20c20d1511f4385eb3e",
+          "componentSetKey": "74ec63fc5f15a3370064a7e7a1260c2da923790e",
+          "variantProperty": "Amount",
+          "variants": ["slider"]
+        },
+        {
+          "ownerParentComponentKey": "79cf64afe096e68a5c8c30f60512e21a712bdea9",
+          "componentSetKey": "74ec63fc5f15a3370064a7e7a1260c2da923790e",
+          "variantProperty": "Amount",
+          "variants": ["slider"]
+        },
+        {
+          "ownerParentComponentKey": "1c99ac8b9a0fc93def75c3d12d0325f8d6bebba1",
+          "componentSetKey": "6968c89343b210b7e5071d4d6ac6e7bd29576dc6",
+          "variantProperty": "Skeleton",
+          "variants": ["false"]
+        },
+        {
+          "ownerParentComponentKey": "1a81081e151798ab4aaf2508e4d983b14ad04ec1",
+          "componentSetKey": "6968c89343b210b7e5071d4d6ac6e7bd29576dc6",
+          "variantProperty": "Skeleton",
+          "variants": ["false"]
+        },
+        {
+          "ownerParentComponentKey": "1766b26f79f9383b33c6217578943402bedcc3c5",
+          "componentSetKey": "856e86cf60fd0c61e27ed1baa6eb4ccdb0e3dadb",
+          "variantProperty": "Configutation",
+          "variants": ["Day", "Year", "Month"],
+          "swapProperty": "Icon 24#13:0",
+          "sourceIconsByVisibilityProperty": {
+            "Left#208:0": "57577d09c370a86a90f409dc3b170cde74054e22",
+            "Right#208:3": "2df39aeef707187ef0d0569610822af1c2e7b847"
+          }
+        },
+        {
+          "ownerParentComponentKey": "863eb1b1059b50d8ae537a9bb9a2340ea66eb818",
+          "componentSetKey": "c5173d432aa2085be535b093cd051cc831b2dbf7",
+          "variantProperty": "Configutation",
+          "variants": ["Day", "Year", "Month"],
+          "swapProperty": "Icon 24#13:0",
+          "sourceIconsByVisibilityProperty": {
+            "Left#208:0": "57577d09c370a86a90f409dc3b170cde74054e22",
+            "Right#208:3": "2df39aeef707187ef0d0569610822af1c2e7b847"
+          }
+        }
+      ],
       "slots": [
         {
           "componentSetKey": "f0785570ddd700bd5df6b5397f102330e569d63e",
@@ -83,6 +176,11 @@
             {
               "variants": ["Icon 24"],
               "swapProperty": "Icon-24#13:0",
+              "targetSize": 24
+            },
+            {
+              "variants": ["Icon 24"],
+              "swapProperty": "Icon 24#13:0",
               "targetSize": 24
             },
             {
@@ -115,6 +213,46 @@
             {
               "variants": ["Primary", "Secondary"],
               "sourceSize": 24,
+              "targetSize": 24
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "WidgetPlate",
+      "componentSetKeys": ["d006e827ed70f589b6ac8a7566705721d5f1ace5"],
+      "targetStyle": "Line",
+      "targetColor": "False",
+      "slots": [
+        {
+          "direct": true,
+          "componentSetKey": "d006e827ed70f589b6ac8a7566705721d5f1ace5",
+          "variantProperty": "Presets",
+          "swapProperties": ["Icon#145706:0"],
+          "rules": [
+            {
+              "variants": ["IconPrimary"],
+              "slotSize": 20,
+              "targetSize": 20
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "BenefitCardGraphic",
+      "componentSetKeys": ["b221a157df3d0f2a3ea77e5ddb2e0481825850c0"],
+      "slots": [
+        {
+          "componentSetKey": "913a526e98f177533ca3e4495d6658d0120e6afe",
+          "type": "Icon",
+          "variantProperty": "Size",
+          "swapProperties": ["Icon 24#448:2"],
+          "rules": [
+            {
+              "variants": ["32"],
+              "slotSize": 32,
               "targetSize": 24
             }
           ]
@@ -269,6 +407,20 @@
       ],
       "targetStyle": "Line",
       "targetColor": "False",
+      "excludedAncestors": [
+        {
+          "ownerParentComponentKey": "482a29ac641d2823914c3e7c66044054b3a42c95",
+          "componentSetKey": "7a0f566e36767d14d873e7ed22295ac0ac86fa69",
+          "variantProperty": "Open",
+          "variants": ["True"]
+        },
+        {
+          "ownerParentComponentKey": "482a29ac641d2823914c3e7c66044054b3a42c95",
+          "componentSetKey": "9bbdaba3506afbeb7f9401f4b9dae231bb49dda2",
+          "variantProperty": "Open",
+          "variants": ["True"]
+        }
+      ],
       "slots": [
         {
           "componentSetKey": "68d307caaf69aa2a45da323122de300c5e46753b",
@@ -578,6 +730,323 @@
               "variants": ["True"],
               "sourceSize": 24,
               "targetSize": 24
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "TabsPrimary",
+      "componentSetKeys": ["8d45c768b56f9781ec44a60b93a5467a3310236c"],
+      "targetStyle": "Line",
+      "targetColor": "False",
+      "slots": [
+        {
+          "componentSetKey": "f875b10e3bb447d250a4208675e5dbaefa24b754",
+          "variantProperty": "Type",
+          "rules": [
+            {
+              "variants": ["Icon 16"],
+              "swapProperty": "Icon 16#145:0",
+              "targetSize": 20
+            },
+            {
+              "variants": ["Icon 24"],
+              "swapProperty": "Icon 24#13:0",
+              "targetSize": 24
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "PureCell",
+      "componentSetKeys": ["6f52eb09fb75c59e3624216d8f409af586e24d6c"],
+      "targetStyle": "Line",
+      "targetColor": "False",
+      "slots": [
+        {
+          "componentSetKey": "d92089a4cc5583c5d6e8d45c5a935534235183d1",
+          "variantProperty": "Type",
+          "rules": [
+            {
+              "variants": ["Icon 16"],
+              "swapProperty": "Icon 16#3644:5",
+              "targetSize": 20
+            },
+            {
+              "variants": ["Icon 24"],
+              "swapProperty": "Icon 24#3644:0",
+              "targetSize": 24
+            }
+          ]
+        },
+        {
+          "componentSetKey": "714768011612625389e25ec27842bce3990aa25e",
+          "variantProperty": "Type",
+          "rules": [
+            {
+              "variants": ["Icon 16"],
+              "swapProperty": "Icon S (16)#99:0",
+              "targetSize": 20
+            },
+            {
+              "variants": ["Icon 24"],
+              "swapProperty": "Icon M (24)#66:0",
+              "targetSize": 24
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "ProductCover.Single",
+      "componentSetKeys": ["c0f885409312a8f9d209203eb036b841b36aa67d"],
+      "targetStyle": "Line",
+      "targetColor": "False",
+      "slots": [
+        {
+          "direct": true,
+          "variantProperty": "Size",
+          "swapProperties": ["icon 16#10811:50"],
+          "rules": [
+            {
+              "variants": ["32x51"],
+              "sourceSize": 16,
+              "targetSize": 20
+            }
+          ]
+        },
+        {
+          "direct": true,
+          "variantProperty": "Size",
+          "swapProperties": ["icon 24#10811:58"],
+          "rules": [
+            {
+              "variants": ["40x65", "48x76", "96x152", "128x205", "164x264"],
+              "sourceSize": 24,
+              "targetSize": 24
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "SegmentedControl",
+      "componentSetKeys": [
+        "e58f3fa5a99ed48b8a2838764f9183848c3e74b6",
+        "d4ace44719bdaeba70d45a6a73e3f063ebc4ff67",
+        "c620ecd1bb71092877b0bb8f64f1c1fdb8e62d01",
+        "021af6b4f1fce239cf06588b78bed2a4c5ff9f9b",
+        "75714e834dfb32c34617b141e54237fdf0f1e336",
+        "a0ed1caba62f772e26f2a1089317c0a9d73aaeff",
+        "0297a128a2109a2a8a80dadc8feba8a5e01157d5",
+        "2217db46c46cacfa3d194010fd33ffc5ffb49b91",
+        "bb9158dbe3af4696b41675c726bd973823db6d51",
+        "e7b2443366a4fca861f173326f71021ea738e599",
+        "1f6637721d8c88ce4aa6ea26c75d284718c30c09",
+        "b4c55300e1fb806f89d193d2696443ee78923921",
+        "5025b086f5dbd0e5f00561e9b1a651a9251b611f",
+        "7af80e6f17baecc976b3c78436381bb305a52645",
+        "2fdd8c85056a930367bd5e9992b88395572f0510",
+        "3ad745a078c9cf352fa9a5f0002333c65499deb3",
+        "8dbf8a5d0df1b7d14d3d8ee07e41b0714d3ed02e",
+        "306f76041233e4efec700134779670b42904b521",
+        "d6c3d2a35b2b599eb1b670015858848bfa72a8fd",
+        "aba01156755e8b8bdefdb7463201cb6c9e98004a",
+        "3d5e316be177a76d995b2a478a0da65f89ccc27d",
+        "0f3fe81a8cdb15db1c592184d290d783e546f08d",
+        "5c2e0f31be8d34bb774f21f75a9cdbf2e79139ea",
+        "0878d8a1b247e847ac452665981748c75e882d17"
+      ],
+      "targetStyle": "Line",
+      "targetColor": "False",
+      "slots": [
+        {
+          "componentSetKey": "3ead549c3b36747378218591b7af045256f85c62",
+          "variantProperty": "Type",
+          "swapProperties": ["Instance#150763:5"],
+          "rules": [
+            {
+              "variants": ["Icon_20"],
+              "slotSize": 20,
+              "targetSize": 20
+            }
+          ]
+        },
+        {
+          "componentSetKey": "35a54ab32bab49dd36441dc4caf750f5066fff9f",
+          "variantProperty": "Type",
+          "swapProperties": ["Instance#150763:8"],
+          "rules": [
+            {
+              "variants": ["Icon_24"],
+              "slotSize": 24,
+              "targetSize": 24
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "PromoTableView",
+      "componentSetKeys": ["e228a90e128f8051a5b8dbbcebc63e7131898696", "f240de13ed9cf85b81cca886fa8040b8ddee5af2"],
+      "componentKeys": ["df48125603444463db0bdd02c729a41c40213a78"],
+      "targetStyle": "Line",
+      "targetColor": "False",
+      "slots": [
+        {
+          "componentSetKey": "44716bea82208f54db41ff60d1bdd724ef9d1fc3",
+          "variantProperty": "Type",
+          "swapProperties": ["Instance#29:463"],
+          "rules": [
+            {
+              "variants": ["IconPrimary"],
+              "sourceSize": 16,
+              "targetSize": 20
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "TableBasic",
+      "componentSetKeys": [
+        "dc50b7f934a12617650dea4d1e0364643c943597",
+        "ee7b2a7021d605b6ed845a59ac24483dc207ac80",
+        "165b473b485b8f826e976125c0dbd30554dfbc19"
+      ],
+      "targetStyle": "Line",
+      "targetColor": "False",
+      "slots": [
+        {
+          "direct": true,
+          "componentSetKey": "dc50b7f934a12617650dea4d1e0364643c943597",
+          "variantProperty": "Presets",
+          "swapProperties": ["Icon 16#145:0"],
+          "rules": [
+            {
+              "variants": ["❌ IconPrimary"],
+              "sourceSize": 16,
+              "targetVariant": "IconPrimary",
+              "targetProperty": "Icon 20#146921:19",
+              "targetSize": 20,
+              "requireTargetVariantOption": true
+            },
+            {
+              "variants": ["❌ IconSecondary"],
+              "sourceSize": 16,
+              "targetVariant": "IconSecondary",
+              "targetProperty": "Icon 20#146921:19",
+              "targetSize": 20,
+              "requireTargetVariantOption": true
+            }
+          ]
+        },
+        {
+          "direct": true,
+          "componentSetKey": "ee7b2a7021d605b6ed845a59ac24483dc207ac80",
+          "variantProperty": "Presets",
+          "swapProperties": ["Icon 16#145:0"],
+          "rules": [
+            {
+              "variants": ["❌ IconPrimary"],
+              "sourceSize": 16,
+              "targetVariant": "IconPrimary",
+              "targetProperty": "Icon 20#146921:30",
+              "targetSize": 20,
+              "requireTargetVariantOption": true
+            },
+            {
+              "variants": ["❌ IconSecondary"],
+              "sourceSize": 16,
+              "targetVariant": "IconSecondary",
+              "targetProperty": "Icon 20#146921:30",
+              "targetSize": 20,
+              "requireTargetVariantOption": true
+            }
+          ]
+        },
+        {
+          "direct": true,
+          "componentSetKey": "165b473b485b8f826e976125c0dbd30554dfbc19",
+          "variantProperty": "Presets",
+          "swapProperties": ["Icon 16#145:0"],
+          "rules": [
+            {
+              "variants": ["❌ IconPrimary"],
+              "sourceSize": 16,
+              "targetVariant": "IconPrimary",
+              "targetProperty": "Icon 20#146921:41",
+              "targetSize": 20,
+              "requireTargetVariantOption": true
+            },
+            {
+              "variants": ["❌ IconSecondary"],
+              "sourceSize": 16,
+              "targetVariant": "IconSecondary",
+              "targetProperty": "Icon 20#146921:41",
+              "targetSize": 20,
+              "requireTargetVariantOption": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "TableWide",
+      "componentSetKeys": [
+        "45af1a909f44d5405c4a83bb460f50d26472ec95",
+        "3b4883263eb7ee19e96958dd5f9ff51941d92378"
+      ],
+      "targetStyle": "Line",
+      "targetColor": "False",
+      "slots": [
+        {
+          "direct": true,
+          "componentSetKey": "45af1a909f44d5405c4a83bb460f50d26472ec95",
+          "variantProperty": "Presets",
+          "swapProperties": ["Icon 16#145:0"],
+          "rules": [
+            {
+              "variants": ["❌ IconPrimary"],
+              "sourceSize": 16,
+              "targetVariant": "IconPrimary",
+              "targetProperty": "Icon 20#146921:0",
+              "targetSize": 20,
+              "requireTargetVariantOption": true
+            },
+            {
+              "variants": ["❌ IconSecondary"],
+              "sourceSize": 16,
+              "targetVariant": "IconSecondary",
+              "targetProperty": "Icon 20#146921:0",
+              "targetSize": 20,
+              "requireTargetVariantOption": true
+            }
+          ]
+        },
+        {
+          "direct": true,
+          "componentSetKey": "3b4883263eb7ee19e96958dd5f9ff51941d92378",
+          "variantProperty": "Presets",
+          "swapProperties": ["Icon 16#145:0"],
+          "rules": [
+            {
+              "variants": ["❌ IconPrimary"],
+              "sourceSize": 16,
+              "targetVariant": "IconPrimary",
+              "targetProperty": "Icon 20#146921:10",
+              "targetSize": 20,
+              "requireTargetVariantOption": true
+            },
+            {
+              "variants": ["❌ IconSecondary"],
+              "sourceSize": 16,
+              "targetVariant": "IconSecondary",
+              "targetProperty": "Icon 20#146921:10",
+              "targetSize": 20,
+              "requireTargetVariantOption": true
             }
           ]
         }

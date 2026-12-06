@@ -1,6 +1,8 @@
+import {useSkillCheckGate} from '../shared/SkillCheckGate';
 import React, {useEffect, useId, useRef, useState, useSyncExternalStore} from 'react';
 import {createPortal} from 'react-dom';
 import {Button} from '../../design-check/v3/ui-app/components/Button';
+import {AuditMascot} from '../../design-check/AuditMascot';
 import {SkillStage} from '../shared/SkillStage';
 import './ui.css';
 const icons = require('./assets');
@@ -38,6 +40,7 @@ export function SkillsPanel({client,children,scopeName=''}: {client?:any;childre
 }
 
 function LayerNamesSkill({client,scopeName}: {client:any;scopeName:string}) {
+  const gate=useSkillCheckGate(client);
   const state:any = useSyncExternalStore(client.subscribe,client.getState);
   const [detailOpen,setDetailOpen] = useState(false);
   const cardRef = useRef<HTMLButtonElement>(null), dialogRef = useRef<HTMLDialogElement>(null), titleId = useId();
@@ -63,7 +66,7 @@ function LayerNamesSkill({client,scopeName}: {client:any;scopeName:string}) {
   const allSelected = changes.length>0 && changes.every((change:any)=>selected.has(change.nodeId));
   const someSelected = changes.some((change:any)=>selected.has(change.nodeId));
   useEffect(()=>{if(selectAllRef.current)selectAllRef.current.indeterminate=someSelected && !allSelected;},[someSelected,allSelected,preview,detailOpen]);
-  const canStart = state.available && state.validSelection && !state.pendingMutation;
+  const canStart = !gate.stopping && (state.available || gate.running) && !running && state.validSelection && !state.pendingMutation;
   const reasons = new Map<string,string>((state.plan?.changes || []).map((change:any)=>[change.nodeId,change.reason]));
   const cardDescription = !hasRun ? 'Предложит понятные названия по содержимому слоёв, а ты выберешь, какие применить'
     : running ? progress
@@ -98,8 +101,8 @@ function LayerNamesSkill({client,scopeName}: {client:any;scopeName:string}) {
         {state.status==='error' && <div className="apollo-skills-message"><h3>Не удалось проверить названия</h3><p role="alert">{state.error}</p>
           {state.batch && <p className="apollo-skills-hint">Проверено пачек: {state.batch.completedCount} из {state.batch.batchCount || 'ещё определяется'}. Прочитано слоёв: {state.batch.observedCount}.{state.plan?.changes.length>0 && ` Сохранено предложений: ${state.plan.changes.length}.`} Для продолжения проверим актуальность области.</p>}
           {state.run && <p className="apollo-skills-hint">{state.batch?'В остановленной пачке':'До остановки'} изучено подробно слоёв: {state.run.readCount}.</p>}<SkillDiagnostics state={state} waiting={false}/></div>}
-        {state.status==='empty' && <div className="apollo-skills-message"><h3>Названия в порядке</h3><p>В доступных слоях нет уверенных предложений для переименования.</p><p className="apollo-skills-hint">Проверено слоёв: {state.snapshot.observedCount}. Защищённые узлы и закрытые области пропущены.</p></div>}
-        {finished && <div className="apollo-skills-message" role="status"><h3>{state.result.complete ? state.status==='undone' ? 'Прежние названия возвращены' : `Переименовано слоёв: ${changes.length}` : 'Переименование завершено частично'}</h3>
+        {state.status==='empty' && <SkillStage idle success message="Названия в порядке" description={<>В доступных слоях нет уверенных предложений для переименования.<br/>Проверено слоёв: {state.snapshot.observedCount}. Защищённые узлы и закрытые области пропущены.</>}/>}
+        {finished && <div className="apollo-skills-message" role="status">{state.result.complete&&!state.error&&state.status!=='undone'&&<div style={{display:'flex',justifyContent:'center'}}><AuditMascot checking={false} quality="clean" label="Названия обновлены"/></div>}<h3>{state.result.complete ? state.status==='undone' ? 'Прежние названия возвращены' : `Переименовано слоёв: ${changes.length}` : 'Переименование завершено частично'}</h3>
           <p>{state.result.complete ? 'Названия перечитаны. Структура, геометрия и текст сохранены.' : 'Часть изменений не удалось применить или проверить. Проверь текущее состояние слоёв и повтори анализ.'}</p></div>}
         {finished && state.error && <p className="apollo-skills-hint" role="alert">{state.error}</p>}
         {partial && <p className="apollo-skills-hint">Предложения проверенных пачек. Применение станет доступно после завершения анализа.</p>}
@@ -125,18 +128,18 @@ function LayerNamesSkill({client,scopeName}: {client:any;scopeName:string}) {
       <footer className="apollo-skill-footer" aria-label="Действия навыка"><div className="apollo-skills-actions">
         {waiting && <Button label="Остановить" type="secondary" loading onPress={()=>void client.cancel()} />}
         {running && !waiting && <Button label={progress} disabled loading onPress={()=>{}} />}
-        {state.status==='idle' && <Button label="Проверить названия" disabled={!canStart} onPress={()=>void client.start()} />}
+        {state.status==='idle' && <Button label="Проверить названия" disabled={!canStart} onPress={()=>gate.request(()=>void client.start())} />}
         {state.status==='error' && <>
-          {state.batch && <Button label="Новая проверка" type="secondary" disabled={!canStart} onPress={()=>void client.start({fresh:true})} />}
-          <Button label={state.pendingMutation?'Проверить результат':state.batch?'Продолжить проверку':'Повторить проверку'} disabled={state.pendingMutation?!state.available:!canStart} onPress={()=>void client.start()} />
+          {state.batch && <Button label="Новая проверка" type="secondary" disabled={!canStart} onPress={()=>gate.request(()=>void client.start({fresh:true}))} />}
+          <Button label={state.pendingMutation?'Проверить результат':state.batch?'Продолжить проверку':'Повторить проверку'} disabled={state.pendingMutation?!state.available:!canStart} onPress={()=>gate.request(()=>void client.start())} />
         </>}
-        {state.status==='empty' && <Button label="Новая проверка" disabled={!canStart} onPress={()=>void client.start()} />}
+        {state.status==='empty' && <Button label="Новая проверка" disabled={!canStart} onPress={()=>gate.request(()=>void client.start())} />}
         {preview && <>
-          <Button label="Новая проверка" type="secondary" disabled={!canStart} onPress={()=>void client.start()} />
+          <Button label="Новая проверка" type="secondary" disabled={!canStart} onPress={()=>gate.request(()=>void client.start())} />
           <Button label="Переименовать" ariaLabel={`Переименовать выбранные слои: ${state.selected.length}`} disabled={!state.selected.length || !state.available} onPress={()=>void client.apply()} />
         </>}
         {finished && <>
-          <Button label={state.pendingMutation?'Проверить результат':'Новая проверка'} disabled={state.pendingMutation?!state.available:!canStart} onPress={()=>void client.start()} />
+          <Button label={state.pendingMutation?'Проверить результат':'Новая проверка'} disabled={state.pendingMutation?!state.available:!canStart} onPress={()=>gate.request(()=>void client.start())} />
           {(state.status==='done' || state.result.undoAvailable) && <Button label={state.status==='undone'?'Вернуть оставшиеся названия':'Вернуть прежние названия'} type="secondary" disabled={state.pendingMutation || state.undoBlocked || !state.result.verified || !(state.result.undoAvailable || changes.length) || !state.available} onPress={()=>void client.undo()} />}
         </>}
       </div></footer>

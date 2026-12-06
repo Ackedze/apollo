@@ -1,0 +1,23 @@
+{
+  "product": "Glassur",
+  "build": "glassy-test-2026-11-26.69",
+  "files": {
+    "src/migration.js": "af06fc289c0f828c7bb0e26ec60fef24f298fcd286a4189c2c161ee56e27bff7",
+    "src/appearance.js": "979f8e1449639dc09181c5b26037709239aebfac5da3ed22a750e30026c7b4d0",
+    "src/navbar-header.js": "0aee799081e02a651668e9166424a79afd1ddf42fe88e1290882171334fdd165",
+    "src/result-screen.js": "af2d589e5fccd76d3299a185a9285f3cfa77b56389e265707b70d53c2166db6b",
+    "src/planning.js": "55b854b86124db4e971b7ccf0020ad1964049b5a67f3627d92057f0fc2101cb4",
+    "preview/catalog.json": "2cacf2f051f96e26865259ab4cb239a1dbb68ca01b0403300ea71f53923b52b3",
+    "src/ui.html": "efe645f19a97ed83946d3a9c1d40b8f5d0c28f5f9e53891b413a0881f4fac516",
+    "src/style.css": "7532f7b7b5e2d63e699577e7bad546232437aeefebc698ed5106613d2e882192",
+    "src/assets/close.svg": "7d36f6aa92952e9e5b3ad3eeb635fb5e70bfea8d34e90bfb381207d6c2c84165",
+    "src/assets/search.svg": "e5880082ebb700f509fa0359ad4a659754a618951a4d967f7abb2cab9283dcab",
+    "src/assets/search-clear.svg": "e07c7b4967a34c23e6b420c04454658375d974d934403ce8e46dc67201a5c8bd",
+    "src/assets/arrow-right.svg": "acb22d09e39cc8cfde25350c45c27360ec80f31142ae884df0454ec9f7c025e0",
+    "src/assets/chevron-down.svg": "ed659ecabb5e3004de1870613b1d32005548c9a3346eea239f422d53cf882c97",
+    "src/blur-footer.js": "00e7bc0a16fd6cfcc6e601cb9c169eb8e66565e70d6774be6d590f4d76ef98ed",
+    "src/spacing-variables.js": "a620a220fb09ddcba289fb80c3f64a7bd56992a637351443d2bd757dc0e05c6b",
+    "src/assets/glassur-preview-footer-old.png": "c044db381fab610e748f8d55909e81f398a311e3ba7c7d96d66d4956c24ecb3e",
+    "src/assets/glassur-preview-footer-lg.png": "fc4b79dbec493b2acf2506dd079c0fdebbd3b062d9683715953cfb3950fddd0c"
+  }
+}

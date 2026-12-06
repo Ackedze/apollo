@@ -7,6 +7,7 @@ import type {
 } from './types';
 import { createCooperativeYield } from '../utils/promisePool';
 import type { AuditSceneSnapshot } from '../source-observation';
+const { collectTexts } = require('../ux-writer-original-collector');
 
 type ResolveComponentKey = (node: SceneNode) => Promise<string | null>;
 
@@ -17,6 +18,7 @@ export async function collectApolloTextFacts(
   throwIfCancelled: () => void = () => {},
   snapshot?:AuditSceneSnapshot,
   scopes?: ApolloTextScope[],
+  useOriginalCollector = false,
 ): Promise<ApolloTextFact[]> {
   const facts: ApolloTextFact[] = [];
   const checkpoint = createCooperativeYield(throwIfCancelled);
@@ -53,14 +55,57 @@ export async function collectApolloTextFacts(
     let existing = identities.get(node.id);
     if (!existing) {
       existing = (async () => {
-        const main = node.type === 'INSTANCE' ? await (snapshot?.getMainComponent(node) ?? node.getMainComponentAsync())
-          : node.type === 'COMPONENT' ? node : null;
+        let main:ComponentNode|null=null;
+        try {
+          main = node.type === 'INSTANCE' ? await (snapshot?.getMainComponent(node) ?? node.getMainComponentAsync())
+            : node.type === 'COMPONENT' ? node : null;
+        } catch(error) {
+          throwIfCancelled();
+          // The original collector keeps readable text when its main component is unavailable.
+          if(!useOriginalCollector)throw error;
+        }
         throwIfCancelled();
         return {key: main?.key ?? null, name: main?.parent?.type === 'COMPONENT_SET' ? main.parent.name : main?.name ?? node.name};
       })();
       identities.set(node.id, existing);
     }
     return existing;
+  }
+
+  async function recordText(node:TextNode,opacity:number,scope?:ApolloTextScope,original?:{layer:string;text:string;x:number;y:number}) {
+      const ancestors = await collectComponentContexts(node, identity, useOriginalCollector);
+      throwIfCancelled();
+      if(original&&scope){
+        const root=roots.find(root=>root.id===scope.nodeId);
+        if(!root)throw Error('AUDIT_SOURCE_CHANGED');
+        snapshot?.observeTextRead?.(node,root,{layer:original.layer,text:original.text,x:original.x,y:original.y,opacity});
+      }
+      const fact: ApolloTextFact = {
+        node: {
+          id: node.id,
+          name: original ? original.layer : node.name,
+          type: node.type,
+          pageName: getPageName(node),
+          path: resolveNodePath(node),
+          visible: true,
+          ancestorNodeIds: ancestors.map((context) => context.nodeId),
+        },
+        text: original ? original.text : snapshot?snapshot.getText(node):node.characters,
+        owner: ancestors.length ? ancestors[ancestors.length - 1] : null,
+        ancestors,
+        documentOrder: facts.length,
+      };
+      if (original && Number.isFinite(original.x) && Number.isFinite(original.y)) {
+        fact.x=original.x;
+        fact.y=original.y;
+      }
+      if (scope) {
+        fact.scopeNodeId = scope.nodeId;
+        fact.effectiveOpacity = opacity;
+        if (ancestors.length) fact.componentPath = readComponentPath(node, ancestors[0].nodeId);
+        seen.add(node.id);
+      }
+      facts.push(fact);
   }
 
   async function visit(node: SceneNode, inheritedVisible: boolean, inheritedOpacity: number, scope?: ApolloTextScope): Promise<void> {
@@ -70,35 +115,46 @@ export async function collectApolloTextFacts(
     const opacity = inheritedOpacity * ('opacity' in node && typeof node.opacity === 'number' ? node.opacity : 1);
     if (scope && node.id !== scope.nodeId && node.type !== 'TEXT' && /overlay|scrim|затемнен|оверлей/i.test(node.name) && opacity > 0) scope.overlay = true;
 
-    if (node.type === 'TEXT' && (!scope || !seen.has(node.id))) {
-      const ancestors = await collectComponentContexts(node, identity);
-      const fact: ApolloTextFact = {
-        node: {
-          id: node.id,
-          name: node.name,
-          type: node.type,
-          pageName: getPageName(node),
-          path: resolveNodePath(node),
-          visible: true,
-          ancestorNodeIds: ancestors.map((context) => context.nodeId),
-        },
-        text: snapshot?snapshot.getText(node):node.characters,
-        owner: ancestors.length ? ancestors[ancestors.length - 1] : null,
-        ancestors,
-        documentOrder: facts.length,
-      };
-      if (scope) {
-        fact.scopeNodeId = scope.nodeId;
-        fact.effectiveOpacity = opacity;
-        if (ancestors.length) fact.componentPath = readComponentPath(node, ancestors[0].nodeId);
-        seen.add(node.id);
-      }
-      facts.push(fact);
-    }
+    if (node.type === 'TEXT' && (!scope || !seen.has(node.id))) await recordText(node,opacity,scope);
 
     for (const child of snapshot?.getChildren(node)??('children'in node?node.children:[])) {
       await visit(child, visible, opacity, scope);
     }
+  }
+
+  if(useOriginalCollector) {
+    if(!scopes || roots.some(root=>!('findAll'in root)||typeof root.findAll!=='function'))throw Error('AUDIT_SELECTION_REQUIRED');
+    const selected=new Map(roots.map(root=>[root.id,root]));
+    throwIfCancelled();
+    const result=JSON.parse(await collectTexts({async getNodeByIdAsync(id:string){
+      throwIfCancelled();const root=selected.get(id);if(!root)return null;
+      // The original script retains its own queries; capture evidence as those queries run.
+      return {
+        get id(){return root.id;},get name(){return root.name;},get width(){return root.width;},
+        get absoluteTransform(){return root.absoluteTransform;},
+        findAll(predicate:(node:SceneNode)=>boolean){
+          throwIfCancelled();const matches=(root as SceneNode&ChildrenMixin).findAll(predicate);
+          snapshot?.observeTextQuery?.(root,predicate,matches);throwIfCancelled();return matches;
+        },
+      };
+    }},roots.map(root=>root.id)));
+    throwIfCancelled();
+    for(const screen of result.screens) {
+      const root=selected.get(screen.id);
+      if(!root||root.name!==screen.name||Math.round(root.width)!==screen.width)throw Error('AUDIT_SOURCE_CHANGED');
+      const scope:ApolloTextScope={nodeId:screen.id,name:screen.name,width:screen.width,overlay:screen.overlay};
+      scopes.push(scope);
+      for(const row of screen.texts) {
+        await checkpoint();
+        if(seen.has(row.node))continue;
+        const node=await figma.getNodeByIdAsync(row.node);
+        throwIfCancelled();
+        if(!node||node.type!=='TEXT'||node.removed)throw Error('AUDIT_SOURCE_CHANGED');
+        await recordText(node,row.opacity,scope,row);
+      }
+    }
+    throwIfCancelled();
+    return facts;
   }
 
   for (const root of roots) {
@@ -144,6 +200,7 @@ export function buildApolloTextAuditReport(
 async function collectComponentContexts(
   node: SceneNode,
   resolveIdentity: (node: SceneNode) => Promise<{key: string | null; name: string}>,
+  allowUnreadableProperties = false,
 ): Promise<ApolloTextComponentContext[]> {
   const contextNodes: SceneNode[] = [];
   let cursor: BaseNode | null = node.parent;
@@ -161,23 +218,28 @@ async function collectComponentContexts(
       name: contextNode.name,
       componentName: component.name,
       componentKey: component.key,
-      variantProperties: readVariantProperties(contextNode),
+      variantProperties: readVariantProperties(contextNode, allowUnreadableProperties),
     };
   }));
 }
 
-function readVariantProperties(node: SceneNode): Record<string, string> {
+function readVariantProperties(node: SceneNode, allowUnreadableProperties: boolean): Record<string, string> | null {
   const result: Record<string, string> = {};
-  if (node.type === 'INSTANCE') {
-    for (const [name, property] of Object.entries(node.componentProperties)) {
-      result[name] = String(property.value);
+  try {
+    if (node.type === 'INSTANCE') {
+      for (const [name, property] of Object.entries(node.componentProperties)) {
+        result[name] = String(property.value);
+      }
+    } else if ('variantProperties' in node && node.variantProperties) {
+      for (const [name, value] of Object.entries(node.variantProperties)) {
+        result[name] = String(value);
+      }
     }
-  } else if ('variantProperties' in node && node.variantProperties) {
-    for (const [name, value] of Object.entries(node.variantProperties)) {
-      result[name] = String(value);
-    }
+    return result;
+  } catch (error) {
+    if (!allowUnreadableProperties) throw error;
+    return null;
   }
-  return result;
 }
 
 function getPageName(node: BaseNode): string {

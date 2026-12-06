@@ -56,6 +56,7 @@ export function createV3AuditBridge(options:{
   assertPublishReady?():void;
   finish?(guard:()=>void,publish:()=>void):Promise<void>;
   prepareResult?(result:any,context:{guard:()=>void;rootIds:string[];pageId:string;revision:unknown}):Promise<void>;
+  retainTextScreenReader?:V3AuditRunOptions['retainTextScreenReader'];
 }) {
   let sequence=0,active:{requestId:string;ticket:number;cancelled:boolean;invalidated:boolean;terminal:boolean;reject:(error:Error)=>void}|null=null;
   async function run(message:any) {
@@ -84,6 +85,7 @@ export function createV3AuditBridge(options:{
       const runOptions:V3AuditRunOptions={runId:work.requestId,channel:message.channel,pageType:message.pageType,
         shellAuditEnabled:message.shellAuditEnabled,pluginVersion:options.pluginVersion,selection:roots,
         findingActions:options.findingActions,snapshot:options.snapshot,
+        retainTextScreenReader:options.retainTextScreenReader,
         assertCurrent:guard,onProgress:progress=>{guard();options.post({type:'v3-audit-progress',schemaVersion:SCHEMA,requestId:work.requestId,progress});}};
       let offlineIndex;
       if(message.kind==='components'&&options.offlineIndex){

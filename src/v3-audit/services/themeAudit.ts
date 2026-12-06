@@ -2,6 +2,7 @@ import type { LibraryComponent } from '../reference/libraryTypes';
 import { getCorporateCounterpart } from '../reference/library';
 import type { ThemeAuditEntry } from '../types/audit';
 import { buildNodePath, getPageName } from '../utils/nodeHelpers';
+import { parseVariantName } from '../utils/variantProperties';
 
 export const THEME_MODE_NAME = 'Corp';
 type ThemeDetectionSource = 'treeResolvedMode' | 'cachedTreeResolvedMode';
@@ -72,23 +73,19 @@ export function buildCorporateThemizationEntry(
   node: SceneNode,
   ref: LibraryComponent,
   indexedReplacement?: () => {name:string;key:string}|null,
+  variantName?: string | null,
 ): ThemeAuditEntry | null {
-  if (ref.role === 'Part') {
-    return null;
-  }
-
   const referenceName = ref.displayName ?? ref.name ?? ref.names?.[0] ?? '';
-  if (!referenceName.includes('[Corporate]')) {
-    return null;
-  }
-
   const replacement = indexedReplacement?.();
+  if (ref.role === 'Part' && !replacement) return null;
+  if (!referenceName.includes('[Corporate]') && !replacement) return null;
+
   const replacementComponentKey = indexedReplacement ? replacement?.key ?? null : getCorporateCounterpart(ref)?.base?.key ?? null;
 
   return {
     id: node.id,
     kind: 'corporateComponent',
-    name: node.name,
+    name: referenceName || node.name,
     pageName: getPageName(node),
     path: buildNodePath(node),
     visible: node.visible !== false,
@@ -98,6 +95,9 @@ export function buildCorporateThemizationEntry(
     recommendation: indexedReplacement ? replacement?.name || '' : stripCorporateMarker(referenceName) || 'Используйте версию компонента без [Corporate]',
     replacementComponentKey,
     exactReplacement: indexedReplacement ? Boolean(replacement) : undefined,
+    filterTagVariant: variantName && /\]\s*FilterTag(?:_Inverted)?$/u.test(referenceName)
+      ? parseVariantName(variantName)
+      : undefined,
   };
 }
 

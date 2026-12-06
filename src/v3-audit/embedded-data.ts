@@ -5,6 +5,7 @@ import { validateRemediationConfig } from './remediation/remediationConfig';
 import type { LibraryComponent } from './reference/libraryTypes';
 import type { AuditChannel } from './services/channelAudit';
 import { sha256Hex } from './utils/sha256';
+import { parseVariantName, variantPropertiesEqual, type VariantPropertyMap } from './utils/variantProperties';
 
 const platforms = ['Desktop', 'MobileWeb', 'iOS', 'Android'] as const;
 const sharedComponentCatalogPaths: ReadonlyMap<string, string> = new Map([
@@ -33,7 +34,55 @@ type ThemingPair = {
   platform: AuditChannel;
   state: string;
   mapped: Record<string, {targetKey:string;properties:Record<string,string>}>;
+  nested?: Record<string,string>;
 };
+export type ComponentMigration = {
+  sourceFamilyKey: string;
+  targetFamilyKey: string;
+  publishedSourceKey?: string;
+  nested: ReadonlyMap<string, string>;
+  bundled?: true;
+  expectedVariant?: VariantPropertyMap;
+};
+type VariantChange = { property: string; from?: string; to?: string };
+export type ComponentReplacementChoice = {
+  key: string;
+  name: string;
+  changes: VariantChange[];
+  migration: ComponentMigration;
+};
+type CorporateRoute = {
+  platform: 'Desktop' | 'MobileWeb' | 'Desktop + MobileWeb';
+  sourceKey: string;
+  sourceName: string;
+  targetKey: string;
+  targetName: string;
+  role: 'Main' | 'Part';
+  publishedSourceKey?: string;
+  variants: Record<string, string>;
+};
+const corporateRoutes: readonly CorporateRoute[] = require('./corporate-core-migrations.json');
+const bundleChannels = new Map<AuditChannel, Map<string, CorporateRoute>>();
+const bundleFamilies = new Set(corporateRoutes.map(route => route.sourceKey));
+const bundleNested = new Map<AuditChannel, Map<string, string>>();
+const bundleFallback = new Map<string, CorporateRoute>();
+const tagAxes = new Set(['View','Size','Shape','SelectedState','DisabledState','ClearButton','Chevron','MultipleValue','SingleIcon','Indicator']);
+const inactiveTagExtras = { ClearButton:'False', Chevron:'False', MultipleValue:'False', SingleIcon:'False', Indicator:'Hidden' };
+const tagChangeCost: Record<string,number> = { DisabledState:20, SelectedState:10 };
+for (const channel of ['Desktop', 'MobileWeb'] as const) {
+  const index = new Map<string, CorporateRoute>();
+  const nested = new Map<string, string>();
+  for (const route of corporateRoutes) {
+    if (route.platform !== channel && route.platform !== 'Desktop + MobileWeb') continue;
+    for (const [key, target] of Object.entries(route.variants)) {
+      index.set(key, route);
+      nested.set(key, target);
+      bundleFallback.set(key, route);
+    }
+  }
+  bundleChannels.set(channel, index);
+  bundleNested.set(channel, nested);
+}
 type ResourceStatus = { status: 'active' | 'deprecated' | 'scheduled' | 'unknown'; closed: boolean;
   observations?: readonly { source: number; name?: string }[];
 };
@@ -71,6 +120,18 @@ export function createOfflineAuditIndex(input: OfflineIndexInput, dataId: string
   function find(key: string | null) {
     if (!key) return { state: 'unknown' as const, reason: 'Ключ компонента недоступен.' };
     const row = own(rows, key);
+    if (!row) {
+      const verified = bundleFallback.get(key);
+      if (verified) {
+        const channels = verified.platform === 'Desktop + MobileWeb'
+          ? ['Desktop', 'MobileWeb'] as const : [verified.platform];
+        const reference: LibraryComponent = {
+          key: verified.sourceKey, name: verified.sourceName, names: [verified.sourceName],
+          displayName: verified.sourceName, status: 'update', role: verified.role,
+        };
+        return {state:'found' as const,key,parentKey:verified.sourceKey,reference,channels,variantName:null};
+      }
+    }
     if (!row) return inventoriesComplete ? { state: 'outside' as const } :
       { state: 'unknown' as const, reason: 'Часть подключённых источников не покрыта индексом.' };
     const parentKey = row.type === 'variant' ? row.componentKey : key;
@@ -96,15 +157,155 @@ export function createOfflineAuditIndex(input: OfflineIndexInput, dataId: string
     return { state: 'found' as const, key, parentKey, reference, channels, variantName: row.type === 'variant' ? row.name : null };
   }
 
+  const migrationMaps = new Map<ThemingPair, ReadonlyMap<string,string>|null>();
   function replacement(key: string, parentKey: string, platform: AuditChannel) {
+    const webRoutes = bundleChannels.get(platform);
+    const bundled = webRoutes && (webRoutes.get(key) ?? bundleFallback.get(key));
+    if (bundled) {
+      const targetKey = own(bundled.variants, key)!;
+      const channel = bundled.platform === 'Desktop + MobileWeb' ? platform : bundled.platform;
+      const cached = find(targetKey);
+      const reference: LibraryComponent = cached.state === 'found' ? cached.reference : {
+        key: bundled.targetKey, name: bundled.targetName, names: [bundled.targetName],
+        displayName: bundled.targetName, status: 'current', role: bundled.role,
+      };
+      return {
+        state: 'found' as const, key: targetKey, parentKey: bundled.targetKey,
+        reference, channels: [channel], variantName: cached.state === 'found' ? cached.variantName : null,
+        migration: {
+          sourceFamilyKey: bundled.sourceKey, targetFamilyKey: bundled.targetKey,
+          publishedSourceKey: bundled.publishedSourceKey,
+          nested: bundleNested.get(channel)!, bundled: true as const,
+        },
+      };
+    }
+    if (webRoutes && bundleFamilies.has(parentKey)) return null;
     const pairs = input.theming.pairs.filter(pair => pair.sourceKey === parentKey && pair.platform === platform);
-    if (pairs.length !== 1 || pairs[0].state !== 'verified-family') return null;
+    if (pairs.length !== 1 || !['verified-family', 'verified-migration-v1'].includes(pairs[0].state)) return null;
     const pair = pairs[0], targetKey = key === parentKey ? null : own(pair.mapped, key)?.targetKey;
     if (!targetKey) return null;
     const target = find(targetKey);
-    return target.state === 'found' && target.parentKey === pair.targetKey && target.channels.includes(platform) &&
-      target.reference.status === 'current' ? target : null;
+    if (target.state !== 'found' || target.parentKey !== pair.targetKey || !target.channels.includes(platform) ||
+      target.reference.status !== 'current') return null;
+    if (!migrationMaps.has(pair)) migrationMaps.set(pair, readNestedMigration(pair, platform));
+    const nested = migrationMaps.get(pair);
+    return nested ? Object.assign(target, {migration:{sourceFamilyKey:pair.sourceKey, targetFamilyKey:pair.targetKey, nested}}) : null;
   }
+
+  let variantsByFamily: Map<string, Array<{key:string; name:string}>> | undefined;
+  const tagFamilies = new Map<string, string[]>();
+  const choiceCache = new Map<string, ComponentReplacementChoice[]>();
+  function replacementChoices(key: string, platform: AuditChannel): readonly ComponentReplacementChoice[] {
+    if (!bundleChannels.has(platform)) return [];
+    const source = find(key);
+    if (source.state !== 'found' || !source.variantName || !source.reference.name?.includes('[Corporate]') ||
+      source.reference.role !== 'Main' || replacement(key, source.parentKey, platform)) return [];
+    const channel = source.channels.includes(platform) ? platform : source.channels.length === 1 ? source.channels[0] : null;
+    if (!channel || !bundleNested.has(channel)) return [];
+    const cacheKey = channel + ':' + key;
+    const cached = choiceCache.get(cacheKey);
+    if (cached) return cached;
+    const choices: ComponentReplacementChoice[] = [];
+    choiceCache.set(cacheKey, choices);
+
+    const sourceProperties = parseVariantName(source.variantName);
+    if (!Object.keys(sourceProperties).length) return choices;
+    const publishedRoutes = corporateRoutes.filter(route => route.sourceKey === source.parentKey &&
+      (route.platform === channel || route.platform === 'Desktop + MobileWeb'));
+    const targets = new Set(publishedRoutes.map(route => route.targetKey));
+    for (const pair of input.theming.pairs) {
+      if (pair.sourceKey === source.parentKey && pair.platform === channel &&
+        ['verified-family','verified-migration-v1'].includes(pair.state)) targets.add(pair.targetKey);
+    }
+    const tag = source.reference.source === 'Web _ Core' && source.reference.name.match(/\[([DM])\]\[Corporate\]\s*(FilterTag|Tag)(_Inverted)?$/u);
+    if (!tag && !targets.size) return choices;
+    if (!variantsByFamily) {
+      variantsByFamily = new Map();
+      for (const [variantKey, row] of Object.entries(rows)) {
+        if (row.type === 'component' && row.library === 'Web _ Core' && row.status === 'active' &&
+          /^\[[DM]\] (FilterTag|Tag)_(Filled|Muted|Transparent)(_Inverted)?$/u.test(row.name)) {
+          const keys = tagFamilies.get(row.name) ?? [];
+          keys.push(variantKey);
+          tagFamilies.set(row.name, keys);
+        }
+        if (row.type !== 'variant') continue;
+        const variants = variantsByFamily.get(row.componentKey) ?? [];
+        variants.push({key:variantKey, name:row.name});
+        variantsByFamily.set(row.componentKey, variants);
+      }
+    }
+    if (tag) {
+      const [, device, family, inverted = ''] = tag;
+      const styles = family === 'FilterTag' ? ['Filled','Muted'] : ['Filled','Muted','Transparent'];
+      targets.clear();
+      for (const style of styles) {
+        const keys = tagFamilies.get(`[${device}] ${family}_${style}${inverted}`);
+        if (keys?.length === 1) targets.add(keys[0]);
+      }
+    }
+    for (const targetFamilyKey of targets) {
+      const target = find(targetFamilyKey);
+      if (target.state !== 'found' || target.reference.status !== 'current' || !target.channels.includes(channel) ||
+        target.reference.role !== 'Main' || !target.reference.name || target.reference.name.includes('[Corporate]')) continue;
+      const targetName = target.reference.name;
+      const verified = publishedRoutes.filter(route => route.targetKey === targetFamilyKey);
+      // Use the verified Filled keys and prefer the published variant properties when indexed.
+      const useVerified = tag && tag[2] === 'FilterTag' && verified.length > 0;
+      const candidates = useVerified ? verified.flatMap(route => Object.entries(route.variants).flatMap(([from,to]) => {
+        const indexed = own(rows, to);
+        if (indexed?.type === 'variant' && indexed.componentKey === targetFamilyKey) {
+          return [{key:to, name:indexed.name}];
+        }
+        const row = own(rows, from);
+        return row?.type === 'variant' ? [{key:to, name:row.name}] : [];
+      })) : variantsByFamily.get(targetFamilyKey) ?? [];
+      let best: {score:number; choice:ComponentReplacementChoice} | undefined;
+      let ambiguous = false;
+      for (const candidate of candidates) {
+        const props = parseVariantName(candidate.name);
+        const indexed = useVerified ? null : find(candidate.key);
+        if (indexed && (indexed.state !== 'found' || !indexed.channels.includes(channel))) continue;
+        let changes: VariantChange[] = [];
+        if (tag) {
+          if (!sourceProperties.Size || props.Size !== sourceProperties.Size) continue;
+          const axes = new Set(Object.keys(sourceProperties).concat(Object.keys(props)));
+          if ([...axes].some(axis => !tagAxes.has(axis) && sourceProperties[axis] !== props[axis])) continue;
+          axes.delete('View'); // The family name identifies the style the user is choosing.
+          changes = [...axes].flatMap(property => {
+            const from = sourceProperties[property], to = props[property];
+            const inactive = own(inactiveTagExtras, property);
+            return from === to || (from ?? inactive) === (to ?? inactive) ? [] : [{property,from,to}];
+          });
+        } else if (!variantPropertiesEqual(sourceProperties, props)) continue;
+        // Prefer retaining the selected/disabled states before differences in shape or controls.
+        const score = changes.reduce((total, change) => total + (own(tagChangeCost,change.property) ?? 1), 0);
+        if (!tag && best) { ambiguous = true; break; }
+        if (best && (score > best.score || score === best.score && candidate.key >= best.choice.key)) continue;
+        if (useVerified) delete props.View;
+        best = {score, choice:{key:candidate.key, name:targetName, changes, migration:{
+          sourceFamilyKey:source.parentKey, targetFamilyKey, bundled:true,
+          nested:bundleNested.get(channel)!, expectedVariant:props,
+        }}};
+      }
+      if (best && !ambiguous) choices.push(best.choice);
+    }
+    return choices.sort((a,b)=>a.name.localeCompare(b.name));
+  }
+
+  function readNestedMigration(pair: ThemingPair, platform: AuditChannel): ReadonlyMap<string,string> | null {
+    const nested = new Map<string, string>();
+    if (pair.nested === undefined) return nested;
+    if (!pair.nested || typeof pair.nested !== 'object' || Array.isArray(pair.nested)) return null;
+    for (const [from, to] of Object.entries(pair.nested)) {
+      const a = find(from), b = typeof to === 'string' ? find(to) : null;
+      if (a.state !== 'found' || b?.state !== 'found' || a.reference.role !== 'Part' || b.reference.role !== 'Part' ||
+        !a.channels.includes(platform) || !b.channels.includes(platform) || b.reference.status !== 'current') return null;
+      nested.set(from, to);
+    }
+    return nested;
+  }
+
+
   function counterpart(key: string, channel: AuditChannel) {
     const row = own(rows,key);
     const targetKey = row && row.type !== 'ambiguous' ? row.counterparts?.[channel] : null;
@@ -144,7 +345,7 @@ export function createOfflineAuditIndex(input: OfflineIndexInput, dataId: string
     typographyChannelCache.set(id, channels);
     return channels;
   }
-  return { dataId, inventoriesComplete, find, replacement, counterpart, isSharedShellComponent, policy, remediations,
+  return { dataId, inventoriesComplete, find, replacement, replacementChoices, counterpart, isSharedShellComponent, policy, remediations,
     styleCatalogs: input.styleCatalogs, tokenCatalogs: input.tokenCatalogs,
     typographyChannels,
     styleStatus: (key:string) => own(input.resources.styles,key)?.status,

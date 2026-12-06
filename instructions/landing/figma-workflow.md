@@ -19118,3 +19118,74 @@ Do not guess node properties or assume CSS-like properties. Accessing non-existe
     ]
   }
 }
+
+# Loaded workflow file: apollo-figma/mcp-result-tools.js
+'use strict';
+// Trusted workflow code for functions.exec. Tool-returned text is JSON, never code.
+const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+const has = (value, key) => Object.prototype.hasOwnProperty.call(value, key);
+
+function unpackMcp(result) {
+  if (!object(result)) return { status: 'unknown', reason: 'MCP result is not an object' };
+  const content = Array.isArray(result.content) ? result.content : [];
+  const texts = content.filter(block => block.type === 'text' && typeof block.text === 'string').map(block => block.text);
+  const imageCount = content.filter(block => block.type === 'image').length;
+  if (result.isError || result.is_error || result.error || result.status === 'failed') {
+    return { status: 'error', reason: 'MCP tool failed', error: result.error || texts[0] || null, imageCount };
+  }
+  const structured = ['structuredContent', 'structured_content']
+    .filter(key => result[key] !== undefined && result[key] !== null).map(key => result[key]);
+  if (structured.length > 1 && JSON.stringify(structured[0]) !== JSON.stringify(structured[1])) {
+    return { status: 'unknown', reason: 'Conflicting structured payloads', imageCount };
+  }
+  if (structured.length) return { status: 'ok', source: 'structured', value: structured[0], imageCount };
+  const values = [], notes = [];
+  for (const text of texts) {
+    try { values.push(JSON.parse(text)); } catch { notes.push(text); }
+  }
+  if (notes.some(text => /^\s*[\[{]/.test(text))) {
+    return { status: 'unknown', reason: 'Incomplete or invalid JSON text block', imageCount };
+  }
+  if (values.length !== 1) {
+    return { status: 'unknown', reason: values.length ? 'Multiple JSON documents' : 'No complete JSON document', imageCount };
+  }
+  return { status: 'ok', source: 'content[].text', value: values[0], imageCount, notes };
+}
+
+function selectRecords(records, criteria = {}) {
+  if (!Array.isArray(records) || records.some(row => !object(row)) || !object(criteria)) {
+    return { status: 'unknown', reason: 'Expected an array of records and explicit criteria' };
+  }
+  const lists = ['keys', 'names', 'libraryKeys', 'fields'];
+  if (Object.keys(criteria).some(key => !lists.includes(key)) || lists.some(key => has(criteria, key) &&
+      (!Array.isArray(criteria[key]) || criteria[key].some(value => typeof value !== 'string' || !value)))) {
+    return { status: 'unknown', reason: 'Invalid selection criteria' };
+  }
+  const keyFields = ['key', 'componentKey', 'componentSetKey', 'assetId'];
+  const fields = [...new Set(['id', 'name', ...keyFields, 'assetType', 'libraryName', 'libraryKey',
+    'variableType', 'variableSetKey', 'variableCollectionName', 'scopes', ...(criteria.fields || [])])];
+  const project = row => Object.fromEntries(fields.filter(key => has(row, key)).map(key => [key, row[key]]));
+  const matched = [], unconfirmed = [];
+  for (const row of records) {
+    const checks = [];
+    if (has(criteria, 'keys')) {
+      const values = keyFields.map(key => row[key]).filter(value => typeof value === 'string');
+      checks.push(values.length ? values.some(value => criteria.keys.includes(value)) : null);
+    }
+    if (has(criteria, 'names')) checks.push(typeof row.name === 'string' ? criteria.names.includes(row.name) : null);
+    if (has(criteria, 'libraryKeys')) checks.push(typeof row.libraryKey === 'string' ? criteria.libraryKeys.includes(row.libraryKey) : null);
+    if (checks.includes(false)) continue;
+    if (checks.includes(null)) unconfirmed.push(project(row));
+    else matched.push(project(row));
+  }
+  const filtered = ['keys', 'names', 'libraryKeys'].some(key => has(criteria, key));
+  return {
+    status: unconfirmed.length ? 'unknown' : !filtered ? 'unfiltered' :
+      matched.length === 0 ? 'no-match-in-returned-records' : matched.length === 1 ? 'matched' : 'ambiguous',
+    returnedCount: records.length, matchedCount: matched.length, unconfirmedCount: unconfirmed.length,
+    coverage: 'Returned records only; a missing match does not prove library absence.',
+    records: matched, ...(unconfirmed.length ? { unconfirmed } : {})
+  };
+}
+
+return Object.freeze({ unpackMcp, selectRecords });

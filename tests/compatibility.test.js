@@ -18,6 +18,62 @@ for (const proxyVersion of ['1.4.24', '1.4.25', '1.5.0', '1.10.0']) test('compat
   const value = health(); value.proxy.version = proxyVersion;
   assert.equal(assessCompatibility(value).state, 'compatible');
 });
+test('Proxy suffixes use the base version for the supported range', () => {
+  const value = health();
+  for (const proxyVersion of ['1.4.72-local.editorial-originals.20261204.1', '1.4.24-rc.1+build.001', '1.4.24+ci.003']) {
+    value.proxy.version = proxyVersion;
+    assert.equal(assessCompatibility(value).state, 'compatible', proxyVersion);
+  }
+  value.proxy.version = '1.4.23-rc.1+new';
+  assert.equal(assessCompatibility(value).state, 'update-proxy');
+  assert.match(assessCompatibility(value).message, /1\.4\.23-rc\.1\+new/);
+  value.proxy.version = '2.0.0-rc.1';
+  assert.equal(assessCompatibility(value).state, 'update-apollo');
+});
+
+test('malformed or unsafe Proxy versions still fail version detection', () => {
+  const value = health();
+  for (const proxyVersion of ['v1.4.72', '01.4.72', '1.4.72-', '1.4.72+build..1', '1.4.72-rc.01',
+    '1.4.72-local_build', '1.4.72+ci\n', '1.9007199254740992.0+build', 1.4]) {
+    value.proxy.version = proxyVersion;
+    const status = assessCompatibility(value);
+    assert.equal(status.state, 'update-proxy', String(proxyVersion));
+    assert.match(status.message, /Не удалось определить версию/);
+  }
+});
+
+test('the live-style Proxy suffix survives refresh and still checks protocol and the exact data profile', async () => {
+  const current = health();
+  current.proxy.version = '1.4.72-local.editorial-originals.20261204.1';
+  const client = createCompatibilityClient({ endpoint: '/health', request: async () => ({ ok: true, json: async () => current }) });
+  const status = await client.refresh();
+  assert.equal(status.version, current.proxy.version);
+  assert.equal(status.compatibility.state, 'compatible');
+  await client.ensure();
+  current.compatibility.protocolVersion = 2;
+  assert.equal((await client.refresh()).compatibility.state, 'update-apollo');
+  current.compatibility.protocolVersion = 1;
+  for (const profileVersion of ['0.4.1+local', '0.5.0-rc.1']) {
+    assert.equal(compare(profileVersion, '0.4.1'), null);
+    current.compatibility.data.profileVersion = profileVersion;
+    assert.equal((await client.refresh()).compatibility.state, 'update-data');
+  }
+});
+
+test('read-only editorial exchange follows the latest exact health capability',async()=>{
+  const version='apollo.editorial-native-read.v1';
+  const current=health();
+  const client=createCompatibilityClient({endpoint:'/health',request:async()=>({ok:true,json:async()=>current})});
+  await client.refresh();
+  assert.equal(client.editorialNativeReadVersion(),null);
+  current.editorialNativeReadVersion=version;
+  await client.ensure();
+  assert.equal(client.editorialNativeReadVersion(),version);
+  current.editorialNativeReadVersion='future';
+  await client.refresh();
+  assert.equal(client.editorialNativeReadVersion(),null);
+});
+
 for (const [name, change, expected] of [
   ['old Proxy', h => { h.proxy.version = '1.4.22'; }, 'update-proxy'],
   ['previous Proxy without the V3 data API', h => { h.proxy.version = '1.4.23'; }, 'update-proxy'],

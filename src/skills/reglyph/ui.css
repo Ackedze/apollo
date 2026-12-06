@@ -33,20 +33,25 @@
 .apollo-reglyph-dialog .apollo-skills-actions button[class*="primary"]:not(:disabled) { background:#212124; color:rgba(255,255,255,.94); }
 .apollo-reglyph-dialog .apollo-skills-actions button[class*="primary"]:hover:not(:disabled) { background:#37373b; }
 .apollo-reglyph-dialog .apollo-skills-actions button[class*="secondary"]:hover:not(:disabled),.apollo-reglyph-dialog .apollo-skill-close:hover { background:var(--rg-hover); }
-.apollo-reglyph-dialog.apollo-reglyph-workspace { inset:16px; left:16px; top:16px; translate:none; width:calc(var(--apollo-layout-width, 100vw) - 32px); height:calc(var(--apollo-layout-height, 100dvh) - 32px); max-height:none; padding:12px; }
-.apollo-reglyph-workspace .apollo-skill-header { padding:20px 20px 24px; margin:0; }
-.apollo-reglyph-workspace .apollo-skill-header h2 { font-size:27px; line-height:32px; font-weight:600; letter-spacing:-.3px; }
-.apollo-reglyph-workspace .apollo-reglyph-content { padding:10px 24px 100px; border:1px solid transparent; border-radius:40px; }
-.apollo-reglyph-workspace .apollo-skill-footer { position:absolute; bottom:12px; left:12px; right:12px; width:auto; margin:0; }
-.apollo-reglyph-workspace .apollo-skills-actions { min-height:74px; padding:8px; border:1px solid #edeef0; border-radius:40px; background:#fff; box-shadow:0 -8px 12px rgba(44,46,51,.04); }
-.apollo-reglyph-workspace .apollo-skills-actions>button:only-child { margin-left:auto; }
-.apollo-reglyph-content>p.apollo-skills-hint { font-size:11px; line-height:16px; }
-.apollo-reglyph-assistant { position:relative; height:320px; flex:none; margin:0 0 32px; }
-.apollo-reglyph-bubble { position:absolute; left:50%; bottom:204px; width:327px; padding:20px; display:flex; flex-direction:column; gap:6px; border-radius:24px; background:#fff; filter:drop-shadow(0 8px 12px rgba(26,31,46,.07)); }
-.apollo-reglyph-bubble h3 { font-size:17px; line-height:20px; font-weight:600; letter-spacing:.1px; margin:0; }
-.apollo-reglyph-bubble p { color:var(--rg-muted); font-size:14px; line-height:20px; white-space:pre-line; }
-.apollo-reglyph-bubble-tail { position:absolute; left:32px; bottom:-16.7px; width:21px; height:17px; }
-.apollo-reglyph-mascot { position:absolute; top:132px; left:calc(50% - 98px); }
+/* Workspace follows the shared skill shell; nested dialogs retain their layout. */
+.apollo-reglyph-dialog.apollo-reglyph-workspace { inset:8px; left:8px; top:8px; translate:none; width:calc(var(--apollo-layout-width, 100vw) - 16px); height:calc(var(--apollo-layout-height, 100dvh) - 16px); max-height:none; padding:0; border-radius:36px; }
+.apollo-reglyph-workspace .apollo-skill-header { position:relative; padding:28px; margin:0; min-height:82px; grid-template-columns:minmax(0,1fr) 40px; }
+.apollo-reglyph-workspace .apollo-skill-header h2 { font-size:22px; line-height:26px; font-weight:400; letter-spacing:-.8px; }
+.apollo-reglyph-workspace .apollo-skill-close { position:absolute; top:20px; right:20px; width:40px; height:40px; background:transparent; }
+.apollo-reglyph-workspace .apollo-reglyph-content { padding:0 28px 108px; border:0; border-radius:0; }
+.apollo-reglyph-workspace .apollo-skill-footer { position:absolute; bottom:8px; left:50%; right:auto; translate:-50% 0; width:max-content; max-width:calc(100% - 32px); margin:0; }
+.apollo-reglyph-workspace .apollo-skills-actions { justify-content:center; gap:8px; min-height:74px; padding:12px; border:1px solid #edeef0; border-radius:99px; background:rgba(255,255,255,.88); box-shadow:0 4px 24px rgba(0,0,0,.05); backdrop-filter:blur(2px); }
+.apollo-reglyph-workspace .apollo-skills-actions button { height:48px; min-height:48px; padding:0 24px; font-size:16px; line-height:20px; font-weight:400; letter-spacing:normal; }
+.apollo-reglyph-assistant { margin:0; }
+.apollo-reglyph-assistant.is-result { position:relative; margin:0 -28px; height:300px; }
+.apollo-reglyph-stage { display:flex; flex-direction:column; align-items:center; gap:24px; text-align:center; }
+.apollo-reglyph-stage>.apollo-mascot { width:162px; height:166px; flex:none; }
+.apollo-reglyph-stage-copy { width:100%; }
+.apollo-reglyph-stage-copy h3 { margin:0; font-size:18px; line-height:24px; letter-spacing:-.36px; font-weight:400; }
+.apollo-reglyph-stage-copy p { margin:10px 0 0; color:var(--rg-muted); font-size:14px; line-height:20px; }
+.apollo-reglyph-workspace.is-stage .apollo-reglyph-stage,.apollo-reglyph-workspace.is-stage .apollo-shared-stage { position:absolute; top:calc(50% - 10px); left:28px; right:28px; transform:translateY(-50%); }
+.apollo-reglyph-workspace.has-results .apollo-reglyph-stage,.apollo-reglyph-workspace.has-results .apollo-shared-stage { position:static; padding:28px 0; transform:none; }
+.apollo-reglyph-workspace.is-stage .apollo-reglyph-error,.apollo-reglyph-workspace.is-stage .apollo-reglyph-result-details { position:absolute; left:28px; right:28px; bottom:110px; }
 .apollo-reglyph-group+.apollo-reglyph-group { margin-top:32px; }
 .apollo-reglyph-group h3,.apollo-reglyph-options h3 { display:flex; align-items:center; gap:8px; font-size:17px; line-height:20px; font-weight:600; letter-spacing:.1px; margin:0; }
 .apollo-reglyph-count { background:var(--rg-subtle); border-radius:8px; min-width:20px; padding:2px 4px; font-size:11px; line-height:16px; font-weight:500; text-align:center; }
@@ -98,7 +103,6 @@
 .apollo-reglyph-pattern-links a:hover { background:var(--rg-hover); }
 .apollo-reglyph-result-details { color:var(--rg-muted); font-size:14px; text-align:center; }
 .apollo-reglyph-error { margin-top:16px!important; color:#a52b25; white-space:pre-line; overflow-wrap:anywhere; }
-.apollo-reglyph-stage { display:flex; flex-direction:column; align-items:center; justify-content:center; min-height:240px; gap:16px; text-align:center; }
 @media(max-width:700px) {
   :root:not([data-apollo-compact]) .apollo-reglyph-bubble { left:auto; right:0; width:min(327px,100%); }
 }
@@ -133,9 +137,6 @@
 .apollo-reglyph-dialog:focus { outline:none; }
 @media(max-width:500px) { .apollo-reglyph-services .apollo-reglyph-pattern-links a { width:100%; } }
 
-.apollo-reglyph-assistant.is-platform-required { height:360px; }
-.apollo-reglyph-assistant.is-platform-required .apollo-reglyph-mascot { top:172px; }
-
 /* ReGlyph pills retain their label and geometry while disabled; no Apollo loader. */
 .apollo-reglyph-dialog button.apollo-reglyph-pill { height:56px; min-height:56px; padding:0 24px; border:0; border-radius:28px; background:var(--rg-subtle); color:var(--rg-text); font-size:17px; line-height:24px; font-weight:500; letter-spacing:.1px; white-space:nowrap; }
 .apollo-reglyph-dialog button.apollo-reglyph-pill.is-primary { background:#212124; color:rgba(255,255,255,.94); }
@@ -144,3 +145,19 @@
 .apollo-reglyph-dialog button.apollo-reglyph-pill:hover:not(:disabled) { background:var(--rg-hover); }
 .apollo-reglyph-dialog button.apollo-reglyph-pill.is-primary:hover:not(:disabled) { background:#37373b; }
 @media(max-width:500px) { .apollo-reglyph-dialog button.apollo-reglyph-pill { padding-inline:16px; font-size:15px; } }
+
+
+.apollo-reglyph-workspace .apollo-reglyph-group:first-child { padding-top:28px; }
+.apollo-reglyph-workspace .apollo-reglyph-group h3 { font-size:18px; line-height:24px; letter-spacing:-.17px; }
+.apollo-reglyph-workspace .apollo-reglyph-count { min-width:24px; border-radius:12px; font-size:14px; line-height:20px; padding:2px 4px; }
+.apollo-reglyph-workspace .apollo-reglyph-group>p.apollo-skills-hint { font-size:14px; line-height:20px; }
+.apollo-reglyph-workspace .apollo-reglyph-row:first-of-type { margin-top:20px; }
+.apollo-reglyph-workspace .apollo-reglyph-icon-card { position:relative; align-items:center; min-height:80px; padding:15px; }
+.apollo-reglyph-workspace .apollo-reglyph-icon-card>div:last-child { padding-right:32px; }
+.apollo-reglyph-workspace .apollo-reglyph-icon-card strong { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:15px; line-height:20px; letter-spacing:.24px; font-weight:500; }
+.apollo-reglyph-workspace .apollo-reglyph-icon-card .apollo-skills-hint { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; margin-top:4px; font-size:12px; line-height:16px; }
+.apollo-reglyph-row-action { position:absolute; top:50%; right:16px; translate:0 -50%; display:grid; place-items:center; width:24px; height:24px; padding:4px; border:0; border-radius:50%; background:rgba(30,43,68,.08); }
+.apollo-reglyph-row-action img { width:16px; height:16px; }
+.apollo-reglyph-row-action.is-replace { background:#212124; }
+.apollo-reglyph-row-action:hover:not(:disabled) { background:rgba(30,43,68,.16); }
+.apollo-reglyph-row-action.is-replace:hover:not(:disabled) { background:#37373b; }

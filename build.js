@@ -2,6 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const esbuild = require('esbuild');
+const {taskPassportEditorial} = require('./scripts/task-passport-editorial.cjs');
 const runNode = require('node:util').promisify(require('node:child_process').execFile);
 
 const root = __dirname;
@@ -46,6 +47,9 @@ function runtimeBuildOptions(write = true) {
 }
 
 async function build() {
+  const glassur = process.argv.includes('--glassur');
+  const passport = taskPassportEditorial(root,!glassur);
+  const profile=require('./scripts/glassur-build-profile.cjs').glassurBuildProfile(root,glassur);
   await Promise.all(['component-contract-core/build.js', 'generation-core/build.js', 'pattern-core/build.cjs'].map(script =>
     runNode(process.execPath, [path.join(root, 'packages', script)], { cwd: root })));
   for (const file of [runtimePath, enginePath, registryPath]) {
@@ -53,9 +57,9 @@ async function build() {
       throw new Error(`Shared runtime source is missing: ${file}. See README.md.`);
     }
   }
-  const dist = path.join(root, "./dist");
+  const dist = profile.directory;
   fs.mkdirSync(dist, { recursive: true });
-  const result = await esbuild.build(runtimeBuildOptions());
+  const result = await esbuild.build(Object.assign(runtimeBuildOptions(),{outfile:path.join(dist,'runtime.cjs')}));
   const auditPreparation=await esbuild.build({absWorkingDir:root,entryPoints:['src/v3-audit/data-preparation.ts'],outfile:path.join(dist,'v3-audit-preparation.cjs'),bundle:true,platform:'node',format:'cjs',target:['node18'],metafile:true});
   if(process.env.APOLLO_AGENT_NATIVE_SCOPE_PATH||process.env.APOLLO_NATIVE_DIAGNOSTIC_INPUTS_PATH)throw Error('LEGACY_GENERATION_BUILD_CONFIGURATION_RETIRED');
   const agentScope=null,agentScopeInput=null;
@@ -69,13 +73,14 @@ async function build() {
     absWorkingDir: root, entryPoints: ['src/code.ts'], outfile: path.join(dist, 'code.js'),
     bundle: true, platform: 'browser', format: 'iife', target: ['es2017'],
     supported: { 'object-rest-spread': false }, alias: aliases, metafile: true,
+    plugins:passport ? profile.plugins.concat(passport.plugin) : profile.plugins,
     define: { __APOLLO_PROGRESSBAR_PILOT__: 'true', __APOLLO_AGENT_NATIVE_SCOPE__: JSON.stringify(agentScope), __APOLLO_NATIVE_DIAGNOSTIC_INPUTS__: JSON.stringify(diagnosticInputs), __APOLLO_NATIVE_BUILD_INPUTS_SHA__: '"pending"' },
   };
   const main = await esbuild.build(Object.assign({}, mainOptions, { write: false }));
   // Collect actual UI dependencies before sealing the build hash; the UI build uses that seal later.
-  const uiOptions = {absWorkingDir: root, entryPoints: ['src/ui.js'], outfile: path.join(dist, 'ui.js'), loader: { '.module.css': 'local-css' }, bundle: true, platform: 'browser', format: 'iife', target: ['es2020'], write: false, alias: aliases, metafile: true, define: {'process.env.NODE_ENV': '"production"', __APOLLO_PLUGIN_VERSION__: JSON.stringify(require('./package.json').version), __APOLLO_STATIC_REVIEW_BUILD_INPUTS_SHA__: '"pending"', __APOLLO_PROGRESSBAR_PILOT__: 'true', __APOLLO_PROGRESSBAR_PILOT_ENDPOINT__: JSON.stringify('http://localhost:3001/v1/analyze/codex/runs')}};
+  const uiOptions = {absWorkingDir: root, entryPoints: ['src/ui.js'], outfile: path.join(dist, 'ui.js'), loader: { '.module.css': 'local-css' }, bundle: true, platform: 'browser', format: 'iife', target: ['es2020'], write: false, alias: aliases, metafile: true, plugins:profile.plugins, define: {'process.env.NODE_ENV': '"production"', __APOLLO_PLUGIN_VERSION__: JSON.stringify(require('./package.json').version), __APOLLO_STATIC_REVIEW_BUILD_INPUTS_SHA__: '"pending"', __APOLLO_PROGRESSBAR_PILOT__: 'true', __APOLLO_PROGRESSBAR_PILOT_ENDPOINT__: JSON.stringify(profile.endpoint+'/v1/analyze/codex/runs')}};
   const uiInputs = await esbuild.build(uiOptions);
-  const readPortInputs = ['build.js','manifest.json','src/ui.html','src/design-check/tsconfig.json','tsconfig.json','package.json','instructions/landing/figma-workflow.md','instructions/agent-generation/figma-owned-mapping.json','node_modules/react/package.json','node_modules/react-dom/package.json','node_modules/scheduler/package.json'];
+  const readPortInputs = ['build.js','scripts/task-passport-editorial.cjs','scripts/glassur-build-profile.cjs','manifest.json','src/ui.html','src/design-check/tsconfig.json','tsconfig.json','package.json','instructions/landing/figma-workflow.md','instructions/agent-generation/figma-owned-mapping.json','node_modules/react/package.json','node_modules/react-dom/package.json','node_modules/scheduler/package.json'];
   const inlinedInputs = new Set(['<define:__APOLLO_NATIVE_DIAGNOSTIC_INPUTS__>', '<define:__APOLLO_AGENT_NATIVE_SCOPE__>']);
   if (Object.keys(main.metafile.inputs).concat(Object.keys(uiInputs.metafile.inputs)).some(file => path.basename(file) === 'athena-audit.json')) {
     throw new Error('The Athena index must be delivered separately from the Figma plugin.');
@@ -93,6 +98,8 @@ async function build() {
   });
   const buildInputs = JSON.stringify({
     documentType: 'apollo-v4-local-build-inputs',
+    taskPassportEditorial:passport?.inputs || null,
+    localProfile:profile.manifest?{name:profile.manifest.name,endpoint:profile.endpoint}:null,
     runtimeVersion: JSON.parse(fs.readFileSync(path.join(coreRoot, "./package.json"))).version,
     profileVersion: require(path.join(dist, 'runtime.cjs')).RUNTIME_VERSION,
     agentNativeScopeInput:agentScopeInput,
@@ -112,7 +119,11 @@ async function build() {
   fs.writeFileSync(path.join(dist, 'code.js'), code);
   fs.writeFileSync(path.join(dist, 'ui.html'), html);
   fs.writeFileSync(path.join(dist, 'build-inputs.json'), buildInputs);
-  console.log('Apollo built from the shared ComponentContract core.');
+  if(profile.manifest){
+    if(html.includes('http://localhost:3001')||Buffer.from(code).includes(Buffer.from('http://localhost:3001')))throw Error('GLASSUR_PRODUCTION_ENDPOINT_RETAINED');
+    fs.writeFileSync(path.join(dist,'manifest.json'),JSON.stringify(profile.manifest,null,2)+'\n');
+  }
+  console.log(profile.manifest?'Apollo (Глазурь) built for localhost:3002.':'Apollo built from the shared ComponentContract core.');
 }
 
 module.exports = { runtimeBuildOptions };

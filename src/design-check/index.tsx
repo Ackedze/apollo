@@ -1,9 +1,12 @@
+import {StatisticsDiagnostics} from '../product-statistics/StatisticsConnection';
+import {SkillCheckGate} from '../skills/shared/SkillCheckGate';
 import {AuditToast} from './AuditToast';
 import {Button} from './v3/ui-app/components/Button';
 import {V3Findings} from '../v3-audit/V3Findings';
 import {TextAudit} from '../v3-audit/TextAudit';
 import {TaskPassportSkill} from '../skills/task-passport/TaskPassportSkill';
-const {buildV3Groups}=require('../v3-audit/ui-model');
+import {TextReviewerSkill} from '../skills/text-reviewer/TextReviewerSkill';
+const {buildV3Groups,emptyGroupStatus}=require('../v3-audit/ui-model');
 import { DocumentAuditCards, documentCheckForTab } from "./DocumentAudit";
 import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -22,6 +25,8 @@ import { buildResultGroups } from "./result-groups";
 import assets from "./assets";
 import skillSharedAssets from "../skills/shared/assets.json";
 import {SkillsPanel} from "../skills/layer-names/SkillsPanel";
+import {SkillStage} from '../skills/shared/SkillStage';
+import {GlassurSkill} from '../skills/glassur/GlassurSkill';
 import {ReglyphSkill} from "../skills/reglyph/ReglyphSkill";
 import { ProgressBarPilot } from './ProgressBarPilot';
 const { createProgressBarClient } = require('./progressbar-client');
@@ -29,9 +34,8 @@ declare const __APOLLO_PROGRESSBAR_PILOT__: boolean;
 declare const __APOLLO_PROGRESSBAR_PILOT_ENDPOINT__: string;
 const skillIcons = require("../skills/layer-names/assets");
 const textToolTitle = 'Проверка текстов';
-
 type Controller = ReturnType<typeof createDesignCheckController>;
-type DataOptions = { resizeWindow?: (compact: boolean) => Promise<void>; v3Client?:any; patternAuditClient?: any; taskPassportClient?: any; figmaAuditClient?: any; skillsClient?: any; reglyphClient?: any; statisticsClient?: any; auditStatisticsClient?: any; readContractData?: () => Promise<import('./ContractDataModal').ContractData> };
+type DataOptions = { productStatisticsClient?: any; resizeWindow?: (compact: boolean) => Promise<void>; v3Client?:any; patternAuditClient?: any; taskPassportClient?: any; textReviewerClient?: React.ComponentProps<typeof TextReviewerSkill>['client']; figmaAuditClient?: any; skillsClient?: any; reglyphClient?: any; glassurClient?:any; statisticsClient?: any; auditStatisticsClient?: any; readContractData?: () => Promise<import('./ContractDataModal').ContractData> };
 type Slots = { setup?: HTMLElement; audit?: HTMLElement; auditDiagnostics?: HTMLElement; generation?: HTMLElement; patterns?: HTMLElement; texts?: HTMLElement };
 const readReasonLabels:Record<string,string>={'access-denied':'нет доступа','not-found-or-unpublished':'не найден или не опубликован',network:'ошибка соединения',timeout:'таймаут','invalid-response':'некорректный ответ',unavailable:'источник недоступен',cancelled:'чтение отменено',unknown:'причина не определена'};
 
@@ -230,6 +234,7 @@ function DesignCheckShell({ controller, slots, dataOptions }: { controller: Cont
   const showAudit = activeScreen === 'check' || showTextTool;
   const documentAction = state.documentPageAvailable && controller.hasDocumentAuditPort();
   const actionBusy = state.documentAction.busy || state.auditBusy || ['loading','cancelling'].includes(state.documentAudit.status);
+  const [statisticsOpen,setStatisticsOpen]=useState(false);
   const [settingsHost, setSettingsHost] = useState<HTMLDivElement | null>(null);
   const [platformHost, setPlatformHost] = useState<HTMLDivElement | null>(null);
   const [groupId, setGroupId] = useState<string | null>(null);
@@ -238,6 +243,7 @@ function DesignCheckShell({ controller, slots, dataOptions }: { controller: Cont
   const pendingScope = useRef<{ name: string; audit: unknown; native: unknown; v3?:string|null } | null>(null);
   const [categoryId, setCategoryId] = useState<string | null>(null);
   const [reglyphOpenRequest,setReglyphOpenRequest]=useState(0);
+  const [glassurOpenRequest,setGlassurOpenRequest]=useState(0);
   function selectedScopeName() {
     const selection = document.getElementById('selection');
     if (selection?.dataset.validSelection === 'false') return '';
@@ -269,6 +275,14 @@ function DesignCheckShell({ controller, slots, dataOptions }: { controller: Cont
   }, [state.audit, state.auditBusy, state.auditStale, state.auditError, state.documentAudit.status, state.documentAudit.result, state.documentAudit.error,state.v3Audit]);
   const capabilities = controller.getSettingCapabilities();
   const v3=state.v3Audit;
+  function startTextAudit() {
+    if (!scope || !textToolOpen) return;
+    textRunScope.current = scope;
+    void controller.startAudit('texts');
+  }
+  function closeTextTool() {
+    setTextToolOpen(false);
+  }
   const redesignedDesign = !!v3 && activeScreen === 'check';
   const resultsOpen = redesignedDesign && !!groupId;
   const summary = v3
@@ -283,6 +297,8 @@ function DesignCheckShell({ controller, slots, dataOptions }: { controller: Cont
   const selectableCategories = v3 ? primaryCategories : categories;
   const activeCategoryId = categoryId && selectableCategories.some((category: any) => category.id === categoryId)
     ? categoryId : v3 ? selectableCategories[0]?.id : state.selectedTab;
+  const activeFindingCategory = categories.find((category: any) => category.id === activeCategoryId);
+  const emptyStatus = v3?.result && groupId && !activeFindingCategory ? emptyGroupStatus(groupId,summary,v3) : null;
   const nativeCheck = documentCheckForTab(state.documentAudit, activeCategoryId);
   const activeTab = tabDefinitions.find(tab => tab.id === activeCategoryId), data = state.tabs[activeCategoryId || ''];
   const apply = (key: keyof typeof settings, value: unknown) => controller.updateSetting(key, value);
@@ -315,7 +331,7 @@ function DesignCheckShell({ controller, slots, dataOptions }: { controller: Cont
   const toastError=state.auditError&&!proxyError?state.auditError:state.documentAudit.error&&!contextChanged?state.documentAudit.error:state.documentAction.status==='error'?state.documentAction.message:'';
   const designGroupOpen=activeScreen==='check'&&!!groupId;
   const toastStop=designGroupOpen&&v3?.busy;
-  const toastMessage=toastError||state.documentAction.message||state.auditNotice||(designGroupOpen&&actionBusy?progress:designGroupOpen&&summary.stale?`Показаны результаты проверки ${acceptedScope}`:'');
+  const toastMessage=toastError||state.documentAction.message||state.auditNotice||(designGroupOpen&&actionBusy?progress:designGroupOpen&&summary.stale&&emptyStatus!=='resolved'?`Показаны результаты проверки ${acceptedScope}`:'');
   const toastKey=(v3?.runId||'')+':'+(v3?.attempts?.components?.requestId||'')+':'+toastMessage;
   const failureHistory=<>{failures.length>0&&<details className="design-check-note"><summary>Диагностика проверки · {failures.length}</summary><p>История сбоев чтения и перепроверки, включая предыдущие попытки. Итоговое покрытие указано в результатах.</p><ul>{failures.map(f=><li key={f.errorId}>{f.code} · {f.stage} · {f.requestId}{f.read&&<> · {f.read.operation} · {readReasonLabels[f.read.sourceReason]||'причина не определена'}{f.read.sourceCode&&<> ({f.read.sourceCode})</>}{(f.resourceId||f.nodeId)&&<> · <span title={f.resourceId||f.nodeId}>{(f.resourceId||f.nodeId).slice(0,40)}{(f.resourceId||f.nodeId).length>40?'…':''}</span></>}</>}</li>)}</ul></details>}</>;
   const toast = toastMessage && <AuditToast inline={showTextTool || resultsOpen} key={toastKey} message={toastMessage} error={!!toastError} persistent={toastStop&&!toastError}>
@@ -337,7 +353,7 @@ function DesignCheckShell({ controller, slots, dataOptions }: { controller: Cont
     : actionBusy ? 'Остановить' : redesignedDesign && summary.total !== null ? 'Новая проверка' : 'Проверить';
   const actionDisabled = state.documentAction.busy || state.auditStopping || !actionBusy && (!state.auditReady || !scope);
   const auditFooter = <footer className="apollo-audit-footer" aria-label="Запуск проверки" hidden={redesignedDesign || showTextTool || !showAudit || activeScreen==='check'&&['styles','components','base'].includes(groupId||'')}>
-      <TopSection title="Apollo" settingsHost={settingsHost} settingsLogo={assets.logo} platformHost={platformHost} readContractData={dataOptions.readContractData} proxy={state.chat.proxy} proxyError={proxyError} settingsMessage={state.preferenceError || state.settingsNotice} onProxyRefresh={controller.refreshProxyStatus} auditControlsVisible={showAudit&&!redesignedDesign} pageTypeInSettings={redesignedDesign} overlayScope={`${state.mode}:${state.chat.open}:${showTextTool}:${actionBusy}`} pageTypeId={settings.pageTypeId} channelId={settings.channelId} pickerLabel={settings.pickerLabel}
+      <TopSection onStatisticsOpen={dataOptions.productStatisticsClient?()=>setStatisticsOpen(true):undefined} title="Apollo" settingsHost={settingsHost} settingsLogo={assets.logo} platformHost={platformHost} readContractData={dataOptions.readContractData} proxy={state.chat.proxy} proxyError={proxyError} settingsMessage={state.preferenceError || state.settingsNotice} onProxyRefresh={controller.refreshProxyStatus} auditControlsVisible={showAudit&&!redesignedDesign} pageTypeInSettings={redesignedDesign} overlayScope={`${state.mode}:${state.chat.open}:${showTextTool}:${actionBusy}`} pageTypeId={settings.pageTypeId} channelId={settings.channelId} pickerLabel={settings.pickerLabel}
       actionLabel={ state.documentAction.status==='refreshing' ? 'Перепроверяем' : state.documentAction.busy ? 'Выполняем' : state.auditStopping ? 'Останавливаем' : actionBusy ? 'Остановить' : 'Проверить'} actionDisabled={showTextTool&&(!v3||!scope) || state.documentAction.busy || state.auditStopping || !actionBusy&&(!state.auditReady || activeScreen==='check'&&!scope)}
       actionLoading={activeScreen === 'check' && state.documentAction.busy} actionType={activeScreen === 'check' && state.documentAction.busy ? 'secondary' : 'primary'} compact={false}
       shellAuditEnabled={settings.shellAuditEnabled} connectCatalogs={v3?true:settings.connectCatalogs} showExpectedCustomizations={settings.showExpectedCustomizations}
@@ -349,7 +365,7 @@ function DesignCheckShell({ controller, slots, dataOptions }: { controller: Cont
         if (!showAudit) return;
         if (showTextTool) {
           if (actionBusy) controller.stopAudit();
-          else if (scope) void controller.startAudit('texts');
+          else startTextAudit();
           return;
         }
         startDesignAudit();
@@ -362,13 +378,17 @@ function DesignCheckShell({ controller, slots, dataOptions }: { controller: Cont
       onExperimentalContractV2Toggle={() => apply('experimentalContractV2Enabled', !settings.experimentalContractV2Enabled)}
       onExampleCapture={controller.captureExample} />
   </footer>;
-  const activeFindingCategory = categories.find((category: any) => category.id === activeCategoryId);
-  const v3Findings = v3 && (v3.result && !activeFindingCategory
-    ? <p className="placeholder">В этой категории замечаний нет.</p>
-    : <V3Findings onOpenGlyph26={dataOptions.reglyphClient?()=>{
-      dataOptions.reglyphClient.openReview(v3.runId);setReglyphOpenRequest(value=>value+1);
-    }:undefined} category={activeFindingCategory} client={dataOptions.v3Client} runId={v3.runId} stale={v3.stale}
-      staleActionIds={v3.staleActionIds} busy={actionBusy} mutationAvailable={v3.result?.mutationAvailable===true}/>);
+  const v3Findings = v3 && (emptyStatus
+    ? <SkillStage idle success={!actionBusy&&(emptyStatus==='clear'||emptyStatus==='resolved')}
+        message={actionBusy?progress:emptyStatus==='stale'?"Нужно повторить проверку":emptyStatus==='incomplete'?"Проверка неполная":
+          emptyStatus==='resolved'?"Все замечания устранены":"Всё в порядке"}
+        description={!actionBusy&&emptyStatus==='clear'?"В этом разделе замечаний нет.":undefined}/>
+    : <V3Findings onOpenLiquidGlass={dataOptions.glassurClient&&v3.resultSettings?.pickerLabel==='iOS'?()=>{
+    if(dataOptions.glassurClient.openReview(v3.runId))setGlassurOpenRequest(value=>value+1);
+  }:undefined} onOpenGlyph26={dataOptions.reglyphClient?()=>{
+    dataOptions.reglyphClient.openReview(v3.runId);setReglyphOpenRequest(value=>value+1);
+  }:undefined} category={activeFindingCategory} client={dataOptions.v3Client} runId={v3.runId} stale={v3.stale}
+    staleActionIds={v3.staleActionIds} busy={actionBusy} mutationAvailable={v3.result?.mutationAvailable===true}/>);
   const groupTitle = groupId === 'base' ? 'База' : selectedGroup?.title;
   return <div className={`shell design-check-shell apollo-new${redesignedDesign ? " apollo-design-redesign" : ""}`} style={v3 && showAudit ? {width:'min(800px, var(--apollo-layout-width, 100vw))'} : undefined}>
     <header className="apollo-topbar">
@@ -383,13 +403,14 @@ function DesignCheckShell({ controller, slots, dataOptions }: { controller: Cont
           onClick={() => controller.openChat()}><span className="apollo-nav-icon" aria-hidden="true" style={{maskImage: `url(${assets.chat})`, WebkitMaskImage: `url(${assets.chat})`}} /><span className="apollo-nav-label" aria-hidden="true">Спросить</span>
           {state.chat.unreadCount > 0 && <span className="design-check-chat-unread" role="status" aria-label={`Непрочитанных ответов: ${state.chat.unreadCount}`}>{state.chat.unreadCount > 9 ? '9+' : state.chat.unreadCount}</span>}
         </button>
-        <button type="button" aria-label="Тулзы" title="Тулзы" aria-pressed={activeScreen === 'skills'} onClick={() => { setTextToolOpen(false); controller.setMode('skills'); }}><span className="apollo-skill-nav-icon" aria-hidden="true"><span className="apollo-nav-icon" style={{maskImage:`url(${assets.tools})`,WebkitMaskImage:`url(${assets.tools})`}} /></span><span className="apollo-nav-label" aria-hidden="true">Тулзы</span></button>
+        <button type="button" aria-label="Тулзы" title="Тулзы" aria-pressed={activeScreen === 'skills'} onClick={() => { closeTextTool(); controller.setMode('skills'); }}><span className="apollo-skill-nav-icon" aria-hidden="true"><span className="apollo-nav-icon" style={{maskImage:`url(${assets.tools})`,WebkitMaskImage:`url(${assets.tools})`}} /></span><span className="apollo-nav-label" aria-hidden="true">Тулзы</span></button>
       </nav>
       <div className="apollo-settings-host">
         <div ref={setPlatformHost} />
         {dataOptions.resizeWindow && <WindowSizeButton resizeWindow={dataOptions.resizeWindow} />}
       </div>
     </header>
+    {dataOptions.productStatisticsClient&&<StatisticsDiagnostics client={dataOptions.productStatisticsClient} open={statisticsOpen} onClose={()=>{setStatisticsOpen(false);settingsHost?.querySelector<HTMLButtonElement>('button')?.focus();}}/>}
     <div className={`design-check-background${!showTextTool && compatibilityNotice ? ' has-compatibility-notice' : ''}`}>
       {!showTextTool && compatibilityNotice}
       <div className="design-check-content">
@@ -435,22 +456,24 @@ function DesignCheckShell({ controller, slots, dataOptions }: { controller: Cont
 
         </section>
         <section className="design-check-view-pane apollo-skills-screen" hidden={activeScreen !== 'skills'} aria-label="Тулзы">
-          <SkillsPanel client={dataOptions.skillsClient} scopeName={scope}>
-            {dataOptions.reglyphClient && <ReglyphSkill client={dataOptions.reglyphClient} openRequest={reglyphOpenRequest} />}
-            <button ref={textToolCard} className="apollo-skill-card" type="button" aria-labelledby="apollo-text-tool-card-title"
-              aria-describedby="apollo-text-tool-agent apollo-text-tool-description" aria-haspopup="dialog"
-              onClick={() => setTextToolOpen(true)}>
-              <span className="apollo-skill-copy">
-                <span className="apollo-skill-title">
-                  <strong id="apollo-text-tool-card-title">{textToolTitle}</strong>
-                  <span id="apollo-text-tool-agent" className="apollo-skill-agent-label">Агент</span>
+          <SkillCheckGate client={dataOptions.v3Client} state={v3} checks={[dataOptions.reglyphClient,dataOptions.glassurClient,dataOptions.skillsClient,dataOptions.figmaAuditClient,dataOptions.patternAuditClient].filter(Boolean)}><SkillsPanel client={dataOptions.skillsClient} scopeName={scope}>
+            {dataOptions.glassurClient && settings.pickerLabel==='iOS' && <GlassurSkill client={dataOptions.glassurClient} openRequest={glassurOpenRequest} />}
+            {dataOptions.reglyphClient && settings.pickerLabel!=='MobileWeb' && <ReglyphSkill client={dataOptions.reglyphClient} openRequest={reglyphOpenRequest} />}
+            <button className="apollo-skill-card" type="button" aria-labelledby="apollo-text-tool-card-title"
+                aria-describedby="apollo-text-tool-agent apollo-text-tool-description" aria-haspopup="dialog"
+                onClick={event => { textToolCard.current = event.currentTarget; setTextToolOpen(true); }}>
+                <span className="apollo-skill-copy">
+                  <span className="apollo-skill-title">
+                    <strong id="apollo-text-tool-card-title">{textToolTitle}</strong>
+                    <span id="apollo-text-tool-agent" className="apollo-skill-agent-label">Агент</span>
+                  </span>
+                  <span id="apollo-text-tool-description">Проверит орфографию, типографику и соответствие текстов правилам Альфа-Бизнеса</span>
                 </span>
-                <span id="apollo-text-tool-description">Проверит орфографию, типографику и соответствие текстов правилам Альфа-Бизнеса</span>
-              </span>
-              <img className="apollo-skill-chevron" src={skillIcons['chevron-right']} alt="" />
-            </button>
+                <img className="apollo-skill-chevron" src={skillIcons['chevron-right']} alt="" />
+              </button>
             {dataOptions.taskPassportClient && <TaskPassportSkill client={dataOptions.taskPassportClient} />}
-          </SkillsPanel>
+            {dataOptions.textReviewerClient && <TextReviewerSkill client={dataOptions.textReviewerClient} />}
+          </SkillsPanel></SkillCheckGate>
           {v3 && <details className="apollo-sources apollo-text-diagnostics">
             <summary>Диагностика проверки текстов</summary>
             {failureHistory}
@@ -482,13 +505,14 @@ function DesignCheckShell({ controller, slots, dataOptions }: { controller: Cont
           onCancel={event => {
             if (event.target !== event.currentTarget) return;
             event.preventDefault();
-            setTextToolOpen(false);
+            closeTextTool();
           }}>
           {v3 ? <TextAudit state={v3} client={dataOptions.v3Client}
-            scopeName={v3.busy&&v3.kind==='texts'?textRunScope.current||scope:scope} onClose={()=>setTextToolOpen(false)} onStart={()=>{if(scope){textRunScope.current=scope;void controller.startAudit('texts');}}} onStop={()=>controller.stopAudit()}
+            scopeName={v3.busy&&v3.kind==='texts'?textRunScope.current||scope:scope}
+            onClose={closeTextTool} onStart={startTextAudit} onStop={()=>controller.stopAudit()}
             startDisabled={!state.auditReady||actionBusy||!scope} notice={compatibilityNotice}/>
             : <><header className="apollo-skill-header"><h2 id="apollo-text-tool-title">{textToolTitle}</h2>
-              <button className="apollo-skill-close" type="button" aria-label="Закрыть проверку текстов" onClick={()=>setTextToolOpen(false)}><img src={skillIcons.close} alt="" /></button></header>
+              <button className="apollo-skill-close" type="button" aria-label="Закрыть проверку текстов" onClick={closeTextTool}><img src={skillIcons.close} alt="" /></button></header>
               <div className="apollo-results"><ExistingSlot node={slots.texts} />{!slots.texts && <p className="placeholder">Проверка текстов ещё не подключена.</p>}</div></>}
         </dialog>, document.body)}
         <Chat controller={controller} restoreFocus={launcher} />

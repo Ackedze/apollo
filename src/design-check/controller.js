@@ -261,7 +261,7 @@ function createDesignCheckController(options = {}) {
     const abort = new AbortController(); activeChat = { requestId, abort, contextKey: state.contextKey, serverBusyObserved: false };
     const history = state.chat.messages.filter(entry => ['user', 'assistant'].includes(entry.role)&& (dialogueLibrary!=='abm'||entry.dialogueLibrary!=='ab')).slice(dialogueLibrary==='abm'?-30:-12)
       .map(entry => ({ role: entry.role, text: entry.text.trim().slice(0, 8000) }));
-    let dispatched = false;
+    let dispatched = false, tracked = null, trackedStatus = 'failed';
     setChat({ busy: true, error: '', notice: '' });
     try {
       if (options.beforeOperation) {
@@ -276,15 +276,16 @@ function createDesignCheckController(options = {}) {
         if (proxy.busy === true) throw Object.assign(new Error('Apollo ещё обрабатывает предыдущий запрос. Вопрос сохранён — отправь его, когда агент освободится.'), { code: 'APOLLO_AGENT_BUSY' });
         if (proxy.available === false) throw new Error('Нет связи с Apollo Proxy. Проверь подключение и повтори отправку.');
       }
+      try { tracked=options.onChatOperation?.(state.settings.pickerLabel); } catch (_) {}
       dispatched = true;
       setChat({ messages: state.chat.messages.concat({ role: 'user', text, requestId, source, dialogueLibrary }) });
       const response = await options.dialogue.send({ requestId, source, question: text, dialogue: history,
         dialoguePlatform: state.settings.pickerLabel,
         context: null, signal: abort.signal });
-      if (destroyed || activeChat?.requestId !== requestId || activeChat.contextKey !== state.contextKey) return true;
+      if (destroyed || activeChat?.requestId !== requestId || activeChat.contextKey !== state.contextKey) { trackedStatus='cancelled';return true; }
       if (response?.source !== undefined && response.source !== source) throw new Error('Источник ответа агента не совпал с запросом.');
       if (typeof response?.text !== 'string' || !response.text.trim()) throw new TypeError('Агент вернул пустой ответ.');
-      activeChat = null;
+      trackedStatus='completed';activeChat = null;
       setChat({ busy: false, unreadCount: state.chat.open ? 0 : state.chat.unreadCount + 1, messages: state.chat.messages.concat({ role: 'assistant', text: response.text, requestId, source: response.source || source, returnedSource: response.returnedSource === undefined ? response.source ?? null : response.returnedSource, provider: response.provider ?? null, dialogueLibrary: response.dialogueLibrary || dialogueLibrary, knowledgeRelease: response.knowledgeRelease ?? null, answerBlocks: response.answerBlocks }) });
     } catch (error) {
       if (!destroyed && activeChat?.requestId === requestId) {
@@ -298,7 +299,7 @@ function createDesignCheckController(options = {}) {
         setChat({ busy: false, error: error.message || 'Агент недоступен.' });
         if (!dispatched) return false;
       }
-    }
+    } finally { try { tracked?.finish(abort.signal.aborted?'cancelled':trackedStatus); } catch (_) {} }
     return dispatched;
   }
   function cancelChat() {

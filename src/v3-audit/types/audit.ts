@@ -164,6 +164,7 @@ export interface ThemeAuditEntry {
   recommendation: string;
   replacementComponentKey?: string | null;
   exactReplacement?: boolean;
+  filterTagVariant?: Readonly<Record<string, string>>;
   themeCollectionId?: string | null;
   targetModeId?: string | null;
 }

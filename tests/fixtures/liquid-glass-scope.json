@@ -1,0 +1,41 @@
+{
+  "excludedFamilies": [
+    "9b7cba716d4642a097e04b5d7bab3a95a172260c",
+    "6177e70b6bc7799c924da243126bb59a57368bc4",
+    "9fc632a82c356e4c1ccfbafd9a023ec148e62c95"
+  ],
+  "resultScreen": {
+    "familyKey": "dd134e78b30b144f5fa9471e40367f51d7a1128d",
+    "glassProperty": "👻 LiquidGlassEffect",
+    "presetProperty": "👻 Preset",
+    "navigationBarKeys": [
+      "63ebc76450fc4eca2e3580eeec8951336937c046",
+      "77c445f317d8357563aa26774162e1d9a7468f17",
+      "cb36704b6a173c7b5e427ecce10b93c4be43c911",
+      "8c8ae4e7db5243b1409559c3833f20ce71553100"
+    ]
+  },
+  "nameRules": [
+    {
+      "names": [
+        "❌Switch",
+        "❌ Switch"
+      ],
+      "excludeInstanceNames": [
+        ".❌Switch"
+      ],
+      "reason": "deleted-switch-name",
+      "sourceFamily": "toggle",
+      "sourceKey": "d05f26d022cea432df972a062bba94bb877b5f08"
+    }
+  ],
+  "protectedFiles": [
+    "EUGzcdECB9t7LqEPJZoYl6",
+    "JuM4aiP9jh5L06qCzPcTfI",
+    "wF80Fbm8qD9Htohy2tC6am",
+    "OKxvBRt9AzBpzmuPkPXyR1",
+    "uTtFozPx7wBlUFoYSRJVf1",
+    "ge9dK3r7Rk31bhXUUpmsxd",
+    "S1MywyqXOFripEsvMJ1zrz"
+  ]
+}

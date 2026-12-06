@@ -69,12 +69,12 @@ test('all declared mapping and exclusion data are shared, with no second catalog
  assert.equal(automatic,1499);assert.equal(manual,625);
  const built=buildSync({entryPoints:[path.join(__dirname,'../src/v3-audit/glyph26.ts')],bundle:true,write:false,metafile:true,platform:'node',format:'cjs'});
  const jsonInputs=Object.keys(built.metafile.inputs).filter(p=>p.endsWith('.json'));
- assert.deepEqual(jsonInputs.map(p=>path.basename(p)).sort(),['default.json','detection.json','services.json']);
+ assert.deepEqual(jsonInputs.map(p=>path.basename(p)).sort(),['default.json','desktop-rules.json','detection.json','services.json']);
  assert(!built.outputFiles[0].text.includes('glyph26-policy'));
 });
-test('only mobile platforms replace Patterns with Icons; findings keep existing red and warning meanings',()=>{
+test('Web and mobile platforms replace Patterns with Icons; findings keep existing red and warning meanings',()=>{
  const items=[{id:'auto',name:'Old',glyph26Status:'violation',focusActionId:'focus-a'},{id:'manual',name:'Manual',glyph26Status:'warning',focusActionId:'focus-b'}];
- for(const pickerLabel of ['iOS','Android']){
+ for(const pickerLabel of ['Desktop','iOS','Android']){
   const result={visibleViews:{glyph26:items},glyph26:{status:'complete'}};
   const summary=buildV3Groups(result,{pickerLabel}),group=summary.groups.find(g=>g.id==='icons');
   assert(group);assert.equal(group.title,'Иконки');assert.equal(group.description,'Устаревшие иконки, которые необходимо заменить\nна Glyph-26');assert.equal(group.count,2);
@@ -86,7 +86,7 @@ test('only mobile platforms replace Patterns with Icons; findings keep existing 
   ]);
   assert.equal(nativeMetrics(result,{pickerLabel}).checks.find(c=>c.id==='v3:glyph26').findings.length,2);
  }
- for(const pickerLabel of ['Desktop','MobileWeb']){
+ for(const pickerLabel of ['MobileWeb']){
   const summary=buildV3Groups({visibleViews:{glyph26:items}},{pickerLabel});assert(summary.groups.some(g=>g.id==='patterns'));assert(!summary.groups.some(g=>g.id==='icons'));
  }
  assert.equal(RULE_IDS.automatic,'apollo.glyph26.automatic');
@@ -119,7 +119,13 @@ test('native audit includes local icon findings, focus and export, while service
  const session=await createAuditSession(result,{get:()=>null,values:()=>[]},page.id,()=>{});
  await session.focus(findings.find(n=>n.id==='nested').focusActionId,()=>{});assert.equal(focused,'nested');
  const android=await run('Android');assert.equal(android.views.visibleViews.glyph26.length,3);
- const web=await run('Desktop');assert.equal(web.views.visibleViews.glyph26.length,0);assert.equal(web.report.glyph26.status,'not-applicable');
+ const web=await run('Desktop');assert.equal(web.views.visibleViews.glyph26.length,0);assert.equal(web.report.glyph26.status,'complete');
+ const webOwner=node('web-owner',key('e'),'f188fb1de981b2f32966f4844a4b10cffdb81c35');
+ const webSlot=node('web-slot',key('f'),'913a526e98f177533ca3e4495d6658d0120e6afe');
+ webOwner.children=[webSlot];webSlot.parent=webOwner;webSlot.children=[auto];auto.parent=webSlot;
+ webSlot.componentProperties={Size:{value:'24'},Type:{value:'Icon'},'Icon 24#448:2':{type:'INSTANCE_SWAP',value:mapped}};
+ auto.componentPropertyReferences={mainComponent:'Icon 24#448:2'};page.children=page.children.filter(n=>n!==auto).concat(webOwner);
+ const webNested=await run('Desktop');assert.deepEqual(webNested.views.visibleViews.glyph26.map(n=>n.id),['auto']);assert.equal(webNested.report.glyph26.status,'complete');
  const header=node('service-header',key('d'),detection.serviceHeaderSets[0].key);
  const title={id:'title',type:'TEXT',name:'_title',characters:'Сервисы',visible:true,parent:header,textStyleId:'',fills:[],boundVariables:{},getStyledTextSegments:()=>[]};header.children=[title];header.findAllWithCriteria=()=>[title];page.children.push(header);
  const services=await run('iOS');assert(services.views.visibleViews.glyph26.every(n=>n.glyph26Status==='warning'));assert(services.report.glyph26.findings.every(n=>n.classification==='warning'));
@@ -153,7 +159,7 @@ test('successful ReGlyph IDs remove only matching icon findings and update expor
  client.close();
 });
 
-test('native handoff is bound to an accepted mobile run, original roots and current file/page',async t=>{
+test('native handoff is bound to an accepted Web/mobile run, original roots and current file/page',async t=>{
  const esbuild=require('esbuild'),payload=require('./fixtures/v3-audit-compact-index.cjs').data;
  const code=esbuild.buildSync({stdin:{contents:'Object.assign(exports, require("./src/v3-audit/native-port"), require("./src/v3-audit/embedded-data"))',resolveDir:path.join(__dirname,'..')},bundle:true,write:false,platform:'node',format:'cjs'}).outputFiles[0].text;
  const mod={exports:{}};new Function('module','exports','require',code)(mod,mod.exports,require);
@@ -191,6 +197,13 @@ test('native handoff is bound to an accepted mobile run, original roots and curr
  await assert.rejects(port.glyph26Review('accepted','Android'),/недоступен/);
  figma.fileKey='other';await assert.rejects(port.glyph26Review('accepted','iOS'),/другой макет/);figma.fileKey='file';
  node.removed=true;await assert.rejects(port.glyph26Review('accepted','iOS'),/область недоступна/);
+ node.removed=false;page.selection=[node];
+ port.accept({type:'v3-audit-run',schemaVersion:'apollo.v3-audit-bridge.v1',requestId:'web-accepted',kind:'components',channel:'Desktop',pageType:null,shellAuditEnabled:true});
+ await until(()=>messages.some(m=>m.type==='v3-audit-result'&&m.requestId==='web-accepted'));
+ const webHandoff=await port.glyph26Review('web-accepted','Desktop');assert.deepEqual(webHandoff.roots,[node]);
+ await assert.rejects(port.glyph26Review('web-accepted','iOS'),/недоступен/);
+ await assert.rejects(port.glyph26Review('web-accepted','MobileWeb'),/недоступен/);
+
 });
 
 test('all Android AlertViewV2 presets suppress nested old icons in audit, while the base component stays configurable',async()=>{

@@ -2,14 +2,14 @@ const {createGlyph26Evaluator,RULE_IDS}=require('./policies/glyph26Policy');
 const catalogs={default:require('../skills/reglyph/default.json'),services:require('../skills/reglyph/services.json')};
 const detection=require('../skills/reglyph/detection.json');
 export const glyph26RuleIds=RULE_IDS;
-export function glyph26Evaluator(readMain:(node:InstanceNode)=>Promise<ComponentNode|null>,guard:()=>void){
- return createGlyph26Evaluator({catalogs,detection},{readMain,guard});
+export function glyph26Evaluator(readMain:(node:InstanceNode)=>Promise<ComponentNode|null>,guard:()=>void,channel='iOS'){
+ return createGlyph26Evaluator({catalogs,detection},{readMain,guard,desktop:channel==='Desktop'});
 }
 
 /** Read only instances previously replaced by ReGlyph, including restored Undo handles. */
-export async function readTrackedGlyph26(ids:string[],rootIds:string[],pageId:string,guard:()=>void,servicePattern:boolean){
+export async function readTrackedGlyph26(ids:string[],rootIds:string[],pageId:string,guard:()=>void,servicePattern:boolean,channel='iOS'){
  const roots=new Set(rootIds),mains=new Map<string,Promise<ComponentNode|null>>();
- const check=glyph26Evaluator(node=>{if(!mains.has(node.id))mains.set(node.id,node.getMainComponentAsync());return mains.get(node.id)!;},guard);
+ const check=glyph26Evaluator(node=>{if(!mains.has(node.id))mains.set(node.id,node.getMainComponentAsync());return mains.get(node.id)!;},guard,channel);
  const updates:any[]=[];
  for(const id of ids){
   guard();

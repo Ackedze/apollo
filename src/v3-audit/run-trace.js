@@ -11,10 +11,22 @@ function event(value){
  for(const key of ['stage','reason','outcome','resource','callsite'])if(word(value[key]))out[key]=value[key];
  if(typeof value.code==='string'&&/^AUDIT_[A-Z_]{1,80}$/.test(value.code))out.code=value.code;
  for(const key of ['nodeId','dataRequestId'])if(typeof value[key]==='string')out[key]=value[key].slice(0,200);
+ if(value.event==='component-swap-selection'){
+  const layerId=id=>typeof id==='string'&&id.length<=200&&/^(?:I)?\d+:\d+(?:;\d+:\d+)*$/.test(id);
+  if(layerId(value.pageId))out.pageId=value.pageId;
+  if(Array.isArray(value.nodeIds))out.nodeIds=value.nodeIds.slice(0,32).filter(layerId);
+ }
  for(const key of ['dataId','assetId'])if(typeof value[key]==='string'&&/^[a-f0-9]{64}$/.test(value[key]))out[key]=value[key];
  for(const key of ['serial','previousSerial','pending','checked','total','totalChanges','round','rootCount','revision','capturedRevision'])if(count(value[key]))out[key]=value[key];
  for(const key of ['pageChanged','fileChanged','revisionChanged','invalidated','mutationStarted'])if(typeof value[key]==='boolean')out[key]=value[key];
  if(Array.isArray(value.fields))out.fields=value.fields.slice(0,32).filter(v=>typeof v==='string').map(v=>v.slice(0,80));
+ if(value.event.startsWith('component-swap-')&&Array.isArray(value.properties)&&value.properties.length){
+  out.properties=value.properties.slice(0,8).filter(item=>typeof item?.name==='string'&&
+   ['BOOLEAN','TEXT','INSTANCE_SWAP','VARIANT','SLOT'].includes(item.type)&&
+   ['ambiguous-property','missing-property','binding-changed','value-changed'].includes(item.reason))
+   .map(item=>({name:item.name.replace(/[\u0000-\u001f\u007f]/g,'').slice(0,80),type:item.type,reason:item.reason}));
+ }
+
  if(Array.isArray(value.changes))out.changes=value.changes.slice(0,8).map(v=>{
   const item={};if(typeof v?.id==='string')item.id=v.id.slice(0,200);
   if(['PROPERTY_CHANGE','CREATE','DELETE'].includes(v?.type))item.type=v.type;

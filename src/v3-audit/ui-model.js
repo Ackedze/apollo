@@ -75,6 +75,48 @@ function gradientDetails(item) {
  };
 }
 
+function stateLabel(value, enabled, disabled) {
+ return value === 'True' ? enabled : value === 'False' ? disabled : null;
+}
+
+const variantChoiceLabels = {
+ Shape:'форма', SelectedState:'выбор', DisabledState:'доступность', ClearButton:'кнопка очистки',
+ Chevron:'стрелка', MultipleValue:'несколько значений', SingleIcon:'режим одной иконки', Indicator:'индикатор',
+};
+const variantChoiceValues = {
+ Shape:{Rectangular:'прямоугольная',Rounded:'скруглённая'},
+ SelectedState:{True:'выбран',False:'не выбран'},
+ DisabledState:{True:'отключён',False:'активен'},
+ Indicator:{Hidden:'скрыт',Collapsed:'свёрнут',Digit:'число'},
+};
+function choiceMessage(action) {
+ if (action.kind !== 'choose-component' || !action.variantChanges?.length) return null;
+ const differences = action.variantChanges.map(({property,to}) =>
+  (variantChoiceLabels[property] || property) + ' — ' +
+  (variantChoiceValues[property]?.[to] ?? stateLabel(to, 'вкл.', 'выкл.') ?? to ?? 'недоступно'));
+ return action.targetName + ' · ' + differences.join(', ');
+}
+
+function filterTagDetails(variant) {
+ if (!variant?.View) return null;
+ const view = variant.View.replace(/^❌\s*/u, '');
+ const label = [
+  'Вариант ' + view,
+  variant.Size && 'размер ' + variant.Size,
+  variant.Shape,
+  stateLabel(variant.SelectedState, 'выбран', 'не выбран'),
+  stateLabel(variant.DisabledState, 'отключён', 'активен'),
+  stateLabel(variant.ClearButton, 'с кнопкой очистки', 'без кнопки очистки'),
+ ].filter(Boolean).join(' · ');
+ let reason;
+ if (view === 'Outlined') {
+  reason = 'У Outlined нет прямой пары в Core.';
+ } else if (view === 'Filled' && variant.SelectedState === 'True' && variant.DisabledState === 'True' && variant.ClearButton === 'False') {
+  reason = 'В Core нет подтверждённой пары для выбранного и отключённого Filled без кнопки очистки.';
+ }
+ return {label, reason};
+}
+
 function buildV3Groups(result,settings={},state={}){
  const views=result?.visibleViews||{},relevance=views.relevance||{},all=Object.values(relevance).flat(),unknown=[];
  const paintKey=(id,field,stop)=>id+'/'+field+(stop?'/'+gradientStopKey(stop):'');
@@ -103,9 +145,9 @@ function buildV3Groups(result,settings={},state={}){
   detached:(views.detached||[]).map(item=>row('detached:'+item.id,item,'warning',item.componentName?`Компонент ${item.componentName} раздетачен.`:'Компонент раздетачен.')),
   local:local.map(item=>row('local:'+item.id,item,'warning','Компонент вне подключённых каталогов DS.',{incomplete:item.relevance==='unknown'||Boolean(item.catalogLifecycle&&!item.reference)||item.status==='incomplete'||(item.gaps||[]).length>0})),
   liquidGlass:(views.liquidGlass||[]).map(item=>row('liquid-glass:'+item.id,item,item.liquidGlassStatus||'violation',item.liquidGlassStatus==='unknown'?'Не удалось определить состояние Liquid Glass.':'Компонент не переведён на Liquid Glass.',{
-    informationMessage:item.liquidGlassReason==='variant-property-missing'?'Обнови компонент до актуальной версии и включи Liquid Glass.':item.liquidGlassReason==='variant-property-disabled'?'Включи Liquid Glass в свойствах компонента.':undefined,
+    informationMessage:item.liquidGlassPatternId?item.liquidGlassReason||'Паттерн BlurFooter можно перевести на Liquid Glass через навык замены.':item.liquidGlassReason==='variant-property-missing'?'Обнови компонент до актуальной версии и включи Liquid Glass.':item.liquidGlassReason==='variant-property-disabled'?'Включи Liquid Glass в свойствах компонента.':undefined,
    }))
-   .concat((result?.liquidGlass?.status==='unavailable'||result&&!result.liquidGlass&&settings.pickerLabel==='iOS')?[row('liquid-glass:unavailable',{name:'Проверка Liquid Glass',status:'incomplete'},'unknown','Данные проверки Liquid Glass недоступны.')]:[]),
+   .concat((result?.liquidGlass?.syncUnknownIds?.length||result?.liquidGlass?.status==='unavailable'||result&&!result.liquidGlass&&settings.pickerLabel==='iOS')?[row('liquid-glass:unavailable',{name:'Проверка Liquid Glass',status:'incomplete'},'unknown',result?.liquidGlass?.syncUnknownIds?.length?'Не удалось подтвердить состояние части компонентов Liquid Glass. Повтори проверку.':'Данные проверки Liquid Glass недоступны.')]:[]),
   glyph26:(views.glyph26||[]).map(item=>row('glyph26:'+item.id,item,item.glyph26Status||'warning',item.glyph26Status==='violation'?'Устаревшая иконка, есть в Glyph-26':'Устаревшая иконка, может не быть в Glyph-26',{
    informationMessage:item.glyph26Status==='violation'?'Устаревшая иконка: можно заменить автоматически, используй навык «Перевести на Glyph-26».':'Устаревшая иконка: при автоматической замене может потребовать вмешательство, используй навык «Перевести на Glyph-26».',
   })),
@@ -142,12 +184,26 @@ function buildV3Groups(result,settings={},state={}){
    return row('style:' + item.id + ':' + item.reason + point.key, item, unconfirmed ? 'unknown' : 'violation', title,
     { messages: message ? [message] : [] });
   }),
-  themization:(result?.baseChecks||[]).filter(item=>!final.has(item.classification)).map(item=>row('base:'+item.id,item,item.classification,item.message,{displayName:item.id==='font'?'Шрифт страницы':'Темизация страницы',messages:item.status==='incomplete'||(item.gaps||[]).length?['Часть данных не удалось подтвердить. Проверка неполная.']:[]})).concat((views.themization||[]).map(item=>row('theme:'+item.id,item,'violation','Используется компонент со старой темизацией.',{displayName:item.name,messages:item.recommendation?[`${item.name} → ${item.recommendation}`]:[]}))),
+  themization:(result?.baseChecks||[]).filter(item=>!final.has(item.classification)).map(item=>row('base:'+item.id,item,item.classification,item.message,{displayName:item.id==='font'?'Шрифт страницы':'Темизация страницы',messages:item.status==='incomplete'||(item.gaps||[]).length?['Часть данных не удалось подтвердить. Проверка неполная.']:[]})).concat((views.themization||[]).map(item=>{
+   const variant=filterTagDetails(item.filterTagVariant);
+   const messages=variant?[variant.label]:[];
+   if(item.recommendation&&item.replacementComponentKey!==null){
+    messages.push(`${item.name} → ${item.recommendation}`);
+   }else if(item.kind==='corporateComponent'){
+    const choices=(item.actions||[]).filter(action=>action.kind==='choose-component');
+    messages.push(variant?.reason || (choices.length ? 'У этого варианта нет прямой пары в Core.' : variant
+     ? 'В Core нет подтверждённой пары с этими настройками.'
+     : 'Для этого варианта нет подтверждённой замены в Core.'));
+    messages.push(...choices.map(choiceMessage).filter(Boolean));
+   }
+   return row('theme:'+item.id,item,'violation','Используется компонент со старой темизацией.',{displayName:item.name,messages});
+  })),
  };
  const categories=Object.fromEntries(Object.keys(titles).map(id=>[id,category(id,data[id]||[],!!result)]));
  const mobileIcons=['iOS','Android'].includes(settings.pickerLabel);
+ const iconAudit=mobileIcons||settings.pickerLabel==='Desktop';
  const visible=groups.map(baseGroup=>{
-  const group=baseGroup.id==='patterns'&&mobileIcons?{id:'icons',title:'Иконки',tabs:['glyph26'],description:'Устаревшие иконки, которые необходимо заменить\nна Glyph-26'}:baseGroup;
+  const group=baseGroup.id==='patterns'&&iconAudit?{id:'icons',title:'Иконки',tabs:['glyph26'],description:'Устаревшие иконки, которые необходимо заменить\nна Glyph-26'}:baseGroup;
   return Object.assign({},group,{categories:group.tabs.filter(id=>{
    if(id==='liquidGlass')return settings.pickerLabel==='iOS'||['connected','unavailable'].includes(result?.liquidGlass?.status);
    return !(settings.hideCustomizations&&['changes','changesWip'].includes(id));
@@ -160,11 +216,24 @@ function buildV3Groups(result,settings={},state={}){
  ]:[];
  const active=visible.flatMap(group=>group.categories).concat(theme?[theme]:[]),issues=active.flatMap(category=>category.issues),coverage=active.concat(categories.unknown);
  const coverageDetails=coverage.filter(category=>category.incomplete).map(category=>({id:category.id,title:category.id==='unknown'?'Компоненты':category.title,reason:category.id==='unknown'?'Не удалось подтвердить часть компонентов. Причины сохранены в диагностике проверки.':category.id==='detachedStyles'?'Часть точек градиента не удалось проверить. Подробности — в карточках.':'Есть изменения, для которых пока не удалось подтвердить правило. Подробности — в карточках.'}));
- if(mobileIcons&&result&&(!result.glyph26||result.glyph26.status==='incomplete'))coverageDetails.push({id:'glyph26',title:'Иконки',reason:'Часть данных иконок не удалось подтвердить.'});
+ if(iconAudit&&result&&(!result.glyph26||result.glyph26.status==='incomplete'))coverageDetails.push({id:'glyph26',title:'Иконки',reason:'Часть данных иконок не удалось подтвердить.'});
  if(result?.offlineCoverage?.gaps?.includes('component-index-coverage-partial'))coverageDetails.push({id:'athena-index',title:'Индексы Athena',reason:'Часть подключённых источников не покрыта индексом.'});
  if(result?.offlineCoverage?.gaps?.includes('capture-source-changed'))coverageDetails.push({id:'capture-source',title:'Актуальность макета',reason:'Часть данных могла измениться за время проверки. Найденные замечания доступны.'});
  if(result?.offlineCoverage?.gaps?.includes('capture-session-unavailable'))coverageDetails.push({id:'capture-session',title:'Исправления',reason:'Найденные замечания доступны. Не удалось подготовить исправления.'});
  return{groups:visible,theme,baseCategories,total:result?issues.length:null,stale:!!state.stale,unconfirmed:categories.unknown,incomplete:coverageDetails.length>0,coverageDetails};
+}
+function emptyGroupStatus(groupId,summary,state){
+ const categories=groupId==='base'?summary.baseCategories:summary.groups.find(group=>group.id===groupId)?.categories||[];
+ const incomplete=categories.some(category=>category.incomplete)||summary.coverageDetails.some(({id})=>
+  id==='capture-source'||id==='athena-index'&&['base','components'].includes(groupId)||
+  groupId==='components'&&id==='unknown'||groupId==='base'&&id==='themization'||groupId==='icons'&&id==='glyph26');
+ const glyphs=state.result?.glyph26,glass=state.result?.liquidGlass;
+ const localResolution=!state.sourceChange&&(groupId==='icons'&&glyphs?.status==='complete'&&glyphs.resolvedNodeIds?.length||
+  groupId==='components'&&glass?.status==='connected'&&!glass.syncUnknownIds?.length&&glass.resolvedNodeIds?.length||
+  groupId==='styles'&&state.paintFixes?.length);
+ if(summary.stale&&!localResolution)return 'stale';
+ if(incomplete)return 'incomplete';
+ return localResolution?'resolved':'clear';
 }
 function nativeMetrics(result,settings){
  const summary=buildV3Groups(result,settings),categories=summary.groups.flatMap(group=>group.categories).concat(summary.theme?[summary.theme]:[],summary.unconfirmed?[summary.unconfirmed]:[]);
@@ -175,4 +244,4 @@ function nativeMetrics(result,settings){
   findings:category.entries.map(row=>({status:row.classification,componentKey:row.item.componentKey||null})),
  }))};
 }
-module.exports={buildV3Groups,nativeMetrics,comparisons,titles};
+module.exports={buildV3Groups,emptyGroupStatus,nativeMetrics,comparisons,titles};

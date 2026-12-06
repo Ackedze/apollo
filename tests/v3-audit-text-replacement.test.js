@@ -2,7 +2,7 @@ const test=require('node:test'),assert=require('node:assert/strict'),path=requir
 function load(entry){const code=esbuild.buildSync({entryPoints:[path.join(__dirname,'../src/v3-audit',entry)],bundle:true,write:false,platform:'node',format:'cjs',supported:{'object-rest-spread':false}}).outputFiles[0].text;const mod={exports:{}};new Function('require','module','exports',code)(require,mod,mod.exports);return mod.exports;}
 const {replaceCapturedTexts,planTextEdits}=load('actions/textReplacement.ts');
 const mixed=Symbol('mixed'),font={family:'Alfa',style:'Regular'},bold={family:'Alfa',style:'Bold'};
-function node(id,text){return{id,type:'TEXT',characters:text,parent:{id:'parent'},removed:false,fontName:font,fontSize:14,width:100,height:20,hasMissingFont:false,
+function node(id,text){return{id,type:'TEXT',characters:text,parent:{id:'parent'},removed:false,fontName:font,fontSize:14,width:100,height:20,hasMissingFont:false,absoluteTransform:[[1,0,0],[0,1,0]],
  styles:Array.from({length:text.length},(_,i)=>i<3?'bold':'regular'),
  getRangeAllFontNames(){return[font,bold];},getStyledTextSegments(){return this.styles.map((style,index)=>({start:index,end:index+1,fontName:style==='bold'?bold:font}));},
  insertCharacters(start,value,inherit){const style=this.styles[inherit==='BEFORE'?start-1:start]||'regular';this.characters=this.characters.slice(0,start)+value+this.characters.slice(start);this.styles.splice(start,0,...Array(value.length).fill(style));},
@@ -57,7 +57,7 @@ const {BRIDGE,VERSION}=require('../src/v3-audit/transport');
 const protocol=require('../src/v3-audit/protocol'),crypto=require('node:crypto');
 const {createV3NativePort}=load('native-port.ts');
 async function nativeHarness(t,{canMutate=true,partial=false,instance=false,bound=false,unrelatedInstances=0}={}){
- const page={id:'page',type:'PAGE',name:'Page'},root={id:'root',type:'FRAME',name:'Card',width:320,visible:true,parent:page};
+ const page={id:'page',type:'PAGE',name:'Page'},root={id:'root',type:'FRAME',name:'Card',width:320,visible:true,parent:page,absoluteTransform:[[1,0,0],[0,1,0]],findAll(predicate){const found=[];function visit(n){if(predicate(n))found.push(n);for(const child of n.children||[])visit(child);}for(const child of this.children||[])visit(child);return found;}};
  const nodes=[node('text;deep:1','Для кого'),node('second','Next')];for(const n of nodes)Object.assign(n,{parent:root,name:'Label',visible:true,opacity:1});root.children=nodes;page.children=[root];page.selection=[root];
  const main={id:'main',type:'COMPONENT',name:'Card',key:'main-key',remote:true,parent:page};
  if(instance||bound)Object.assign(root,{type:'INSTANCE',componentProperties:{Title:{type:'TEXT',value:nodes[0].characters}},getMainComponentAsync:async()=>main});
@@ -176,6 +176,16 @@ test('bound TEXT property and native auto-name side effects keep the next target
   h.port.observeChange({nodeChanges:[{id:h.root.id,node:h.root,type:'PROPERTY_CHANGE',properties:['componentProperties'],origin:'LOCAL'}]});await new Promise(setImmediate);
  }
  assert.equal(h.nodes[0].name,'Для кого!');assert.equal(h.root.componentProperties.Title.value,'Для кого!');
+});
+test('own auto-name can change the original overlay query without losing focus or the next replacement',async t=>{
+ const h=await nativeHarness(t,{bound:true});let focused;
+ figma.viewport.scrollAndZoomIntoView=nodes=>{focused=nodes[0];};
+ for(let index=0;index<2;index++){
+  h.send('v3-audit-text-replace','auto-query-'+index,{runId:'run',replacements:[{focusActionId:h.captured.result.textTargets[index].focusActionId,before:h.nodes[index].characters,after:index?'Done':'Scrim'}]});
+  const reply=await h.until(m=>m.requestId==='auto-query-'+index);assert.equal(reply.type,'v3-audit-operation-result',reply.code);assert.equal(reply.stale,false);
+ }
+ h.send('v3-audit-focus','after-rename-focus',{runId:'run',focusActionId:h.captured.result.textTargets[0].focusActionId});
+ assert.equal((await h.until(m=>m.requestId==='after-rename-focus')).type,'v3-audit-operation-result');assert.equal(focused,h.nodes[0]);
 });
 for(const change of ['identity','page','style'])test('native text rejects late '+change+' during font loading before a write',async t=>{
  const h=await nativeHarness(t,{instance:true});figma.loadFontAsync=async()=>{if(change==='identity')h.root.getMainComponentAsync=async()=>({...h.main,key:'changed'});if(change==='page')figma.currentPage={id:'other'};if(change==='style')h.nodes[0].styles[0]='changed';};

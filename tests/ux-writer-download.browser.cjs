@@ -8,7 +8,18 @@ const schema = 'apollo.v3-audit-bridge.v1';
 const agentInput = '{"texts":[{"node":"text","text":"Архив платежей"}],"components":[],"sources":[]}';
 const runPath = '/v1/analyze/codex/runs';
 const source = {path:'knowledge/data/ds-ai-hub/products/ab/patterns/tabs-view.md',ruleId:'rule:components.tabs-view.single-line-label'};
+const formalSource = {path:'knowledge/skills/ux-writer-v2/references/rules.md',ruleId:'гайды/автоисправления'};
+const operationIds = ['nbsp-after-short-word'];
+const groupKey = JSON.stringify(['uxw.group.v1','ab',[[formalSource.path,formalSource.ruleId]],operationIds]);
 const findingMessage = 'Название вкладки должно помещаться в одну строку и быть не длиннее 10 символов.';
+const coverageReasons=['Недоступно одно правило проверки.',...Array.from({length:31},(_,i)=>'Ограничение для синтетического слоя text'+i+': '+(i===30?'source/'.repeat(70):'не удалось подтвердить данные проверки.'))];
+const overlayCoverageNote='Тексты под оверлеем на экране «Карточка» не проверялись.';
+const editorialGroup={id:'a'.repeat(64),label:'Неразрывные пробелы редакции'};
+const editorialKey=JSON.stringify(['uxw.primary.v1',editorialGroup.id]);
+const screenSource={path:'references/rules.md',ruleId:'Правила редполитики Альфа-Банка'};
+const screenFinding={targetKind:'screen',scopeNodeId:'root',priority:'info',category:'Редполитика',
+  group:'Согласованность экрана',primaryGroup:{id:'b'.repeat(64),label:'Согласованность экрана'},
+  message:'Папка и Каталог обозначают одну сущность.',sources:[screenSource],bulkApplicable:false};
 
 function mockFigma(schema) {
   window.addEventListener('message', ({data}) => {
@@ -58,9 +69,10 @@ async function run() {
     if(output)await fs.mkdir(output,{recursive:true});
     const capture=async name=>{if(output)await page.screenshot({path:path.join(output,name+'.png'),animations:'disabled'});};
     let proxyOffline=false;
-    let inputKey, inputExpired = false, inputRequests = 0, runRequests = 0;
+    let inputKey, inputExpired = false, inputRequests = 0, runRequests = 0, completionCase = null;
     let releaseAgent;
     const agentCanComplete = new Promise(resolve => { releaseAgent = resolve; });
+    await page.route('**/*', route => route.abort());
     await page.route('http://localhost:3001/**', async route => {
       const request = route.request(), pathname = new URL(request.url()).pathname;
       if (request.method() === 'OPTIONS') {
@@ -81,7 +93,24 @@ async function run() {
         if(runRequests===5)return send({success:true,run:{id:'synthetic-model',status:'failed',error:{code:'UX_WRITER_DATA_CHANGED'}}});
         if(runRequests===6)return send({success:true,run:{id:'synthetic-model',status:'failed',error:{code:'OPENROUTER_UNAVAILABLE'}}});
         if(runRequests===7)return send({success:true,run:{id:'synthetic-model',status:'failed',error:{code:'OPENROUTER_CREDITS_REQUIRED'}}});
-        const findings=empty?[{nodeId:'text0',priority:'error',category:'Типографика',message:'Последняя правка',replacement:'Готово',sources:[source]}]:grouped?Array.from({length:8},(_,i)=>({nodeId:'text'+i,priority:i===7?'info':i===6?'warning':'error',category:'Типографика',message:i===7?'Уточни значение в контексте':'После предлога нужен неразрывный пробел. '+('Проверь текст в строке. '.repeat(i===0?5:1)),replacement:i===7?null:'Для\u00a0кого '+i,sources:[source]})):[{nodeId:'text',priority:'error',category:'Паттерн и гигиена макета',message:findingMessage,replacement:'Архив',sources:[source]}];
+        if(completionCase==='screen-only'||completionCase==='editorial'){
+          const findings=completionCase==='screen-only'?[]:[0,1].map(i=>({
+            nodeId:'text'+i,priority:'warning',category:'Типографика',message:'Правка '+i,
+            replacement:i===0?'Для кого 0':'Кому 1',sources:[formalSource],
+            primaryGroup:editorialGroup,groupKey:editorialKey,operationIds:i===0?operationIds:['collapse-inner-spaces'],bulkApplicable:i===0,
+          }));
+          return send({success:true,run:{id:'synthetic-model',status:'completed',agentInputAvailable:true,
+            validation:{skillId:'ux-writer-v2',coverageGaps:[],unverifiedTexts:[],findings,screenFindings:[screenFinding]}}});
+        }
+        if(completionCase)return send({success:true,run:{id:'synthetic-model',status:'completed',agentInputAvailable:true,
+          validation:{skillId:'ux-writer-v2',coverageGaps:completionCase==='partial'?[...coverageReasons,coverageReasons[0]]:[],
+            excludedTextCount:completionCase==='excluded'?9:completionCase==='overlay-clean'?1:0,
+            ...(completionCase==='overlay-clean'?{coverageNotes:[overlayCoverageNote]}:{}),
+            unverifiedTexts:completionCase==='unchecked'?[{nodeId:'text0',reason:'Текст не был проверен.'}]:[],
+            findings:completionCase==='clarification'?[{nodeId:'text0',priority:'info',category:'Редполитика',message:'Нужно уточнить контекст.',replacement:null,sources:[source]}]:[]}}});
+        const findings=empty?[{nodeId:'text0',priority:'error',category:'Типографика',message:'Последняя правка',replacement:'Готово',sources:[source]}]:grouped?Array.from({length:8},(_,i)=>({nodeId:'text'+i,priority:i===7?'info':i===6?'warning':'error',category:'Типографика',message:i===7?'Уточни значение в контексте':'После предлога нужен неразрывный пробел. '+('Проверь текст в строке. '.repeat(i===0?5:1)),replacement:i===7?null:'Для\u00a0кого '+i,
+          ...(i===7?{sources:[source]}:{sources:[formalSource],groupKey,operationIds,bulkApplicable:runRequests!==2||i!==6}),
+        })):[{nodeId:'text',priority:'error',category:'Паттерн и гигиена макета',message:findingMessage,replacement:'Архив',sources:[source]}];
         return send({success:true,run:{id:'synthetic-model',status:'completed',agentInputAvailable:true,
           validation:{skillId:'ux-writer-v2',coverageGaps:empty?[]:['Недоступно одно правило проверки.'],unverifiedTexts:empty?[]:[{nodeId:grouped?'text8':'skipped',reason:'Заглушка вместо текста — не проверялась'}],findings}}});
       }
@@ -99,7 +128,9 @@ async function run() {
     assert.equal(await nav.getByRole('button',{name:'Тексты',exact:true}).count(), 0);
     const tools = nav.getByRole('button',{name:'Тулзы',exact:true});
     const card = page.getByRole('button',{name:'Проверка текстов',exact:true});
+    assert.equal(await page.getByRole('button',{name:'Проверка текстов · v6',exact:true}).count(),0);
     const textTool = page.getByRole('dialog',{name:'Проверка текстов',exact:true});
+    const bulk = count => textTool.getByRole('button',{name:'Применить механические правки · '+count,exact:true});
     const close = textTool.getByRole('button',{name:'Закрыть проверку текстов',exact:true});
     await tools.click();
     await page.getByRole('button',{name:'Переназвать слои',exact:true}).click();
@@ -159,7 +190,7 @@ async function run() {
     const input=diagnostics.getByRole('button',{name:'Исходный JSON',exact:true});
     assert.equal(await input.isDisabled(),true);
     await card.click();
-    const downloads=textTool.getByRole('button',{name:'Скачать диагностику',exact:true});
+    const downloads=textTool.getByRole('button',{name:'Скачать',exact:true});
     assert.equal(await downloads.isDisabled(),true);
     await choose('');await scopeHint.getByText('Выбранная область',{exact:true}).waitFor();
     await textTool.getByRole('button',{name:'Запустить проверку',exact:true}).click();
@@ -170,11 +201,11 @@ async function run() {
     assert.equal(await textTool.locator('.apollo-shared-stage.is-idle').count(),0);
     assert.deepEqual(await textTool.locator('.apollo-shared-stage>img').boundingBox(),{x:319,y:329,width:162,height:166});
     await capture('texts-loading');
-    await downloads.click();
-    const pendingDownloads=textTool.getByRole('group',{name:'Файлы проверки текстов',exact:true});
-    assert.equal(await pendingDownloads.getByRole('button',{name:'Исходный JSON',exact:true}).isDisabled(),true);
-    assert.equal(await pendingDownloads.getByRole('button',{name:'Скачать отчёт',exact:true}).isEnabled(),true);
-    await page.keyboard.press('Escape');
+    const [pendingFile]=await Promise.all([page.waitForEvent('download'),textTool.getByRole('button',{name:'Скачать диагностику',exact:true}).click()]);
+    const pending=JSON.parse(await fs.readFile(await pendingFile.path(),'utf8'));
+    assert.equal(pending.lastAttempt.status,'running');
+    assert.equal(Object.hasOwn(pending,'originalPayload'),false);
+    assert.equal(Object.hasOwn(pending,'diagnosticCapture'),false);
     await choose('Другая выделенная область','other');
     await scopeHint.getByText('Выбранная область',{exact:true}).waitFor();
     await close.click();
@@ -184,6 +215,8 @@ async function run() {
     releaseAgent();
     const findings = textTool.locator('.apollo-text-findings');
     await findings.getByText(findingMessage,{exact:true}).waitFor();
+    assert.equal(await textTool.getByRole('button',{name:/Применить механические правки|Применить всё/}).count(),0);
+    assert.equal(await findings.getByRole('button',{name:'Заменить текст слоя Label',exact:true}).isEnabled(),true);
     await downloads.click();
     const downloadMenu=textTool.getByRole('group',{name:'Файлы проверки текстов',exact:true});
     await downloadMenu.waitFor();
@@ -203,6 +236,13 @@ async function run() {
     assert.equal(menuJson.originalPayload.validation.skillId,'ux-writer-v2');
     assert.equal(JSON.stringify(menuJson).includes(inputKey),false);
     await downloads.click();
+    const [diagnosticFile]=await Promise.all([page.waitForEvent('download'),downloadMenu.getByRole('button',{name:'Скачать диагностику',exact:true}).click()]);
+    const diagnostic=JSON.parse(await fs.readFile(await diagnosticFile.path(),'utf8'));
+    assert.equal(diagnostic.lastAttempt.status,'completed');
+    assert.equal(Object.hasOwn(diagnostic,'originalPayload'),false);
+    assert(!JSON.stringify(diagnostic).includes(inputKey));
+    assert(!JSON.stringify(diagnostic).includes(findingMessage));
+    await downloads.click();
     const [menuInput]=await Promise.all([page.waitForEvent('download'),downloadMenu.getByRole('button',{name:'Исходный JSON',exact:true}).click()]);
     assert.equal(await fs.readFile(await menuInput.path(),'utf8'),agentInput);
     assert.equal(menuInput.suggestedFilename(),'apollo-ux-writer-input-synthetic-model.json');
@@ -215,7 +255,15 @@ async function run() {
     await textTool.getByText('Заглушка вместо текста — не проверялась',{exact:true}).waitFor();
     await textTool.getByRole('button',{name:'Показать в макете: Заглушка',exact:true}).click();
     await page.waitForFunction(()=>window.__fixtureTextFocus==='v3-focus-1');
+    await textTool.getByRole('status').filter({hasText:'Проверка неполная'}).waitFor();
     assert.equal(await textTool.getByText('Недоступно одно правило проверки.',{exact:true}).count(),0);
+    const coverageButton=textTool.getByRole('button',{name:'Подробнее о неполной проверке',exact:true});
+    await coverageButton.focus();await page.keyboard.press('Enter');
+    const coverageDialog=page.getByRole('dialog',{name:'Проверка неполная',exact:true});
+    await coverageDialog.getByText('Недоступно одно правило проверки.',{exact:true}).waitFor();
+    await page.keyboard.press('Escape');await coverageDialog.waitFor({state:'hidden'});
+    assert.equal(await coverageButton.evaluate(node=>node===document.activeElement),true);
+    assert.equal(await textTool.locator('.apollo-text-card').count(),1);
     await textTool.getByRole('tab',{name:'Ошибки · 1',exact:true}).click();
     await capture('texts-result');
     const sources = findings.getByRole('button',{name:'Источники',exact:true});
@@ -265,12 +313,14 @@ async function run() {
     await card.click();
     await textTool.getByText('Исходный JSON больше недоступен. Запусти проверку заново.',{exact:true}).waitFor();
     await downloads.click();
-    assert.equal(await downloadMenu.getByRole('button',{name:'Исходный JSON',exact:true}).isDisabled(),true);
+    assert.equal(await downloadMenu.getByRole('button',{name:'Исходный JSON',exact:true}).count(),0);
     assert.equal(await downloadMenu.getByRole('button',{name:'Скачать отчёт',exact:true}).isEnabled(),true);
     await page.keyboard.press('Escape');await close.click();
     await card.click();
     await textTool.getByRole('button',{name:'Новая проверка',exact:true}).click();
     await textTool.getByRole('tab',{name:'Ошибки · 7',exact:true}).waitFor();
+    await textTool.getByRole('heading',{name:'Неразрывные пробелы',exact:true}).waitFor();
+    assert.equal(await bulk(6).isEnabled(),true);
     const header=textTool.locator('.apollo-text-header'),panel=textTool.getByRole('tabpanel'),cards=textTool.locator('.apollo-text-card');
     assert.equal(await textTool.getByRole('tab',{name:'Уточнения · 1',exact:true}).isDisabled(),false);
     const first=cards.first(),values=first.locator('.apollo-text-values'),rule=first.locator('.apollo-text-rule');
@@ -296,6 +346,7 @@ async function run() {
     await textTool.getByRole('tab',{name:'Ошибки · 7',exact:true}).focus();await page.keyboard.press('Enter');
     const pendingTop=(await cards.first().boundingBox()).y;
     const edited='Для\u202fкого – 👩🏽‍💻';await cards.first().getByRole('textbox').fill(edited);
+    assert.equal(await bulk(5).isEnabled(),true);
     await cards.first().getByRole('button',{name:'Заменить текст слоя Label 0',exact:true}).click();
     const toast=textTool.locator('.apollo-text-toast .apollo-audit-toast');
     await toast.getByRole('status').filter({hasText:'Заменено текстовых слоёв: 1.'}).waitFor();
@@ -307,27 +358,36 @@ async function run() {
     assert.equal(await cards.count(),6);assert.equal(await cards.getByRole('button',{name:'Показать в макете: Label 0',exact:true}).count(),0);
     await textTool.getByRole('tab',{name:'Ошибки · 6',exact:true}).waitFor();
     assert.equal(await cards.first().getByRole('button',{name:'Заменить текст слоя Label 1',exact:true}).isDisabled(),false);
-    assert.equal(await textTool.getByRole('button',{name:'Применить всё',exact:true}).isDisabled(),false);await capture('texts-one-applied');
+    assert.equal(await bulk(5).isEnabled(),true);await capture('texts-one-applied');
     await cards.first().getByRole('button',{name:'Заменить текст слоя Label 1',exact:true}).click();await textTool.getByRole('tab',{name:'Ошибки · 5',exact:true}).waitFor();
     await toast.getByRole('status').filter({hasText:'Заменено текстовых слоёв: 1.'}).waitFor();await capture('texts-success-toast');
     await toast.waitFor({state:'hidden',timeout:9000});
     await textTool.getByRole('tab',{name:'Не проверено · 1',exact:true}).click();await textTool.getByRole('tab',{name:'Ошибки · 5',exact:true}).click();
     await cards.first().getByRole('button',{name:'Показать в макете: Label 2',exact:true}).click();assert.equal(await toast.count(),0,'expired toast is not replayed by focus or rerender');
     assert.equal(await cards.count(),5);assert.equal(await cards.getByRole('button',{name:'Показать в макете: Label 1',exact:true}).count(),0);
-    await textTool.getByRole('button',{name:'Применить всё',exact:true}).click();
-    await textTool.getByText('Заменено текстовых слоёв: 5.',{exact:true}).waitFor();
-    assert.equal(await page.evaluate(()=>window.__fixtureTextReplacements.replacements.length),5);
+    await bulk(4).focus();
+    await page.keyboard.press('Enter');
+    await textTool.getByText('Заменено текстовых слоёв: 4.',{exact:true}).waitFor();
+    assert.deepEqual(await page.evaluate(()=>window.__fixtureTextReplacements.replacements.map(row=>row.focusActionId)),
+      ['v3-focus-2','v3-focus-3','v3-focus-4','v3-focus-5']);
+    await textTool.getByRole('tab',{name:'Ошибки · 1',exact:true}).waitFor();
+    assert.equal(await textTool.getByRole('button',{name:/Применить механические правки/}).count(),0);
+    await page.waitForFunction(()=>document.activeElement?.id==='text-review-panel');
+    await cards.getByRole('button',{name:'Заменить текст слоя Label 6',exact:true}).click();
+    await textTool.getByRole('tab',{name:/^Ошибки/}).waitFor({state:'detached'});
     assert.equal(await textTool.getByRole('tab',{name:/^Ошибки/}).count(),0);
     assert.equal(await textTool.getByRole('tab',{name:'Уточнения · 1',exact:true}).getAttribute('aria-selected'),'true');await capture('texts-remaining-applied');
     assert.equal(await cards.count(),1);assert.equal(await cards.getByRole('textbox').count(),0);
-    await textTool.getByRole('button',{name:'Новая проверка',exact:true}).click();await textTool.getByRole('button',{name:'Применить всё',exact:true}).waitFor();
-    await page.waitForFunction(()=>!document.querySelector('.apollo-text-tool footer button:last-child').disabled);
-    await textTool.getByRole('button',{name:'Применить всё',exact:true}).click();
+    await textTool.getByRole('button',{name:'Новая проверка',exact:true}).click();
+    await bulk(7).click();
     await textTool.getByText('Заменено текстовых слоёв: 7.',{exact:true}).waitFor();
     assert.equal(await page.evaluate(()=>window.__fixtureTextReplacements.replacements.length),7);
     assert.equal(await textTool.getByRole('tab',{name:/^Ошибки/}).count(),0);
     await textTool.getByRole('button',{name:'Новая проверка',exact:true}).click();await textTool.getByRole('tab',{name:'Ошибки · 1',exact:true}).waitFor();
-    await cards.getByRole('button',{name:'Заменить текст слоя Label 0',exact:true}).click();await textTool.getByText('Замечаний нет.',{exact:true}).waitFor();
+    await cards.getByRole('button',{name:'Заменить текст слоя Label 0',exact:true}).click();await textTool.getByText('Все ошибки исправлены',{exact:true}).waitFor();
+    await textTool.getByText('Выбери новую область и запусти проверку',{exact:true}).waitFor();
+    assert.equal(await textTool.locator('.apollo-shared-stage.is-success .apollo-mascot.quality-clean').count(),1);
+    assert.equal(await textTool.getByText('Замечаний нет.',{exact:true}).count(),0);
     assert.equal(await textTool.getByRole('tablist').count(),0);
     assert.equal(await textTool.getByRole('tabpanel').count(),0);
     await capture('texts-empty');
@@ -346,7 +406,7 @@ async function run() {
     await capture('texts-credit-error');await retry.click();
     await textTool.getByRole('tab',{name:'Ошибки · 7',exact:true}).waitFor();
     assert.equal(await textTool.getByRole('button',{name:'Повторить анализ',exact:true}).count(),0);
-    assert.equal(await textTool.getByRole('button',{name:'Применить всё',exact:true}).isEnabled(),true);
+    assert.equal(await bulk(7).isEnabled(),true);
     await capture('texts-model-retry');
     const beforeOffline=runRequests;proxyOffline=true;
     await textTool.getByRole('button',{name:'Новая проверка',exact:true}).click();
@@ -360,20 +420,119 @@ async function run() {
     await recoveredRun;
     await textTool.getByRole('tab',{name:'Ошибки · 7',exact:true}).waitFor();assert.equal(runRequests,beforeOffline+1);
     await capture('texts-proxy-recovered');
-    await textTool.getByRole('button',{name:'Применить всё',exact:true}).click();
+    await bulk(7).click();
     await textTool.getByRole('tab',{name:/^Ошибки/}).waitFor({state:'detached'});
     await textTool.getByRole('button',{name:'Закрыть проверку текстов',exact:true}).click();await card.click();
     assert.equal(await cards.getByRole('button',{name:/Текст заменён в слое/}).count(),0);
     assert.equal(await textTool.getByRole('tab',{name:/^Ошибки/}).count(),0);
     assert.equal(await toast.count(),0,'reopening results does not replay an old success');
     await textTool.getByRole('button',{name:'Новая проверка',exact:true}).click();await textTool.getByRole('tab',{name:'Ошибки · 7',exact:true}).waitFor();
-    await page.evaluate(()=>{window.__fixtureTextPartial=true;});await textTool.getByRole('button',{name:'Применить всё',exact:true}).click();
+    await page.evaluate(()=>{window.__fixtureTextPartial=true;});await bulk(7).click();
     await textTool.getByRole('tab',{name:'Ошибки · 6',exact:true}).waitFor();assert.equal(await cards.count(),6);
     assert.equal(await cards.getByRole('button',{name:'Показать в макете: Label 0',exact:true}).count(),0);
     assert.equal(await cards.first().getByRole('button',{name:'Заменить текст слоя Label 1',exact:true}).isDisabled(),true);assert.equal(await toast.count(),0);assert(await textTool.getByRole('alert').count());await capture('texts-partial-protected');
+    assert.equal(await textTool.getByRole('button',{name:/Применить механические правки/}).count(),0);
+    assert.equal(await textTool.locator('.apollo-shared-stage.is-success').count(),0,'native partial failure is not success');
+    completionCase='clean';
+    await textTool.getByRole('button',{name:'Новая проверка',exact:true}).click();
+    const completion=textTool.locator('.apollo-shared-stage.is-success');
+    await completion.getByText('Все ошибки исправлены',{exact:true}).waitFor();
+    assert.equal(await completion.getByText('Выбери новую область и запусти проверку',{exact:true}).count(),1);
+    assert.equal(await textTool.locator('.apollo-text-card').count(),0);
+    assert.equal(await textTool.getByRole('tablist').count(),0);
+    assert.equal(await completion.locator('img').count(),0,'success uses the existing green mascot');
+    const successGeometry=await completion.evaluate(stage=>{
+      const mascot=stage.querySelector('.apollo-mascot'),body=stage.querySelector('.apollo-mascot-body');
+      const box=mascot.getBoundingClientRect();
+      return {width:box.width,height:box.height,color:getComputedStyle(body).backgroundColor,
+        titleSize:getComputedStyle(stage.querySelector('.apollo-shared-stage-copy>p')).fontSize};
+    });
+    assert.deepEqual(successGeometry,{width:162,height:166,color:'rgb(188, 232, 203)',titleSize:'18px'});
+    await capture('texts-clean-success');
+    await page.emulateMedia({reducedMotion:'reduce'});
+    assert.equal(await completion.locator('.apollo-mascot-eyes span').first().evaluate(node=>getComputedStyle(node).animationName),'none');
+    await capture('texts-clean-success-reduced');
+    await page.emulateMedia({reducedMotion:'no-preference'});
+    completionCase='overlay-clean';
+    await textTool.getByRole('button',{name:'Новая проверка',exact:true}).click();
+    const exclusions=completion.getByRole('list',{name:'Исключения из проверки'});
+    await exclusions.getByText(overlayCoverageNote,{exact:true}).waitFor();
+    assert.equal(await textTool.getByText('Проверка неполная',{exact:true}).count(),0);
+    await capture('texts-overlay-clean');
+    const newCheck=textTool.getByRole('button',{name:'Новая проверка',exact:true});
+    await newCheck.focus();assert.equal(await newCheck.evaluate(node=>node===document.activeElement),true);
+    await downloads.click();
+    assert.equal(await downloadMenu.getByRole('button',{name:'Скачать отчёт',exact:true}).isEnabled(),true);
+    await page.keyboard.press('Escape');
+    await page.evaluate(()=>window.postMessage({pluginMessage:{type:'v3-audit-invalidated',schemaVersion:'apollo.v3-audit-bridge.v1',runId:window.__fixtureTextRun.requestId}},'*'));
+    await completion.waitFor({state:'detached'});
+    await textTool.getByText('Показан предыдущий результат. Повтори проверку текстов перед применением исправлений.',{exact:true}).waitFor();
+    for(const mode of ['partial','excluded','clarification','unchecked']){
+      completionCase=mode;
+      const response=page.waitForResponse(value=>value.request().method()==='POST'&&new URL(value.url()).pathname===runPath);
+      await textTool.getByRole('button',{name:'Новая проверка',exact:true}).click();await response;
+      await textTool.locator('.apollo-text-results').waitFor();
+      assert.equal(await textTool.locator('.apollo-shared-stage.is-success').count(),0,mode+' is not success');
+      if(mode==='partial'){
+        const coverage=textTool.locator('.apollo-text-coverage-plate');
+        await coverage.getByRole('status').filter({hasText:'Проверка неполная'}).waitFor();
+        assert((await coverage.boundingBox()).height<=80,'long reasons do not expand the plate');
+        assert.equal(await textTool.getByText(coverageReasons[1],{exact:true}).count(),0);
+        assert.equal(await textTool.getByText('Замечаний нет.',{exact:true}).count(),0);
+        assert.equal(await textTool.locator('.apollo-text-card').count(),0);
+        await capture('texts-partial-coverage');
+        await coverageButton.click();
+        await coverageDialog.getByRole('heading',{name:'Проверка неполная',exact:true}).waitFor();
+        assert.deepEqual(await coverageDialog.locator('li').allTextContents(),coverageReasons,'all unique reasons retained verbatim');
+        assert(await coverageDialog.locator('.apollo-text-coverage-details').evaluate(node=>node.scrollHeight>node.clientHeight),'long reasons scroll in the modal');
+        assert(await coverageDialog.evaluate(node=>node.scrollWidth<=node.clientWidth),'long technical IDs do not overflow');
+        await page.keyboard.press('Tab');assert(await coverageDialog.evaluate(node=>node.contains(document.activeElement)),'focus stays in modal');
+        await capture('texts-coverage-details');
+        await page.keyboard.press('Escape');await coverageDialog.waitFor({state:'hidden'});
+        assert.equal(await coverageButton.evaluate(node=>node===document.activeElement),true);
+        await coverageButton.click();await coverageDialog.getByRole('button',{name:'Закрыть: Проверка неполная',exact:true}).click();
+        await coverageDialog.waitFor({state:'hidden'});assert.equal(await coverageButton.evaluate(node=>node===document.activeElement),true);
+      }
+      if(mode==='clarification')assert.equal(await textTool.getByRole('tab',{name:'Уточнения · 1',exact:true}).count(),1);
+      if(mode==='unchecked')assert.equal(await textTool.getByRole('tab',{name:'Не проверено · 1',exact:true}).count(),1);
+    }
+    await page.evaluate(()=>{window.__fixtureScopeName='Оплата счёта';});
+    completionCase='screen-only';
+    await textTool.getByRole('button',{name:'Новая проверка',exact:true}).click();
+    await textTool.getByRole('tab',{name:'Уточнения · 1',exact:true}).waitFor();
+    const screenCard=textTool.getByRole('region',{name:'Замечания к экранам'}).getByRole('article');
+    await screenCard.getByRole('heading',{name:'Экран целиком',exact:true}).waitFor();
+    await screenCard.getByText('Оплата счёта',{exact:true}).waitFor();
+    await screenCard.getByText(screenFinding.primaryGroup.label,{exact:true}).waitFor();
+    await screenCard.getByText(screenFinding.message,{exact:true}).waitFor();
+    assert.equal(await screenCard.locator('[data-finding-focus], textarea').count(),0);
+    assert.equal(await screenCard.getByRole('button',{name:/Заменить|Показать/}).count(),0);
+    assert.equal(await textTool.locator('.apollo-shared-stage.is-success').count(),0);
+    assert.equal(await textTool.getByText('Замечаний нет.',{exact:true}).count(),0);
+    await screenCard.getByRole('button',{name:'Сведения проверки'}).click();
+    await page.getByRole('dialog',{name:'Сведения проверки'}).getByText(screenSource.ruleId,{exact:true}).waitFor();
+    await page.keyboard.press('Escape');
+    await capture('texts-screen-only');
+
+    completionCase='editorial';
+    await textTool.getByRole('button',{name:'Новая проверка',exact:true}).click();
+    await textTool.getByRole('tab',{name:'Ошибки · 2',exact:true}).click();
+    const editorial=textTool.getByRole('region',{name:editorialGroup.label,exact:true});
+    await editorial.getByRole('heading',{name:editorialGroup.label,exact:true}).waitFor();
+    assert.equal(await editorial.locator('.apollo-text-card').count(),2);
+    await capture('texts-original-groups');
+    await editorial.getByRole('button',{name:'Применить механические правки · 1',exact:true}).click();
+    await textTool.getByRole('tab',{name:'Ошибки · 1',exact:true}).waitFor();
+    assert.deepEqual(await page.evaluate(()=>window.__fixtureTextReplacements.replacements),[
+      {focusActionId:'v3-focus-0',before:'Для кого 0',after:'Для кого 0'},
+    ]);
+    assert.equal(await editorial.getByRole('button',{name:/Применить механические правки/}).count(),0);
+    assert.equal(await editorial.getByRole('button',{name:'Заменить текст слоя Label 1',exact:true}).isEnabled(),true);
+    await textTool.getByRole('tab',{name:'Уточнения · 1',exact:true}).click();
+    await screenCard.getByText(screenFinding.message,{exact:true}).waitFor();
     if(output)await fs.writeFile(path.join(output,'geometry.json'),JSON.stringify(geometry,null,2)+'\n');
     assert.deepEqual(errors, []);
-    console.log('PASS: fixed 800 px; shared stages, Figma geometry, tabs and counts, hover, sticky header/footer, editable replacement and bulk action, stale/empty/error states, nested Sources, exact layer focus, global platform and both exports on Tools.');
+    console.log('PASS: fixed 800 px; shared stages, green clean/last-replacement success, partial/stale/excluded guards, reduced motion and keyboard, Figma geometry, tabs and counts, hover, sticky header/footer, editable replacement and bulk action, nested Sources, exact layer focus, global platform and both exports on Tools.');
   } finally {
     await browser.close();
   }

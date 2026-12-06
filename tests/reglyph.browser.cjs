@@ -103,7 +103,7 @@ function fixture(post){
   assert.equal(await page.locator('.apollo-reglyph-assistant .apollo-mascot').count(),1,'the skill mounts one shared Apollo mascot');
  };
 
- let delivery=Promise.resolve();const f=fixture(message=>{delivery=delivery.then(()=>page.evaluate(message=>window.emitPlugin(message),message)).catch(error=>{if(!page.isClosed())throw error;});});
+ let scanDelivery=null,releaseScanDelivery;let delivery=Promise.resolve();const f=fixture(message=>{delivery=delivery.then(async()=>{if(message.event?.type==='scan'&&scanDelivery)await scanDelivery;return page.evaluate(message=>window.emitPlugin(message),message);}).catch(error=>{if(!page.isClosed())throw error;});});
  await page.exposeFunction('changeFixtureSelection',other=>f.selection(other));
  await page.exposeFunction('notifyFixtureSelection',()=>f.notifySelection());
  await page.exposeFunction('onOriginalFixturePage',()=>f.onOriginalPage());
@@ -128,6 +128,7 @@ function fixture(post){
  await page.goto(pathToFileURL(path.resolve(__dirname,'../dist/ui.html')).href);await page.evaluate(()=>document.fonts.ready);
  await page.getByRole('button',{name:'Тулзы',exact:true}).click();
  const card=page.getByRole('button',{name:'Перевести на Glyph-26',exact:true});await card.waitFor();
+ assert.equal(await page.getByRole('button',{name:'Заменить на Liquid Glass',exact:true}).count(),1,'Glassur joins the existing tool catalogue without replacing ReGlyph');
  assert.equal(await page.locator('.apollo-skills-catalog').getByRole('button',{name:'Перевести на Glyph-26',exact:true}).count(),1);
  assert.equal(await page.getByRole('button',{name:'Проверка текстов',exact:true}).isVisible(),true);
  await page.screenshot({animations:'disabled',path:path.join(output,'skills-catalog.png')});
@@ -180,14 +181,19 @@ function fixture(post){
  await assertMascot('violation');assert.equal(await check.isDisabled(),false,'empty selection invites a native check rather than permanently disabling the button');
  await page.evaluate(()=>window.changeFixtureSelection(false));
  const beforeCheck=await check.boundingBox();f.holdRead(true);await check.click();
- await page.getByRole('heading',{name:/^Ищу иконки/}).waitFor();assert.equal(await check.isDisabled(),true);assert.equal(await check.textContent(),'Проверить');
+ await page.waitForFunction(()=>document.querySelector('.apollo-reglyph-content')?.getAttribute('aria-busy')==='true');assert.equal(await check.isDisabled(),true);assert.equal(await check.textContent(),'Проверить');
+ await page.getByRole('heading',{name:/^Ищу иконки/}).waitFor();assert.equal(await page.locator('.apollo-reglyph-scan-progress').count(),0);assert.equal(await page.locator('.apollo-reglyph-loading-dots span').count(),3);await assertMascot('unchecked',true);
  await page.waitForFunction(()=>{const button=document.querySelector('.apollo-reglyph-workspace .apollo-skill-footer button');return button?.disabled && getComputedStyle(button).backgroundColor==='rgb(33, 33, 36)';});
  const checking=await check.evaluate(element=>{const rect=element.getBoundingClientRect(),style=getComputedStyle(element);return{width:rect.width,height:rect.height,opacity:style.opacity,background:style.backgroundColor,children:element.children.length};});
  assert.equal(checking.width,beforeCheck.width);assert.equal(checking.height,56);assert.equal(checking.opacity,'0.4');assert.equal(checking.background,'rgb(33, 33, 36)');assert.equal(checking.children,0,'there is no spinner or loading wrapper');
+ scanDelivery=new Promise(resolve=>{releaseScanDelivery=resolve;});f.holdRead(false);await page.locator('.apollo-reglyph-scan-progress').waitFor();
  await assertMascot('unchecked',true);assert.equal(await page.locator('.apollo-reglyph-assistant .apollo-mascot-gaze').evaluate(element=>getComputedStyle(element).animationName),'apollo-mascot-inspect');assert.equal(await page.locator('.apollo-reglyph-assistant .apollo-mascot-body').evaluate(element=>getComputedStyle(element).animationName),'apollo-mascot-breathe');
+ await page.locator('.apollo-reglyph-mascot .apollo-reglyph-scan-progress').waitFor();assert.equal(await page.locator('.apollo-reglyph-bubble p').count(),0);assert.equal(await page.locator('.apollo-reglyph-loading-dots span').count(),3);
+ for(const width of [800,440]){await page.setViewportSize({width,height:900});const mascot=await page.locator('.apollo-reglyph-assistant .apollo-mascot').boundingBox(),progress=await page.locator('.apollo-reglyph-scan-progress').boundingBox();assert(progress.y>=mascot.y+mascot.height);assert(progress.x>=0&&progress.x+progress.width<=width);await page.screenshot({path:path.join(output,'reglyph-progress-under-mascot-'+width+'.png'),animations:'disabled'});}
+ await page.setViewportSize({width:800,height:900});
  await page.evaluate(()=>window.notifyFixtureSelection());await page.getByRole('heading',{name:/^Ищу иконки/}).waitFor();assert.equal(await check.isDisabled(),true);
  const scanCount=sent.filter(message=>message.operation==='scan').length;await check.evaluate(element=>element.click());assert.equal(sent.filter(message=>message.operation==='scan').length,scanCount);
- await page.screenshot({animations:'disabled',path:path.join(output,'reglyph-checking-button-800.png')});f.holdRead(false);
+ await page.screenshot({animations:'disabled',path:path.join(output,'reglyph-checking-button-800.png')});releaseScanDelivery();scanDelivery=null;
  await page.getByRole('heading',{name:/Готовы к замене/}).waitFor().catch(async error=>{await page.screenshot({path:path.join(output,'failure.png')});console.error(await page.locator('dialog[open]').innerText());throw error;});assert.equal(f.swaps.length,0,'scan is read-only');
  await page.screenshot({animations:'disabled',path:path.join(output,'reglyph-preview-800.png')});
  await assertMascot('warning');assert.equal(await page.locator('.apollo-reglyph-row').count(),3);
@@ -332,7 +338,7 @@ function fixture(post){
  await page.evaluate(revision=>window.emitPlugin({type:'reglyph-event',schemaVersion:'apollo.reglyph.v1',revision,event:{type:'stale'}}),revision);
  await page.getByRole('heading',{name:'Проверим новый макет',exact:true}).waitFor();await assertMascot('unchecked');
  // A real canvas selection change while Figma is still reading must not produce idle + disabled Check.
- f.holdRead(true);await check.click();await page.getByRole('heading',{name:/^Ищу иконки/}).waitFor();
+ f.holdRead(true);await check.click();await page.waitForFunction(()=>document.querySelector('.apollo-reglyph-content')?.getAttribute('aria-busy')==='true');
  await page.evaluate(()=>window.changeFixtureSelection(true));await page.getByRole('heading',{name:/^Выделение изменилось/}).waitFor();
  assert.equal(await check.isDisabled(),true);assert.equal(await page.locator('.apollo-reglyph-content').getAttribute('aria-busy'),'true');
  assert.equal(await page.getByRole('heading',{name:'Давай обновим иконки',exact:true}).count(),0);

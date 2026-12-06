@@ -2,6 +2,7 @@
 .apollo-shared-stage.is-idle { top:calc(50% + 2px); transform:translateY(-50%); }
 .apollo-text-tool .apollo-shared-stage.is-idle { top:calc(50% - 10px); }
 .apollo-shared-stage>img { display:block; width:162px; height:166px; flex:none; }
+.apollo-shared-stage>.apollo-mascot { width:162px; height:166px; flex:none; }
 .apollo-shared-stage-copy { width:100%; }
 .apollo-shared-stage-copy>p { margin:0; color:var(--apollo-text); font-size:18px; line-height:24px; letter-spacing:-.36px; }
 .apollo-shared-stage-description { margin-top:10px; color:var(--apollo-muted); font-size:14px; line-height:20px; }

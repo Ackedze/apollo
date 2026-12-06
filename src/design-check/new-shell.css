@@ -283,15 +283,16 @@
 .apollo-overview-redesign .apollo-overview-total { flex:1; justify-content:center; padding:16px 20px; }
 .apollo-overview-redesign .apollo-overview-coverage { position:relative; }
 .apollo-overview-redesign .apollo-overview-coverage ul { padding:8px 8px 8px 24px; }
-.apollo-overview-tiles { display:flex; justify-content:center; gap:10px; }
+.apollo-overview-tiles { display:flex; align-items:center; justify-content:center; gap:10px; width:100%; min-width:0; }
 .apollo-overview-tiles + .apollo-overview-caption { margin-top:34px; }
 .apollo-overview-tile {
- display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px; flex:none;
- width:144px; height:144px; border:0; border-radius:50%; padding:12px 8px 20px;
+ display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px; flex:0 1 144px; min-width:0;
+ width:144px; height:auto; aspect-ratio:1; border:0; border-radius:50%; padding:12px 8px 20px;
  background:#ffefd9; color:#212124; font-size:16px; line-height:24px; font-weight:500; cursor:pointer;
 }
 .apollo-overview-tile[data-tone="critical"] { background:#ffe9e9; }
 .apollo-overview-tile[data-tone="neutral"] { background:#f2f3f5; }
+.apollo-overview-tile[data-tone="clean"] { background:#bce8cb; }
 @media (hover:hover) and (prefers-reduced-motion:no-preference) {
  .apollo-overview-tile { scale:1; transition:scale .16s ease-out; }
  .apollo-overview-tile:hover { scale:1.05; transition:scale .28s cubic-bezier(.22,1.3,.45,1.32); }
@@ -318,3 +319,8 @@
 .apollo-audit-results-close svg { display:block; width:20px; height:20px; }
 .apollo-audit-results-dialog > .apollo-results { padding:28px 12px 28px 28px; }
 @media (prefers-reduced-motion:reduce) { .apollo-audit-results-dialog[open] { animation:none; } }
+
+@media (max-width:600px) {
+ .apollo-overview-tile { padding:10px 6px 16px; font-size:14px; line-height:20px; }
+ .apollo-overview-tile-count { font-size:32px; line-height:40px; letter-spacing:-1.28px; }
+}

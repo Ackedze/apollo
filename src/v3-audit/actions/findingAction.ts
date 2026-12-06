@@ -4,7 +4,21 @@ import { applyVariableBindingAction } from './variableBindingAction';
 import { FindingActionRegistry } from '../remediation/findingActionRegistry';
 import { isComponentFindingAction } from '../remediation/types';
 
-export type MutationControl={assertCurrent():void;beforeWrite():void;verifyBeforeWrite?():Promise<void>};
+export type VerifiedComponentSwap={rootId:string;targetKey:string;descendantIds:ReadonlySet<string>;restored?:true};
+export type ComponentSwapPropertyDiagnostic={name:string;type:ComponentPropertyType;reason:'ambiguous-property'|'missing-property'|'binding-changed'|'value-changed'};
+export type ComponentSwapDiagnostic={reason:string;nodeId:string;fields:string[];callsite:string;properties?:ComponentSwapPropertyDiagnostic[]};
+export type ComponentSwapFailure=ComponentSwapDiagnostic&{stage:string;outcome:'blocked'|'restored'|'not-applied'|'unverified'};
+export type MutationControl={
+  assertCurrent():void;
+  beforeWrite():void;
+  verifyBeforeWrite?():Promise<void>;
+  recordComponentSwap?(swap:VerifiedComponentSwap):void;
+  startComponentSwapPhase?(stage:string):(outcome:'success'|'error')=>void;
+  recordComponentSwapFailure?(failure:ComponentSwapFailure,rollback?:ComponentSwapDiagnostic):void;
+  recordComponentSwapCheck?(event:'component-swap-bindings'|'component-swap-selection'|'component-swap-properties', details:{
+    stage:string;nodeId:string;outcome?:string;fields?:string[];pageId?:string;nodeIds?:string[];total?:number;properties?:ComponentSwapPropertyDiagnostic[];
+  }):void;
+};
 
 export interface FindingActionDependencies {
   registry: FindingActionRegistry;

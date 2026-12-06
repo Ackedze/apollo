@@ -421,7 +421,7 @@ export type ApolloTextComponentContext = {
   name: string;
   componentName: string;
   componentKey: string | null;
-  variantProperties: Record<string, string>;
+  variantProperties: Record<string, string> | null;
 };
 
 export type ApolloTextFact = {
@@ -432,6 +432,8 @@ export type ApolloTextFact = {
   documentOrder: number;
   scopeNodeId?: string;
   effectiveOpacity?: number;
+  x?: number;
+  y?: number;
   componentPath?: Array<{ nodeId: string; name: string; uniqueName: boolean }>;
 };
 
@@ -454,5 +456,6 @@ export type ApolloTextAuditReport = {
   facts: {
     texts: ApolloTextFact[];
     scopes?: ApolloTextScope[];
+    overlayScreens?: Array<{scopeNodeId:string;image:string}>;
   };
 };

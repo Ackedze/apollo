@@ -144,10 +144,12 @@ test('a fresh Design result splits from the mascot once and downloads JSON direc
   controller.setV3AuditState(ready);
   await wait();
   const tiles=animations.filter(({node})=>node.matches('.apollo-overview-tile'));
+  assert.deepEqual(Array.from(d.querySelectorAll('.apollo-overview-tile')).map(node=>node.dataset.tone),['clean','clean','attention','clean']);
   assert.deepEqual(tiles.map(({frames})=>frames[0].transform),[
    'translate3d(154px,-20px,0) scale(.96)',
    'translate3d(0px,-20px,0) scale(.96)',
    'translate3d(-154px,-20px,0) scale(.96)',
+   'translate3d(-308px,-20px,0) scale(.96)',
   ]);
   assert.ok(tiles.every(({frames})=>frames.at(-1).transform==='none'));
   assert.equal(d.querySelector('.apollo-design-diagnostics'),null);
@@ -170,7 +172,7 @@ test('a fresh Design result splits from the mascot once and downloads JSON direc
   controller.setV3AuditState({...ready,runId:'design-2'});
   await wait();
   assert.equal(animations.length,count);
-  assert.equal(d.querySelectorAll('.apollo-overview-tile').length,3);
+  assert.equal(d.querySelectorAll('.apollo-overview-tile').length,4);
 
   controller.setV3AuditState({...initial,attempts:{components:{requestId:'failed'}}});
   await wait();

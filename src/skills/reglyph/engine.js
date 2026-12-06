@@ -501,6 +501,10 @@ function createReglyphEngine({api, catalogs, detection, post, assertActive = () 
       let main;
       try { main = await mainOf(node); } catch (_) { unreadable += 1; continue; }
       if (!main || !main.key) continue;
+      if(scope.expectedKeys?.has(node.id)&&scope.expectedKeys.get(node.id)!==main.key){
+        if(targets.has(main.key))continue;
+        throw new Error('Иконки изменились после ревью. Повтори проверку в Apollo.');
+      }
       if (desktop) {
         const info = old.get(main.key);
         if (!info || nativeKeys.has(main.key)) continue;
@@ -514,10 +518,6 @@ function createReglyphEngine({api, catalogs, detection, post, assertActive = () 
           sourcePreviews.push({row, node, main});
         } catch (_) { unreadable += 1; }
         continue;
-      }
-      if(scope.expectedKeys?.has(node.id)&&scope.expectedKeys.get(node.id)!==main.key){
-        if(targets.has(main.key))continue;
-        throw new Error('Иконки изменились после ревью. Повтори проверку в Apollo.');
       }
       const protectedSlot = await insideProtectedComponent(node, mainOf, protectedParents);
       let info = old.get(main.key) || observed.get(main.key) || (protectedSlot ? knownInfo.get(main.key) : null);
@@ -873,7 +873,7 @@ function createReglyphEngine({api, catalogs, detection, post, assertActive = () 
           send('selection', {count:figma.currentPage.selection.length});
         }
       } else if (msg.type === 'review') {
-        if(isDesktop()||typeof msg.runId!=='string'||!/^[a-zA-Z0-9:_-]{1,160}$/.test(msg.runId)||!readReview)throw new Error('Результат ревью недоступен. Повтори проверку в Apollo.');
+        if(typeof msg.runId!=='string'||!/^[a-zA-Z0-9:_-]{1,160}$/.test(msg.runId)||!readReview)throw new Error('Результат ревью недоступен. Повтори проверку в Apollo.');
         const review=await readReview(msg.runId);assertActive();
         if(scenario!=='default')await activateScenario('default');else invalidate(false);
         const scope={page:review.page,roots:review.roots,scope:selectionKey(),servicePattern:review.servicePattern,reviewNodes:[],expectedKeys:new Map()};

@@ -38,7 +38,11 @@ function fixture(t,{key=legacyKey,index=getFixtureIndex,breakProperties=false,bu
   const calls=[], posts=[], imports=[], progress=[], pending=new Map();
   const page={id:'1:1',type:'PAGE',name:'Example',parent:null,children:[],explicitVariableModes:{},
     get visible(){throw TypeError('no such property visible on PAGE node');}};
-  const main=(id,key)=>({id,key,remote:true,type:'COMPONENT',name:'Example',children:[],parent:null,opacity:1});
+  const main=(id,key)=>{
+    const family=embedded.payload.components.rows[key]?.componentKey;
+    return {id,key,remote:true,type:'COMPONENT',name:'Example',children:[],opacity:1,
+      parent:family?{id:family,key:family,type:'COMPONENT_SET'}:null,variantProperties:family?{Size:'40'}:null};
+  };
   let current=main('2:1',key), focused=null, revision=1, swaps=0;
   const target=main('2:2',targetKey);
   const instance={id:'1:2',type:'INSTANCE',visible:true,parent:page,children:[],overrides:[],name:'Example',opacity:0.6,
@@ -48,7 +52,11 @@ function fixture(t,{key=legacyKey,index=getFixtureIndex,breakProperties=false,bu
     setProperties(values){if(!breakProperties)for(const [name,value] of Object.entries(values))this.componentProperties[name].value=value;},
   };
   page.children=[instance];page.selection=[instance];
+  let undo;
   const figma={fileKey:'example',currentPage:page,currentUser:null,root:{name:'Example'},editorType:'figma',mixed:Symbol('mixed'),
+    commitUndo(){undo={main:current,properties:structuredClone(instance.componentProperties)};},
+    triggerUndo(){current=undo.main;instance.componentProperties=undo.properties;},
+
     getNodeByIdAsync:async id=>page.children.find(node=>node.id===id)||null,
     importComponentByKeyAsync:async key=>{imports.push(key);return pending.get(key)|| (key===targetKey?target:current);},
     viewport:{scrollAndZoomIntoView(nodes){focused=nodes;}},variables:{getVariableCollectionByIdAsync:async()=>null},
@@ -62,7 +70,7 @@ function fixture(t,{key=legacyKey,index=getFixtureIndex,breakProperties=false,bu
   const compatibility=createCompatibilityClient({request,endpoint:'http://localhost:3001/health'});
   const controller=createDesignCheckController({auditEngine:'v3',settingCapabilities:{shellAuditEnabled:true},beforeOperation:compatibility.ensure,
     beforeAudit:kind=>kind==='texts'?compatibility.ensure():undefined,onAudit:input=>ui.start(input),onStopAudit:()=>ui.stop()});
-  let deliver,close,observeChange;
+  let deliver,close,observeChange,preload;
   const ui=createV3UiClient({request,send:message=>deliver(message),onChange:value=>{
     if(value.progress!==progress.at(-1))progress.push(value.progress);
     controller.setV3AuditState(value);
@@ -82,6 +90,7 @@ function fixture(t,{key=legacyKey,index=getFixtureIndex,breakProperties=false,bu
     const code=fs.readFileSync(path.join(__dirname,'../dist/code.js'),'utf8');
     vm.runInNewContext(code,{figma,__html__:'',TextEncoder,setTimeout,clearTimeout});
     deliver=message=>figma.ui.onmessage(message);
+    preload=()=>deliver({type:'ready'});
     close=()=>listeners.get('close')?.();
   }else{
     globalThis.figma=figma;
@@ -89,13 +98,75 @@ function fixture(t,{key=legacyKey,index=getFixtureIndex,breakProperties=false,bu
       isUnavailable:()=>false,canMutate:()=>true,onBusy(){},onMutation(){revision++;native.invalidate();}});
     deliver=message=>native.accept(message);
     observeChange=event=>native.observeChange(event);
+    preload=()=>native.preloadIndex();
     close=()=>{native.close();delete globalThis.figma;};
   }
   controller.setAuditReady(true);
   t.after(()=>{ui.close();close();controller.destroy();});
   async function run(){assert.equal(await controller.startAudit(),true);await until(()=>!ui.busy());return ui.snapshot();}
-  return {ui,controller,calls,posts,imports,progress,instance,page,run,pending,figma,observeChange,send:deliver,focused:()=>focused,swaps:()=>swaps};
+  return {ui,controller,calls,posts,imports,progress,instance,page,run,pending,figma,observeChange,preload,send:deliver,focused:()=>focused,swaps:()=>swaps};
 }
+
+for(const built of [false,true])test('Athena preload '+(built?'working bundle starts on ready':'fixture shares startup work')+' and Stop does not cancel shared preparation',async t=>{
+  let acceptIndex;
+  const h=fixture(t,{built,delivery:pathname=>{
+    assert.equal(pathname,compactPath);
+    return new Promise(resolve=>{acceptIndex=resolve;});
+  }});
+  h.preload();
+  await until(()=>!!acceptIndex);
+  assert.equal(h.ui.busy(),false);
+  assert.equal(h.posts.some(message=>message.type==='v3-audit-progress'),false);
+  assert.equal(h.posts.find(message=>message.type==='v3-audit-data-request').ownerRequestId,'athena-preload');
+  h.preload();
+  assert(await h.controller.startAudit());
+  await until(()=>h.progress.includes('Подключаем данные проверки…'));
+  assert(h.ui.stop());
+  await until(()=>!h.ui.busy());
+  assert.equal(h.ui.snapshot().lastAttempt.cancelled,true);
+  assert.equal(h.posts.some(message=>message.type==='v3-audit-data-cancel'),false);
+  assert.deepEqual(h.calls,[compactPath]);
+  assert(await h.controller.startAudit());
+  acceptIndex(Response.json(embedded));
+  await until(()=>!h.ui.busy());
+  const accepted=h.ui.snapshot();
+  assert.equal(accepted.originalPayload.athenaIndex.source,'proxy');
+  assert.equal(accepted.dataId,embedded.dataId);
+  assert.deepEqual(h.calls,[compactPath]);
+  assert.equal(h.posts.filter(message=>message.type==='v3-audit-result').length,1);
+  assert.equal((await h.run()).hasAcceptedResult,true);
+  assert.deepEqual(h.calls,[compactPath]);
+});
+
+test('Athena preload fixture keeps the existing repository fallback',async t=>{
+ const h=fixture(t,{delivery:pathname=>{
+  if(pathname===compactPath)return new Response(null,{status:404});
+  assert.equal(pathname,repositoryPath);
+  return Response.json(embedded);
+ }});
+ h.preload();
+ const result=await h.run();
+ assert.equal(result.originalPayload.athenaIndex.source,'repository');
+ assert.deepEqual(h.calls,[compactPath,repositoryPath]);
+});
+
+test('Athena preload fixture retries failed preparation through the normal audit reader',async t=>{
+ let finishWarm;
+ const h=fixture(t,{delivery:pathname=>{
+  assert.equal(pathname,compactPath);
+  if(!finishWarm)return new Promise(resolve=>{finishWarm=resolve;});
+  return Response.json(embedded);
+ }});
+ h.preload();
+ assert(await h.controller.startAudit());
+ await until(()=>h.progress.includes('Подключаем данные проверки…'));
+ finishWarm(Response.json({...embedded,dataId:'f'.repeat(64)}));
+ await until(()=>!h.ui.busy());
+ const result=h.ui.snapshot();
+ assert.equal(result.dataId,embedded.dataId);
+ assert.deepEqual(h.calls,[compactPath,compactPath]);
+ assert(result.trace.sessions.at(-1).native.events.some(event=>event.event==='data-preload-retry'));
+});
 
 test('normal button reaches the real native report with Proxy unavailable and retains focus',async t=>{
   const h=fixture(t);
@@ -844,6 +915,44 @@ test('component timing export counts overlap, failures and unfinished calls with
   assert.deepEqual(trace.componentTimings,{elapsedMs:14,finished:true,calls:{figmaGetStyleByIdAsync:{count:2,completed:2,failed:1,totalMs:17,maxMs:12}}});
 });
 
+test('the latest Corp button failure survives a full trace export after automatic recheck',async t=>{
+  const sent=[];
+  const ui=createV3UiClient({send:message=>sent.push(message)});
+  t.after(()=>ui.close());
+  const schemaVersion='apollo.v3-audit-bridge.v1';
+  const acceptCapture=requestId=>ui.accept({type:'v3-audit-result',schemaVersion,requestId,kind:'components',
+    result:{runId:requestId,dataId:embedded.dataId,mutationAvailable:true,visibleViews:{},textReport:{facts:{texts:[]}}}});
+  const check=runId=>{
+    assert.equal(ui.start({requestId:runId,uiPreferences:{pickerLabel:'Desktop'}}),true);
+    assert.equal(acceptCapture(runId),true);
+  };
+  async function refusedSwap(runId,recheckRequestId,nodeId){
+    const action=ui.action('v3-action-0');
+    const {requestId}=sent.at(-1);
+    const trace=createRunTrace({requestId,runId,kind:'components',side:'native'},()=>0);
+    trace.add('component-swap-failed',{
+      stage:'verify-overrides',reason:'readback-mismatch',nodeId,fields:['textStyleId'],outcome:'restored',
+    },true);
+    assert.equal(ui.accept({type:'v3-audit-operation-error',schemaVersion,requestId,runId,recheckRequestId,
+      code:'AUDIT_COMPONENT_SWAP_RESTORED',mutationStarted:true,trace:trace.snapshot()}),true);
+    assert.equal(await action,false);
+    assert.equal(acceptCapture(recheckRequestId),true);
+    return trace.snapshot().firstFailure;
+  }
+  check('design-check-audit-1');
+  await refusedSwap('design-check-audit-1','v3-recheck-2','old-label');
+  check('design-check-audit-2');
+  const latest=await refusedSwap('design-check-audit-2','v3-recheck-3','latest-label');
+  const exported=ui.snapshot();
+  assert.equal(exported.runId,'v3-recheck-3');
+  assert.equal(exported.operation.status,'error');
+  assert.equal(exported.trace.sessions.length,4);
+  assert.equal(exported.trace.droppedSessions,2);
+  const failures=exported.trace.sessions.flatMap(session=>session.native?.events.filter(event=>event.event==='component-swap-failed')||[]);
+  assert.deepEqual(failures,[latest]);
+  assert.equal(exported.trace.sessions.find(session=>session.native?.firstFailure?.nodeId==='latest-label').runId,'design-check-audit-2');
+});
+
 test('paint operation phase durations survive trace sanitization without exposing arguments',()=>{
   let now=10;
   const trace=createRunTrace({requestId:'operation',runId:'audit',kind:'components',side:'native'},()=>now);
@@ -873,10 +982,922 @@ for(const breakProperties of [false,true])test('exact replacement verifies key a
   const terminal=h.posts.find(message=>message.type.startsWith('v3-audit-operation-')&&message.mutationStarted);
   assert.equal(terminal.type,breakProperties?'v3-audit-operation-error':'v3-audit-operation-result');
   assert.equal(h.swaps(),1);
-  assert.equal((await h.instance.getMainComponentAsync()).key,targetKey);
-  assert.equal(h.instance.componentProperties['Label#2'].value,breakProperties?'Default label':'Example label');
+  assert.equal((await h.instance.getMainComponentAsync()).key,breakProperties?legacyKey:targetKey);
+  assert.equal(h.instance.componentProperties[breakProperties?'Label#1':'Label#2'].value,'Example label');
   assert.deepEqual(h.calls,[]);
 });
+
+
+const desktopButton={
+  sourceSet:embedded.payload.components.rows[legacyKey].componentKey,
+  targetSet:embedded.payload.components.rows[targetKey].componentKey,
+  sourceVariant:legacyKey,targetVariant:targetKey,
+};
+const mobileButton={
+  sourceSet:'be77e05594a74e4e806c355db5140bb8f045d2f0',
+  targetSet:'7fb0c8679c682f7f82c031538c1b9efef8d98f1c',
+};
+const mobileVariants={
+  regular:{sourceVariant:'54c6017303f4117ab2a309d93fa94e4cc4c6eb43',targetVariant:'0077dfd69aa050e665ab0f62b1e4c507bcc24001'},
+  iconOnly:{sourceVariant:'4b31aa9a481ef8769bec41f2d02231e9f4ae32c8',targetVariant:'63556d197203b5148e76c97d5b0f26ee819190be'},
+};
+function corpButtonFixture(h,mode,pair=desktopButton) {
+  const instance=h.instance;
+  const iconOnly=mode==='icon-only';
+  const variants={View:'Primary',Size:'56',Shape:'Rectangular',SingleIcon:iconOnly?'True':'False',DisabledState:'True'};
+  const family=key=>({id:key,type:'COMPONENT_SET',key});
+  const component=(key,name,parent=null,variantProperties=null)=>({id:key,key,name,type:'COMPONENT',parent,variantProperties,remote:true,children:[]});
+  const sourceFamily=mode==='missing-source-family'?null:family(pair.sourceSet);
+  const source=component(pair.sourceVariant,'Corp variant',sourceFamily,variants);
+  const targetVariants=mode==='wrong-target-variant'?Object.assign({},variants,{Size:'40'}):variants;
+  const target=component(pair.targetVariant,'Core variant',family(mode==='wrong-target-family'?desktopButton.targetSet:pair.targetSet),targetVariants);
+  const icons={default:component('default-glyph','diamonds'),left:component('selected-glyph','checkmark')};
+  const addon=component('normal-addon','Icon-24'), spinnerAddon=component('spinner-addon','Spinner');
+  const props=(kind,value)=>({type:kind,value});
+  const text=(name,chars,visible=true)=>({id:'text:'+name,type:'TEXT',name,characters:chars,visible,fontName:{family:'Inter',style:'Regular'}});
+  const frame=(name,children)=>({id:'frame:'+name,type:'FRAME',name,visible:true,children});
+  const nested=(kind,name,selected,componentProperties,change)=>({
+    id:kind,type:'INSTANCE',name,visible:true,children:[],componentProperties,
+    getMainComponentAsync:async()=>selected,
+    swapComponent(targetComponent) {selected=targetComponent;change?.(this,targetComponent);},
+    setProperties(values){for(const key of Object.keys(values))this.componentProperties[key].value=values[key];},
+  });
+  const glyph=selected=>nested('left:glyph',selected.name,selected,{},(node,next)=>{
+    if(mode==='lose-icon'&&next===icons.left)node.getMainComponentAsync=async()=>icons.default;
+    else node.name=next.name;
+  });
+  function spin() {
+    return nested('right:spinner','Spinner',component('spinner-24','Spinner'),{
+      Size:props('VARIANT','24'), Static:props('BOOLEAN',true), Inverted:props('BOOLEAN',false),
+    });
+  }
+  function side(name,selected,glyphChild) {
+    const child=nested('addon:'+name,name,selected,
+      {Type:props('VARIANT',selected===spinnerAddon?'Spinner':'Icon-24')},
+      (node,next)=>{node.componentProperties.Type.value=next===spinnerAddon?'Spinner':'Icon-24';
+        if(next===spinnerAddon)node.children=[spin()];});
+    child.children=glyphChild?[glyphChild]:[spin()];
+    return frame(name,[child]);
+  }
+  let main=source,swaps=0,undos=0,commits=0;
+  const label='Отправить\nплатёж', hint='Скрытое пояснение';
+  function setup(isSource) {
+    const suffix=isSource?'corp':'core';
+    const left=side('LeftAddon',addon,glyph(isSource?icons.left:icons.default));
+    const right=side('RightAddon',isSource?spinnerAddon:addon,isSource?null:glyph(icons.default));
+    instance.children=iconOnly?[left]:[left,frame('Text',[text('Label',isSource?label:'Label'),text('Hint',isSource?hint:'Hint',!isSource)]),right];
+    function parentLinks(parent) {for(const node of parent.children||[]){node.parent=parent;parentLinks(node);}}
+    parentLinks(instance);
+    instance.componentProperties={
+      ['✎ Label#'+suffix]:props('TEXT',isSource?label:'Label'),
+      ['Hint#'+suffix]:props('BOOLEAN',!isSource),
+      ['✎ Hint#'+suffix]:props('TEXT',isSource?hint:'Hint'),
+      ['LeftAddon#'+suffix]:props('BOOLEAN',true),['RightAddon#'+suffix]:props('BOOLEAN',true),
+      DisabledState:props('VARIANT','True'),SingleIcon:props('VARIANT',variants.SingleIcon),
+    };
+    if(!isSource&&mode==='ambiguous-label') {
+      delete instance.componentProperties['✎ Label#core'];
+      instance.componentProperties['✎ Label#alternate1']=props('TEXT','Label');
+      instance.componentProperties['✎ Label#alternate2']=props('TEXT','Label');
+    }
+    if(iconOnly)for(const key of Object.keys(instance.componentProperties)) {
+      if(/Label|Hint|RightAddon/.test(key))delete instance.componentProperties[key];
+    }
+  }
+  const fixed=mode==='fixed-width';
+  Object.assign(instance,{variantProperties:variants,layoutSizingHorizontal:fixed?'FIXED':'FILL',layoutSizingVertical:'HUG',width:260,height:56,
+    resize(width,height){this.width=width;this.height=height;},
+    getMainComponentAsync:async()=>main,
+    swapComponent(next){
+      if(mode==='swap-refused')throw Error('Figma swap failed before write');
+      main=next;swaps++;setup(false);
+      if(fixed){this.width=180;this.layoutSizingHorizontal='HUG';}
+      if(mode==='swap-interrupted')throw Error('Figma swap failed after write');
+    },
+    setProperties(values){
+      for(const [key,value] of Object.entries(values)) {
+        this.componentProperties[key].value=value;
+        const [visibleLabel,hiddenHint]=this.children[1].children;
+        if(key.startsWith('✎ Label#'))visibleLabel.characters=value;
+        if(key.startsWith('✎ Hint#'))hiddenHint.characters=value;
+        if(key.startsWith('Hint#'))hiddenHint.visible=value;
+      }
+    },
+  });
+  setup(true);
+  h.figma.importComponentByKeyAsync=async key=>{
+    assert.equal(key,pair.targetVariant);
+    if(mode==='missing-target')throw Error('Figma target unavailable');
+    if(mode==='change-text') {
+      instance.componentProperties['✎ Label#corp'].value='Ручная правка';
+      instance.children[1].children[0].characters='Ручная правка';
+    }
+    return target;
+  };
+  h.figma.commitUndo=()=>{commits++;};
+  h.figma.triggerUndo=()=>{undos++;main=source;setup(true);};
+  const read=async()=>{
+    const [left,content,right]=instance.children;
+    return {key:(await instance.getMainComponentAsync()).key, label:content?.children[0].characters,
+      hint:content?.children[1].characters,hintVisible:content?.children[1].visible,
+      glyph:(await left.children[0].children[0].getMainComponentAsync()).key,
+      spinner:right?.children[0].componentProperties.Type.value,
+      disabled:instance.componentProperties.DisabledState.value,layout:instance.layoutSizingHorizontal,width:instance.width};
+  };
+  return {source,target,read,stats:()=>({swaps,undos,commits})};
+}
+
+for (const mode of ['late reset','persistent reset','equivalent icon ID','compiled late reset']) {
+  test('Corp Button verifies nested component properties after restoring paint: '+mode,async t=>{
+    const h=mode==='compiled late reset'?fixture(t,{built:true,delivery:()=>Response.json(embedded)}):fixture(t);
+    const pair=corpButtonFixture(h,'keep');
+    const addon=()=>h.instance.children[0].children[0];
+    const equivalent=mode==='equivalent icon ID';
+    const key=equivalent?'Icon#addon':'Custom label#addon';
+    const type=equivalent?'INSTANCE_SWAP':'TEXT';
+    const sourceValue=equivalent?'2:104':'Private nested label';
+    const coreValue=equivalent?'2:105':'Default nested label';
+    const manual={type:'VARIABLE_ALIAS',id:'manual-nested-color'};
+    const core={type:'VARIABLE_ALIAS',id:'core-default-color'};
+    let writes=0;
+    function setAddonProperty(value) {
+      addon().componentProperties[key]={type,value};
+      const write=addon().setProperties;
+      addon().setProperties=function(updates){
+        writes++;
+        if(mode==='persistent reset'&&writes===2)return;
+        write.call(this,updates);
+      };
+    }
+    setAddonProperty(sourceValue);
+    if(equivalent){
+      const lookup=h.figma.getNodeByIdAsync;
+      h.figma.getNodeByIdAsync=async id=>[sourceValue,coreValue].includes(id)
+        ? {id,type:'COMPONENT',key:'same-published-icon-key'} : lookup(id);
+    }else{
+      pair.target.boundVariables={fills:[core]};
+      h.instance.boundVariables={fills:[manual]};
+      h.instance.overrides=[{id:h.instance.id,overriddenFields:['boundVariables']}];
+      h.figma.variables.getVariableByIdAsync=async id=>({id});
+      h.figma.variables.setBoundVariableForPaint=(paint,field,variable)=>({...paint,boundVariables:{[field]:{...manual,id:variable.id}}});
+      Object.defineProperty(h.instance,'fills',{get(){
+        return [{type:'SOLID',color:{r:0,g:0,b:0},boundVariables:{color:this.boundVariables.fills[0]}}];
+      },set(paints){
+        this.boundVariables.fills=[paints[0].boundVariables.color];
+        addon().componentProperties[key].value=coreValue;
+      }});
+    }
+    const swap=h.instance.swapComponent;
+    h.instance.swapComponent=function(target){
+      swap.call(this,target);
+      setAddonProperty(coreValue);
+      if(!equivalent)this.boundVariables={fills:[core]};
+    };
+    const undo=h.figma.triggerUndo;
+    h.figma.triggerUndo=()=>{
+      undo();
+      setAddonProperty(sourceValue);
+      if(!equivalent)h.instance.boundVariables={fills:[manual]};
+    };
+    const before=await pair.read(), result=await h.run();
+    const action=result.originalPayload.visibleViews.themization.find(item=>item.nodeId===h.instance.id).actions[0];
+    const failed=mode==='persistent reset';
+    assert.equal(await h.ui.action(action.id),!failed);
+    await until(()=>!h.ui.busy());
+    assert.deepEqual(await pair.read(),{...before,key:failed?legacyKey:targetKey});
+    assert.equal(addon().componentProperties[key].value,equivalent?coreValue:sourceValue);
+    assert.equal(writes,equivalent?0:2);
+    const attempt=h.ui.snapshot().trace.sessions.find(item=>item.requestId!==item.runId);
+    const events=attempt.native.events;
+    assert.doesNotMatch(JSON.stringify(events),/Private nested label|Default nested label|same-published-icon-key/);
+    if(!equivalent){
+      const properties=[{name:'Custom label',type:'TEXT',reason:'value-changed'}];
+      assert(events.some(event=>event.event==='component-swap-properties'&&event.outcome==='write-retried'));
+      if(failed){
+        const failure=events.find(event=>event.event==='component-swap-failed');
+        assert.equal(failure.nodeId,addon().id);
+        assert.equal(failure.outcome,'restored');
+        assert.deepEqual(failure.properties,properties);
+      }else{
+        assert.deepEqual(events.find(event=>event.event==='component-swap-properties').properties,properties);
+      }
+    }
+  });
+}
+
+for (const mode of ['core defaults','manual binding','manual solid paint','manual binding equal to default','unbound property','edited before write','undo selection','new selection','empty selection']) {
+  test('Corp Button bindings and selection preserve '+mode,async t=>{
+    const h=fixture(t),pair=corpButtonFixture(h,'keep');
+    const alias=id=>({type:'VARIABLE_ALIAS',id});
+    const corp=alias('corp-default-private'),core=alias('core-default-private'),manual=alias('manual-binding-private');
+    const manualPaint=mode==='manual solid paint', manualScalar=mode==='manual binding', unbound=mode==='unbound property';
+    const aggregateOverride=mode==='manual binding equal to default';
+    const rollback=['undo selection','new selection','empty selection'].includes(mode);
+    pair.source.boundVariables={fills:[corp],opacity:corp};
+    pair.target.boundVariables={fills:[core],opacity:core};
+    const originalBindings={fills:[manualPaint?manual:corp],opacity:manualScalar?manual:corp};
+    if(unbound)delete originalBindings.opacity;
+    if(rollback)originalBindings.effects=[manual];
+    h.instance.overrides=mode==='core defaults'?[]:[{id:h.instance.id,overriddenFields:['boundVariables']}];
+    h.instance.boundVariables=originalBindings;
+    const branch=binding=>[{type:'FRAME',name:'Text',children:[{type:'TEXT',name:'Label',boundVariables:{fills:[binding]}}]}];
+    pair.source.children=branch(corp);
+    pair.target.children=branch(core);
+    const setLabelBinding=binding=>{
+      const label=h.instance.children[1].children[0];
+      label.boundVariables={fills:[binding]};
+    };
+    setLabelBinding(corp);
+    let paintWrites=0,nodeWrites=0;
+    h.figma.variables.getVariableByIdAsync=async id=>({id});
+    h.figma.variables.setBoundVariableForPaint=(paint,field,variable)=>Object.assign({},paint,{boundVariables:{[field]:alias(variable.id)}});
+    Object.defineProperty(h.instance,'fills',{get(){
+      return [{type:'SOLID',color:{r:0,g:0,b:0},boundVariables:{color:this.boundVariables.fills[0]}}];
+    },set(paints){paintWrites++;this.boundVariables.fills=[paints[0].boundVariables.color];}});
+    h.instance.setBoundVariable=function(field,variable){
+      nodeWrites++;
+      if(variable)this.boundVariables[field]=alias(variable.id);
+      else delete this.boundVariables[field];
+    };
+    const swap=h.instance.swapComponent;
+    h.instance.swapComponent=function(target){
+      swap.call(this,target);
+      this.boundVariables={opacity:{id:core.id,type:core.type},fills:[core]};
+      setLabelBinding(core);
+    };
+    const resolver=h.figma.getNodeByIdAsync;
+    const jumped={id:'5:7',type:'FRAME',parent:h.page};
+    const userChoice={id:'5:8',type:'FRAME',parent:h.page};
+    const selectedBeforeUndo=mode==='empty selection'?[]:mode==='undo selection'?[h.instance,userChoice]:[h.instance];
+    const undo=h.figma.triggerUndo;
+    h.figma.triggerUndo=()=>{
+      undo();
+      h.instance.boundVariables=originalBindings;
+      setLabelBinding(corp);
+      h.page.selection=[jumped];
+    };
+    let readsAfterUndo=0;
+    h.figma.getNodeByIdAsync=async id=>{
+      if(mode==='new selection'&&pair.stats().undos&&id===h.instance.id&&++readsAfterUndo===2)h.page.selection=[userChoice];
+      return id===userChoice.id?userChoice:resolver(id);
+    };
+    const importCore=h.figma.importComponentByKeyAsync;
+    let readyToReplace=false;
+    h.figma.importComponentByKeyAsync=async key=>{
+      if(readyToReplace&&mode==='edited before write')h.instance.boundVariables=Object.assign({},originalBindings,{opacity:manual});
+      return importCore(key);
+    };
+    const before=await pair.read();
+    const captured=await h.run();
+    h.page.selection=selectedBeforeUndo;
+    const action=captured.originalPayload.visibleViews.themization.find(item=>item.nodeId===h.instance.id).actions[0];
+    const blocked=mode==='edited before write';
+    readyToReplace=true;
+    assert.equal(await h.ui.action(action.id),!rollback&&!blocked);
+    await until(()=>!h.ui.busy());
+    const result=h.ui.snapshot();
+    const attempt=result.trace.sessions.find(item=>item.requestId!==item.runId);
+    const events=attempt.native.events;
+    const selection=events.filter(event=>event.event==='component-swap-selection');
+    assert.doesNotMatch(JSON.stringify(events),/default-private|binding-private/);
+    if(blocked){
+      assert.deepEqual(pair.stats(),{swaps:0,undos:0,commits:0});
+      const diagnostic=events.find(event=>event.event==='component-swap-failed');
+      assert(diagnostic);
+      assert.equal(diagnostic.stage,'verify-source');
+      assert(events.some(event=>(event.fields||[]).includes('boundVariables')));
+      return;
+    }
+    if(rollback){
+      assert.deepEqual(await pair.read(),before);
+      assert.equal(pair.stats().undos,1);
+      assert.equal(attempt.native.firstFailure.stage,'verify-overrides');
+      assert.deepEqual(attempt.native.firstFailure.fields,['boundVariables','effects']);
+      assert.deepEqual(selection.map(event=>event.stage),['before-swap','before-undo','after-undo','finish-undo-selection']);
+      assert.deepEqual(selection[1].nodeIds,selectedBeforeUndo.map(node=>node.id));
+      assert.deepEqual(selection[2].nodeIds,[jumped.id]);
+      const finalSelection=mode==='new selection'?[userChoice]:selectedBeforeUndo;
+      assert.deepEqual(h.page.selection,finalSelection);
+      assert.deepEqual(selection[3].nodeIds,finalSelection.map(node=>node.id));
+      assert.equal(selection[3].outcome,mode==='new selection'?'new-selection':'restored');
+      assert.equal(h.focused(),null);
+      return;
+    }
+    assert.deepEqual(await pair.read(),Object.assign({},before,{key:targetKey}));
+    assert.deepEqual(h.instance.boundVariables.fills,[manualPaint?manual:aggregateOverride?corp:core]);
+    assert.deepEqual(h.instance.boundVariables.opacity,unbound?undefined:manualScalar?manual:aggregateOverride?corp:core);
+    assert.deepEqual(h.instance.children[1].children[0].boundVariables.fills,[core]);
+    assert.equal(nodeWrites,manualScalar||unbound||aggregateOverride?1:0);
+    assert.equal(paintWrites,manualPaint||aggregateOverride?1:0);
+    assert(events.some(event=>event.event==='component-swap-bindings'&&event.outcome==='core-default'));
+    assert.deepEqual(h.page.selection,[h.instance]);
+  });
+}
+
+for (const scenario of ['Input value and error','PureCell two rows and a custom nested variant','PureCell unmapped nested variant']) {
+  test('Corp migration '+scenario,async t=>{
+    const cell=scenario.startsWith('PureCell');
+    const missing=scenario.includes('unmapped');
+    const family=cell?'PureCell':'Input';
+    const variants=cell?{GraphicsSide:'Left'}:{Size:'56',FilledState:'True',ErrorState:'True',ActiveState:'True',DisabledState:'False',OuterLabel:'True'};
+    const payload=structuredClone(embedded.payload);
+    const from=payload.components.rows[legacyKey].componentKey,to=payload.components.rows[targetKey].componentKey;
+    const rows=payload.components.rows;
+    rows[from].name=(cell?'[D][Corporate] ':'[M][AO] ')+family;
+    rows[to].name=(cell?'[D] ':'[M] ')+family;
+    payload.theming.pairs[0].state='verified-migration-v1';
+    if(!cell)payload.theming.pairs[0].platform='MobileWeb';
+    const parent=key=>({key,type:'COMPONENT_SET'});
+    const comp=(key,layout,group)=>({key,id:key,type:'COMPONENT',name:key,remote:true,children:[],variantProperties:layout,parent:parent(group)});
+    const old=comp(legacyKey,variants,from),core=comp(targetKey,variants,to);
+    const movedKeys=[];
+    function part(pos,oldType,newType,altType) {
+      const prefix=String(pos);
+      const oldFamily=prefix+'a',newFamily=prefix+'b';
+      const old=comp(prefix+'c',{Type:oldType},oldFamily);
+      const core=comp(prefix+'d',{Type:newType},newFamily);
+      const alt=comp(prefix+'e',{Type:'Text 13'},oldFamily);
+      const altTarget=comp(prefix+'f',{Type:altType},newFamily);
+      const text=(id,value)=>({id,type:'TEXT',name:'Text',children:[],visible:true,characters:value,fontName:{family:'Inter',style:'Regular'}});
+      for(const definition of [old,core,alt,altTarget])definition.children=[text(definition.key+'-definition','Библиотечное значение')];
+      function instance(name,main,value) {
+        const instance={id:'1:'+(20+pos),type:'INSTANCE',visible:true,name,children:[text('1:'+(30+pos),value)],
+          getMainComponentAsync:async()=>main,
+          get componentProperties(){return {Type:{type:'VARIANT',value:main.variantProperties.Type}};},
+          swapComponent(next){movedKeys.push(next.key);main=next;this.children[0].characters='Библиотечное значение';},
+        };
+        return instance;
+      }
+      const row=Object.assign({},rows[to],{role:'part'});
+      rows[oldFamily]=Object.assign({},row,{status:'scheduled'});
+      rows[newFamily]=row;
+      for(const c of [old,core,alt,altTarget])rows[c.key]={type:'variant',componentKey:c.parent.key};
+      return {old,core,alt,altTarget,instance};
+    }
+    const left=part(2,cell?'Text 16':'Normal',cell?'Title 16-20':'Normal','Subtitle 13-16');
+    const right=part(3,cell?'Text 14':'Error',cell?'Subvalue 14-20':'Error','Subvalue 13-16');
+    if(cell)payload.theming.pairs[0].nested=Object.assign({[left.old.key]:left.core.key,[right.old.key]:right.core.key},
+      missing?{}:{[right.alt.key]:right.altTarget.key});
+    const h=fixture(t,{index:()=>createOfflineAuditIndex(payload,embedded.dataId)});
+    const texts=cell?['Первая строка','Вторая строка']:['Введённое значение','Текст ошибки'];
+    const names=cell?['RowTitle','RowValue']:['Value','ErrorMessage'];
+    const createRows=(type,values,override=false)=>[left,right].map((p,i)=>{
+      const main=override&&i===1?p.alt:p[type];
+      const child=p.instance(names[i],main,values[i]);
+      return cell?{id:'1:'+(40+i),type:'FRAME',name:'Row',visible:true,children:[child]}:child;
+    });
+    old.children=createRows('old',['Библиотечное значение','Библиотечное значение']);
+    core.children=createRows('core',['Библиотечное значение','Библиотечное значение']);
+    let current=old,swaps=0;
+    function fill(main,values,override=false){
+      h.instance.children=createRows(main,values,override);
+      const parents=(parent)=>{for(const child of parent.children||[]){child.parent=parent; parents(child);}};
+      parents(h.instance);
+    }
+    Object.assign(h.instance,{getMainComponentAsync:async()=>current,componentProperties:{},
+      swapComponent(target){swaps++;current=target;fill('core',['Библиотечное значение','Библиотечное значение']);}});
+    h.figma.importComponentByKeyAsync=async key=>{
+      if(key===targetKey)return core;
+      assert.equal(key,right.altTarget.key);
+      return right.altTarget;
+    };
+    h.figma.loadFontAsync=async()=>{};
+    h.figma.commitUndo=()=>{};
+    h.figma.triggerUndo=()=>{current=old;fill('old',texts,cell);};
+    fill('old',texts,cell);
+    if(!cell)assert(h.controller.updateSetting('pickerLabel','MobileWeb'));
+    const audit=await h.run();
+    assert(audit.originalPayload.visibleViews.themization[0],audit.lastAttempt?.error);
+    const action=audit.originalPayload.visibleViews.themization[0].actions[0];
+    assert.equal(await h.ui.action(action.id),!missing,JSON.stringify(h.posts.findLast(x=>x.trace?.firstFailure)?.trace.firstFailure));
+    await until(()=>!h.ui.busy());
+    if(missing)assert.equal(h.ui.snapshot().operation.message,'Для части настроек компонента нет подтверждённой замены в Core.');
+    assert.equal(swaps,missing?0:1);
+    assert.equal(current,missing?old:core);
+    const visibleParts=h.instance.children.map(n=>cell?n.children[0]:n);
+    assert.deepEqual(visibleParts.map(n=>n.children[0].characters),texts);
+    assert.deepEqual(await Promise.all(visibleParts.map(n=>n.getMainComponentAsync())),
+      missing?[left.old,right.alt]:[left.core,cell?right.altTarget:right.core]);
+    assert.deepEqual(movedKeys,cell&&!missing?[right.altTarget.key]:[]);
+  });
+}
+
+const buttonSuccessCases = ['keep','icon-only','fixed-width'];
+const buttonRollbackCases = ['lose-icon','ambiguous-label','swap-interrupted'];
+const buttonNoWriteCases = ['change-text','swap-refused','missing-target','wrong-target-variant','missing-source-family'];
+for (const mode of [...buttonSuccessCases,...buttonRollbackCases,...buttonNoWriteCases]) {
+  test('Corp Button card '+mode+' preserves or restores the original settings',async t=>{
+    const h=fixture(t), pairing=corpButtonFixture(h,mode);
+    const before=await pairing.read(), result=await h.run();
+    assert(result.hasAcceptedResult,result.lastAttempt?.error);
+    const action=result.originalPayload.visibleViews.themization.find(row=>row.nodeId===h.instance.id).actions.find(item=>item.label==='Заменить');
+    assert(action);
+    const success=buttonSuccessCases.includes(mode);
+    assert.equal(await h.ui.action(action.id),success);
+    await until(()=>!h.ui.busy());
+    const state=await pairing.read();
+    assert.deepEqual(state,Object.assign({},before,
+      success?{key:targetKey}:mode==='change-text'?{label:'Ручная правка'}:{}));
+    assert.deepEqual(pairing.stats(),success?{swaps:1,undos:0,commits:2}:
+      buttonRollbackCases.includes(mode)?{swaps:1,undos:1,commits:1}:{swaps:0,undos:0,commits:mode==='swap-refused'?1:0});
+    const attempt=h.ui.snapshot().trace.sessions.find(session=>session.requestId!==session.runId);
+    if(mode==='keep'){
+      const phaseNames=attempt.native.events.filter(event=>event.event==='operation-phase-end').map(event=>event.stage);
+      assert.deepEqual(phaseNames,['read-source','import-target','verify-target','verify-source','plan-overrides','prepare-undo','swap-component','restore-overrides','verify-overrides','commit-swap']);
+    }
+    const expected={
+      'missing-target':['import-target','import-component','native-refused',[],'blocked'],
+      'wrong-target-variant':['verify-target','verify-target','target-mismatch',['mainComponent'],'blocked'],
+      'ambiguous-label':['restore-overrides','match-component-property','ambiguous-property',['componentProperties'],'restored'],
+      'swap-refused':['swap-component','swap-component','native-write-failed',['mainComponent'],'not-applied'],
+      'swap-interrupted':['swap-component','swap-component','native-write-failed',['mainComponent'],'restored'],
+    }[mode];
+    if(expected){
+      const failure=attempt.native.events.find(event=>event.event==='component-swap-failed');
+      assert(failure,'the exported operation must identify the failed step');
+      assert.deepEqual([failure.stage,failure.callsite,failure.reason,failure.fields,failure.outcome],expected);
+      assert.equal(failure.nodeId,h.instance.id);
+      assert.deepEqual(attempt.native.firstFailure,failure);
+      assert.doesNotMatch(JSON.stringify(attempt.native),/Figma target unavailable|Figma swap failed|Скрытое пояснение/);
+    }
+    assert.deepEqual(h.calls,[]);
+  });
+}
+
+test('compiled Corp Button reports the failed method after restoring the original',async t=>{
+ const h=fixture(t,{built:true,delivery:pathname=>{
+  assert.equal(pathname,compactPath);
+  return Response.json(embedded);
+ }});
+ const pair=corpButtonFixture(h,'ambiguous-label');
+ const result=await h.run();
+ const row=result.originalPayload.visibleViews.themization.find(item=>item.nodeId===h.instance.id);
+ assert.equal(await h.ui.action(row.actions[0].id),false);
+ await until(()=>!h.ui.busy());
+ assert.equal((await pair.read()).key,legacyKey);
+ const native=h.ui.snapshot().trace.sessions.find(session=>session.requestId!==session.runId).native;
+ assert.equal(native.firstFailure.callsite,'match-component-property');
+ assert.equal(native.firstFailure.reason,'ambiguous-property');
+ assert(native.events.some(event=>event.event==='operation-phase-end'&&event.stage==='verify-rollback'&&event.outcome==='success'));
+});
+
+function mobileButtonIndex(pair,iconOnly){
+  const payload=structuredClone(embedded.payload);
+  const original=payload.theming.pairs[0];
+  const rows=payload.components.rows;
+  const properties={View:'Primary',Size:'56',Shape:'Rectangular',SingleIcon:iconOnly?'True':'False',DisabledState:'True'};
+  const name=Object.entries(properties).map(([key,value])=>key+'='+value).join(', ');
+  rows[pair.sourceSet]=Object.assign({},rows[original.sourceKey],{name:'[M][Corporate] Button',platforms:['MobileWeb']});
+  rows[pair.targetSet]=Object.assign({},rows[original.targetKey],{name:'[M] Button',platforms:['MobileWeb']});
+  rows[pair.sourceVariant]={type:'variant',name,componentKey:pair.sourceSet};
+  rows[pair.targetVariant]={type:'variant',name,componentKey:pair.targetSet};
+  payload.theming.pairs.push({sourceKey:pair.sourceSet,targetKey:pair.targetSet,platform:'MobileWeb',state:'verified-family',
+    mapped:{[pair.sourceVariant]:{targetKey:pair.targetVariant,properties}}});
+  return createOfflineAuditIndex(payload,embedded.dataId);
+}
+
+test('an exact unpaired FilterTag variant reaches its card from the offline audit',async t=>{
+  const payload=structuredClone(embedded.payload);
+  const variant=payload.components.rows[legacyKey];
+  payload.components.rows[variant.componentKey].name='[D][Corporate] FilterTag';
+  variant.name='View=❌ Outlined, Size=48, Shape=Rectangular, SelectedState=False, DisabledState=False, ClearButton=False';
+  payload.theming.pairs=[];
+  const index=createOfflineAuditIndex(payload,embedded.dataId);
+  const h=fixture(t,{index:()=>index});
+  const result=await h.run();
+  assert(result.hasAcceptedResult,result.lastAttempt?.error);
+  const card=buildV3Groups(result.originalPayload,{pickerLabel:'Desktop'}).baseCategories
+    .find(category=>category.id==='corporateComponents').entries[0];
+  assert.equal(card.displayName,'[D][Corporate] FilterTag');
+  assert.equal(card.item.filterTagVariant.View,'❌ Outlined');
+  assert.match(card.messages[0],/^Вариант Outlined · размер 48/);
+  assert.equal(card.messages[1],'У Outlined нет прямой пары в Core.');
+  assert.deepEqual(card.actions,[]);
+});
+
+for(const mode of ['filled','muted','changed-target']){
+  test('manual FilterTag replacement uses the chosen Core key '+mode,async t=>{
+    const payload=structuredClone(embedded.payload);
+    const rows=payload.components.rows;
+    const legacy=rows[legacyKey];
+    const sourceFamily=legacy.componentKey;
+    const view={Size:'48',Shape:'Rectangular',SelectedState:'False',DisabledState:'False',ClearButton:'False'};
+    const name=properties=>Object.entries(properties).map(([key,value])=>key+'='+value).join(', ');
+    Object.assign(rows[sourceFamily],{name:'[M][Corporate] FilterTag',library:'Web _ Core',platforms:['MobileWeb']});
+    legacy.name=name(Object.assign({View:'❌ Outlined'},view));
+    payload.theming.pairs=[];
+    const targets={};
+    for(const [kind,style] of [['filled','Filled'],['muted','Muted']]){
+      const family=kind+'-family',key=kind+'-variant';
+      const properties=Object.assign({},view,{ClearButton:kind==='muted'?'True':'False'});
+      rows[family]=Object.assign({},rows[sourceFamily],{name:'[M] FilterTag_'+style,status:'active'});
+      rows[key]={type:'variant',name:name(properties),componentKey:family};
+      targets[kind]={id:key,key,type:'COMPONENT',children:[],variantProperties:properties,
+        parent:{key:family,type:'COMPONENT_SET',componentPropertyDefinitions:{'Label#2':{type:'TEXT',defaultValue:'Default label'}}}};
+    }
+    const index=createOfflineAuditIndex(payload,embedded.dataId);
+    const h=fixture(t,{index:()=>index});
+    const main=await h.instance.getMainComponentAsync();
+    main.parent.componentPropertyDefinitions={'Label#1':{type:'TEXT',defaultValue:'Default label'}};
+    Object.assign(main,{variantProperties:Object.assign({View:'❌ Outlined'},view)});
+    for(const target of Object.values(targets))h.pending.set(target.key,target);
+    const result=await h.run();
+    assert(result.hasAcceptedResult,result.lastAttempt?.error);
+    const card=buildV3Groups(result.originalPayload,{pickerLabel:'Desktop'}).baseCategories
+      .find(category=>category.id==='corporateComponents').entries[0];
+    assert.deepEqual(card.actions.map(action=>[action.kind,action.targetName]),[
+      ['choose-component','[M] FilterTag_Filled'],['choose-component','[M] FilterTag_Muted'],
+    ]);
+    assert(card.messages.includes('[M] FilterTag_Muted · кнопка очистки — вкл.'));
+    assert.equal(h.swaps(),0);
+    const useMuted=mode!=='filled';
+    if(mode==='changed-target')targets.muted.variantProperties.ClearButton='False';
+    assert.equal(await h.ui.action(card.actions[Number(useMuted)].id),mode!=='changed-target');
+    await until(()=>!h.ui.busy());
+    assert.equal(h.swaps(),mode==='changed-target'?0:1);
+    const final=await h.instance.getMainComponentAsync();
+    assert.equal(final.key,mode==='changed-target'?legacyKey:targets[mode].key);
+    assert.equal(Object.values(h.instance.componentProperties)[0].value,'Example label');
+  });
+}
+
+for(const mode of ['fixed-width','icon-only','lose-icon','wrong-target-family','desktop-audit']){
+  test('MobileWeb Corp Button card '+mode,async t=>{
+    const iconOnly=mode==='icon-only';
+    const pair=Object.assign({},mobileButton,iconOnly?mobileVariants.iconOnly:mobileVariants.regular);
+    const index=mobileButtonIndex(pair,iconOnly);
+    let loads=0;
+    const h=fixture(t,{key:pair.sourceVariant,index(){
+      if(++loads===2&&mode==='fixed-width'){
+        h.observeChange({nodeChanges:[
+          {id:h.instance.id,node:h.instance,type:'PROPERTY_CHANGE',properties:['mainComponent','width','height']},
+          {id:'I'+h.instance.id+';57:321',type:'PROPERTY_CHANGE',properties:['componentProperties']},
+        ]});
+      }
+      return index;
+    }});
+    const button=corpButtonFixture(h,mode,pair);
+    if(mode!=='desktop-audit')assert(h.controller.updateSetting('pickerLabel','MobileWeb'));
+    h.instance.name='Corporate';
+    const before=await button.read(), result=await h.run();
+    assert(result.hasAcceptedResult,result.lastAttempt?.error);
+    const finding=result.originalPayload.visibleViews.themization.find(row=>row.nodeId===h.instance.id);
+    assert.equal(finding.recommendation,'[M] Button');
+    assert.equal(finding.name,'[M][Corporate] Button');
+    assert.equal(finding.replacementComponentKey,pair.targetVariant);
+    const action=finding.actions.find(item=>item.label==='Заменить');
+    const success=mode==='fixed-width'||iconOnly||mode==='desktop-audit';
+    assert.equal(await h.ui.action(action.id),success);
+    await until(()=>!h.ui.busy());
+    assert.deepEqual(await button.read(),Object.assign({},before,success?{key:pair.targetVariant}:{}));
+    assert.deepEqual(button.stats(),success?{swaps:1,undos:0,commits:2}:
+      mode==='lose-icon'?{swaps:1,undos:1,commits:1}:{swaps:0,undos:0,commits:0});
+    if(mode==='fixed-width'){
+      const recheck=h.ui.snapshot();
+      assert.equal(recheck.sourceChange?.reason,'swap-branch-unobserved');
+      assert(recheck.originalPayload.mutationAvailable);
+    }
+    assert.deepEqual(h.calls,[]);
+  });
+}
+
+for(const paired of [true,false])test('multi-property rendered swap events '+(paired?'leave the other Corporate card actionable':'require a root swap event'),async t=>{
+  let captures=0;
+  const h=fixture(t,{index(){
+    if(++captures===2){
+      const prefix='I'+h.instance.id+';';
+      const changes=[
+        {type:'PROPERTY_CHANGE',node:h.instance,id:h.instance.id,properties:['mainComponent','name','width','height','componentProperties']},
+        {type:'PROPERTY_CHANGE',id:prefix+'34461:40382',properties:['name','width','height']},
+        {type:'PROPERTY_CHANGE',id:prefix+'34461:40381',properties:['name','componentProperties']},
+      ];
+      h.observeChange({nodeChanges:paired?changes:changes.slice(1)});
+    }
+    return getFixtureIndex();
+  }});
+  Object.assign(h.instance,{width:260,height:56});
+  let siblingMain=await h.instance.getMainComponentAsync();
+  const sibling=Object.assign({},h.instance,{
+    id:'3:1', getMainComponentAsync:async()=>siblingMain,
+    swapComponent(next){
+      siblingMain=next;
+      this.componentProperties={'Label#2':{type:'TEXT',value:'Core default'}};
+    },
+  });
+  h.page.children.push(sibling);
+  h.page.selection.push(sibling);
+  const action=(snapshot,id)=>snapshot.originalPayload.visibleViews.themization.find(row=>row.nodeId===id).actions[0].id;
+  const before=await h.run();
+  assert(await h.ui.action(action(before,h.instance.id)));
+  await until(()=>!h.ui.busy());
+  const recheck=h.ui.snapshot();
+  assert.equal(recheck.sourceChange?.reason,paired?'swap-branch-unobserved':'outside-observation');
+  assert.equal(recheck.originalPayload.mutationAvailable,paired);
+  assert.equal(await h.ui.action(action(recheck,sibling.id)),paired);
+  if(paired)await until(()=>!h.ui.busy());
+  assert.equal(siblingMain.key,paired?targetKey:legacyKey);
+  assert.equal(Object.values(sibling.componentProperties)[0].value,'Example label');
+});
+
+for(const scenario of ['owned','unpaired','foreign','topology'])test('four consecutive Corporate swaps check the text notification: '+scenario,async t=>{
+  let captures=0;
+  const roots=[];
+  const h=fixture(t,{index(){
+    const root=roots[++captures-2];
+    if(root&&captures<=4){
+      const prefix='I'+root.id+';';
+      const changes=[
+        {type:'PROPERTY_CHANGE',node:root,id:root.id,properties:['mainComponent','name']},
+        {type:'PROPERTY_CHANGE',id:prefix+'9:1395;34461:40382',properties:['name','width','height']},
+      ];
+      if(captures===4){
+        const textId=prefix+'9:1396;3:4268';
+        if(scenario==='unpaired')changes.shift();
+        const fields=scenario==='topology'?['children']:['characters','styledTextSegments'];
+        const foreign=scenario==='foreign'?{id:textId,type:'TEXT',parent:roots[3]}:undefined;
+        changes.push({type:'PROPERTY_CHANGE',id:textId,node:foreign,properties:fields});
+        const text=root.children[0];
+        changes.push({type:'PROPERTY_CHANGE',id:text.id,node:text,properties:['characters','styledTextSegments']});
+      }
+      h.observeChange({nodeChanges:changes});
+    }
+    return getFixtureIndex();
+  }});
+  Object.assign(h.instance,{width:260,height:56});
+  const legacy=await h.instance.getMainComponentAsync();
+  roots.push(h.instance);
+  for(let i=1;i<4;i++){
+    let main=legacy;
+    const node=Object.assign({},h.instance,{id:'3:'+i,children:[],getMainComponentAsync:async()=>main,
+      swapComponent(next){main=next;this.componentProperties={'Label#2':{type:'TEXT',value:'Core default'}};}
+    });
+    roots.push(node);h.page.children.push(node);h.page.selection.push(node);
+  }
+  roots[2].children.push({id:'I'+roots[2].id+';3:4269',type:'TEXT',name:'Label',characters:'Confirmed label',
+    visible:true,parent:roots[2],fontName:{family:'Inter',style:'Regular'}});
+  const action=(snapshot,id)=>snapshot.originalPayload.visibleViews.themization.find(row=>row.nodeId===id).actions[0].id;
+  let result=await h.run();
+  for(const node of roots.slice(0,3)){
+    assert(await h.ui.action(action(result,node.id)));
+    await until(()=>!h.ui.busy());
+    result=h.ui.snapshot();
+    assert.equal((await node.getMainComponentAsync()).key,targetKey);
+  }
+  const canContinue=scenario==='owned';
+  assert.equal(result.sourceChange?.reason,canContinue?'swap-branch-unobserved':'outside-observation');
+  assert.equal(result.originalPayload.mutationAvailable,canContinue);
+  assert.equal(await h.ui.action(action(result,roots[3].id)),canContinue);
+  if(canContinue)await until(()=>!h.ui.busy());
+  assert.equal((await roots[3].getMainComponentAsync()).key,canContinue?targetKey:legacyKey);
+  assert.equal(roots[2].children[0].characters,'Confirmed label');
+});
+
+for(const scenario of [
+  'late swap notification','new notification during verification','removed swap descendant',
+  'transient swap descendant','unlinked transient descendant','unproven branch','unpaired rendered descendant','page edit before write',
+]){
+  test('Corp Button recheck handles '+scenario,async t=>{
+    let indexCalls=0,notified=false,reads=0;
+    const swapBranch=['removed swap descendant','transient swap descendant','unlinked transient descendant','page edit before write'].includes(scenario);
+    const unproven=['unproven branch','unpaired rendered descendant'].includes(scenario);
+    const h=fixture(t,{index(){
+      if(++indexCalls===2){
+        notified=true;
+        const [left,,right]=h.instance.children;
+        const changes=[
+          {type:'PROPERTY_CHANGE',node:h.instance,id:h.instance.id,properties:['mainComponent','width','height','componentProperties']},
+          ...[left.children[0],right.children[0]].map(node=>({type:'PROPERTY_CHANGE',node,id:node.id,properties:['componentProperties']})),
+        ];
+        if(scenario==='unpaired rendered descendant')changes.shift();
+        if(swapBranch||unproven){
+          const id=scenario==='removed swap descendant'?oldGlyph.id:scenario==='unproven branch'?'I99:2;57:123':'I'+h.instance.id+';57:123';
+          const node=scenario==='unlinked transient descendant'?{id,parent:null,removed:false}:undefined;
+          changes.splice(1,0,{type:'PROPERTY_CHANGE',id,node,properties:['componentProperties']});
+        }
+        h.observeChange({nodeChanges:changes});
+      }
+      return getFixtureIndex();
+    }});
+    const swap=corpButtonFixture(h,'keep');
+    const oldGlyph=h.instance.children[0].children[0].children[0];
+    oldGlyph.id='removed-old-icon';
+    const theme={id:'theme',key:'theme-key',name:'Theme',remote:true,modes:[{modeId:'promo',name:'Promo'},{modeId:'corp',name:'Corp'}]};
+    const font={id:'font',key:'font-key',name:'Font',remote:true,modes:[{modeId:'system',name:'System (SF)'},{modeId:'alfa',name:'AlfaSans'}]};
+    h.page.explicitVariableModes={theme:'promo',font:'system'};
+    let modeWrites=0;
+    h.page.setExplicitVariableModeForCollection=(collection,mode)=>{modeWrites++;h.page.explicitVariableModes[collection.id]=mode;};
+    h.figma.variables.getVariableCollectionByIdAsync=async id=>[theme,font].find(collection=>collection.id===id)??null;
+    const getMain=h.instance.getMainComponentAsync;
+    h.instance.getMainComponentAsync=async()=>{
+      const main=await getMain();
+      if(notified&&++reads===2&&scenario==='new notification during verification'){
+        h.observeChange({nodeChanges:[{type:'DELETE',id:'unknown-after-read'}]});
+      }
+      return main;
+    };
+    const before=await h.run();
+    const card=before.originalPayload.visibleViews.themization[0];
+    assert(await h.ui.action(card.actions[0].id));
+    await until(()=>!h.ui.busy());
+    const recheck=h.ui.snapshot();
+    assert.match(recheck.runId,/^v3-recheck-/);
+    const recheckReads=reads;
+    assert.equal((await swap.read()).key,targetKey);
+    const action=(report,id)=>report.originalPayload.baseChecks.find(check=>check.id===id).actions[0];
+    assert.equal(action(recheck,'theme').label,'Выбрать Corp');
+    assert.equal(action(recheck,'font').label,'Выбрать Alfa Sans');
+    if(unproven||scenario==='new notification during verification'){
+      assert.equal(recheck.sourceChange?.reason,unproven?'outside-observation':'topology-notification');
+      assert.equal(recheck.originalPayload.mutationAvailable,false);
+      assert.equal(await h.ui.action(action(recheck,'theme').id),false);
+      assert.equal(modeWrites,0);
+      return;
+    }
+    assert.equal(recheck.sourceChange?.reason,swapBranch?'swap-branch-unobserved':undefined);
+    assert(recheck.originalPayload.mutationAvailable);
+    assert.equal(recheckReads,2,'only the notified instance receives an identity reread');
+    assert(!recheck.staleActionIds?.includes(action(recheck,'theme').id));
+    assert(!recheck.staleActionIds?.includes(action(recheck,'font').id));
+    if(scenario==='page edit before write'){
+      const collection=h.figma.variables.getVariableCollectionByIdAsync;
+      h.figma.variables.getVariableCollectionByIdAsync=async id=>{
+        h.page.explicitVariableModes.font='alfa';
+        return collection(id);
+      };
+      assert.equal(await h.ui.action(action(recheck,'theme').id),false);
+      assert.equal(modeWrites,0);
+      assert.equal(h.page.explicitVariableModes.theme,'promo');
+      return;
+    }
+    assert(await h.ui.action(action(recheck,'theme').id));
+    await until(()=>!h.ui.busy());
+    assert(await h.ui.action(action(h.ui.snapshot(),'font').id));
+    await until(()=>!h.ui.busy());
+    assert.deepEqual(h.page.explicitVariableModes,{theme:'corp',font:'alfa'});
+    assert.equal(modeWrites,2);
+    assert.deepEqual(h.calls,[]);
+  });
+}
+
+for(const mode of ['preserve style','rollback verified','rollback unverified','style readback mismatch']){
+  test('nested Corp button '+mode,async t=>{
+    const ownerId='10:1',buttonId='I'+ownerId+';20:1',labelId=buttonId+';20:2';
+    let reads=0,styleWrites=0,pageWrites=0;
+    const h=fixture(t,{index(){
+      if(++reads===2)h.observeChange({nodeChanges:[
+        {type:'PROPERTY_CHANGE',node:h.instance,id:buttonId,properties:mode==='preserve style'?['mainComponent','width','height']:['width','height']},
+        {type:'PROPERTY_CHANGE',id:labelId,properties:['textStyleId']},
+        {type:'PROPERTY_CHANGE',node:owner,id:ownerId,properties:['textStyleId']},
+        {type:'PROPERTY_CHANGE',id:buttonId+';22:4',properties:['componentProperties']},
+        {type:'PROPERTY_CHANGE',id:buttonId+';22:5',properties:['textStyleId']},
+      ]});
+      return getFixtureIndex();
+    }});
+    const pair=corpButtonFixture(h,'keep');
+    h.instance.id=buttonId;
+    const ownerMain={id:'11:1',type:'COMPONENT',key:externalKey,remote:true,name:'TitleView',parent:null};
+    const owner={id:ownerId,type:'INSTANCE',name:'TitleView',parent:h.page,visible:true,children:[h.instance],componentProperties:{},
+      overrides:[{id:labelId,overriddenFields:['textStyleId']}],getMainComponentAsync:async()=>ownerMain,
+      findOne(predicate){
+        const pending=Array.from(this.children);
+        for(const candidate of pending){if(predicate(candidate))return candidate;pending.push(...candidate.children||[]);}
+        return null;
+      },
+    };
+    h.instance.parent=owner;h.page.children=[owner];h.page.selection=[owner];
+    h.figma.getNodeByIdAsync=async id=>id===ownerId?owner:null;
+    const label=()=>h.instance.children[1].children[0], override='original-style', fontName={family:'Inter',style:'Regular'};
+    function style(id){
+      const node=label();node.id=labelId;node.textStyleId=id;
+      node.getRangeAllFontNames=()=>[fontName];
+      node.setTextStyleIdAsync=async value=>{
+        if(mode==='style readback mismatch')return;
+        if(mode!=='preserve style')throw Error('This property cannot be overriden on an instance, private fixture detail');
+        styleWrites++;node.textStyleId=value;
+      };
+    }
+    style(override);
+    const swap=h.instance.swapComponent;
+    h.instance.swapComponent=function(target){swap.call(this,target);style('core-default');};
+    const undo=h.figma.triggerUndo;
+    h.figma.triggerUndo=()=>{undo();style(mode==='rollback unverified'?'not-restored':override);};
+    h.figma.getStyleByIdAsync=async id=>id===override?{id,type:'TEXT',fontName}:null;
+    h.figma.loadFontAsync=async()=>{};
+    const theme={id:'theme',key:'theme-key',name:'Theme',remote:true,modes:[{modeId:'promo',name:'Promo'},{modeId:'corp',name:'Corp'}]};
+    const font={id:'font',key:'font-key',name:'Font',remote:true,modes:[{modeId:'system',name:'System (SF)'},{modeId:'alfa',name:'AlfaSans'}]};
+    h.page.explicitVariableModes={theme:'promo',font:'system'};
+    h.page.setExplicitVariableModeForCollection=(collection,mode)=>{pageWrites++;h.page.explicitVariableModes[collection.id]=mode;};
+    h.figma.variables.getVariableCollectionByIdAsync=async id=>[theme,font].find(collection=>collection.id===id)??null;
+    const initial=await h.run();
+    const first=initial.originalPayload.visibleViews.themization.find(item=>item.nodeId===buttonId);
+    assert(first?.actions.length);
+    const succeeded=mode==='preserve style';
+    assert.equal(await h.ui.action(first.actions[0].id),succeeded);
+    await until(()=>!h.ui.busy());
+    const recheck=h.ui.snapshot();
+    assert.match(recheck.runId,/^v3-recheck-/);
+    assert.equal((await pair.read()).key,succeeded?targetKey:legacyKey);
+    assert.equal(label().textStyleId,mode==='rollback unverified'?'not-restored':override);
+    assert.equal(styleWrites,succeeded?1:0);
+    assert.equal(recheck.originalPayload.mutationAvailable,mode!=='rollback unverified');
+    if(!succeeded){
+      const op=recheck.trace.sessions.find(item=>item.requestId!==item.runId);
+      const failure=op.native.events.find(e=>e.event==='component-swap-failed');
+      assert.equal(failure.stage,mode==='style readback mismatch'?'verify-overrides':'restore-overrides');
+      assert.deepEqual(failure.fields,['textStyleId']);
+      assert.equal(failure.nodeId,labelId);
+      assert.equal(failure.outcome,mode==='rollback unverified'?'unverified':'restored');
+      assert.equal(failure.callsite,mode==='style readback mismatch'?'snapshot-readback':'set-text-style');
+      assert.equal(failure.reason,mode==='style readback mismatch'?'readback-mismatch':'override-not-editable');
+      assert.deepEqual(op.native.firstFailure,failure);
+      const rollback=op.native.events.find(event=>event.event==='component-swap-rollback-failed');
+      if(mode==='rollback unverified'){
+        assert.equal(rollback.nodeId,labelId);
+        assert.equal(rollback.callsite,'snapshot-readback');
+        assert.deepEqual(rollback.fields,['textStyleId']);
+      }else{
+        assert.equal(rollback,undefined);
+        assert(op.native.events.some(event=>event.event==='operation-phase-end'&&event.stage==='verify-rollback'&&event.outcome==='success'));
+      }
+      assert.doesNotMatch(JSON.stringify(op.native),/private fixture detail|original-style|core-default/);
+      assert.equal(recheck.operation.status,'error');
+      assert.match(recheck.operation.message,mode==='rollback unverified'?/Проверь слой в Figma/:/Исходный компонент восстановлен/);
+    }
+    const action=(report,id)=>report.originalPayload.baseChecks.find(check=>check.id===id).actions[0].id;
+    if(mode==='rollback unverified'){
+      assert.equal(pageWrites,0);
+      assert.equal(await h.ui.action(action(recheck,'theme')),false);
+      return;
+    }
+    assert(!recheck.staleActionIds?.includes(action(recheck,'theme')));
+    assert(await h.ui.action(action(recheck,'theme')));
+    await until(()=>!h.ui.busy());
+    assert(await h.ui.action(action(h.ui.snapshot(),'font')));
+    await until(()=>!h.ui.busy());
+    assert.deepEqual(h.page.explicitVariableModes,{theme:'corp',font:'alfa'});
+    assert.equal(pageWrites,2);
+  });
+}
+
+test('a late proven swap descendant invalidates only dependencies in its button',async t=>{
+  const h=fixture(t,{key:targetKey});
+  const sibling=Object.assign({},h.instance,{id:'1:3',name:'Other'});
+  const label={id:'label',name:'Label',type:'TEXT',characters:'Continue',visible:true,parent:h.instance};
+  h.instance.children=[label];
+  h.page.children.push(sibling);
+  const observation=createV3SourceObservation('components',{
+    rootId:h.instance.id,targetKey,descendantIds:new Set(['removed-override']),
+  });
+  const guard=()=>{};
+  await observation.beginTraversal([h.instance,sibling],guard);
+  await observation.snapshot.prepareNodes([h.instance,label,sibling]);
+  assert.deepEqual(await observation.finishCapture(guard),new Map());
+
+  const oldChild={type:'PROPERTY_CHANGE',id:'removed-override',properties:['componentProperties']};
+  const impact=await observation.impacts({nodeChanges:[oldChild]});
+  assert.equal(impact.get(h.instance.id),null);
+  assert.equal(observation.dependencies([label.id], 'text').affectedBy(impact).nodeId,h.instance.id);
+  assert.equal(observation.dependencies([sibling.id]).affectedBy(impact),null);
+  assert.equal(observation.dependencies([],undefined,h.page).affectedBy(impact),null);
+
+  const liveChild={id:'uncaptured-live-child',parent:h.instance};
+  assert.equal((await observation.impacts({nodeChanges:[Object.assign({},oldChild,{id:liveChild.id,node:liveChild})]})).get(h.instance.id),null);
+  assert.equal(await observation.impacts({nodeChanges:[Object.assign({},oldChild,{node:{parent:sibling}})]}),null);
+  assert.equal(await observation.impacts({nodeChanges:[Object.assign({},oldChild,{type:'DELETE'})]}),null);
+});
+
+for(const unreadable of [false,true]){
+  test('offline Design rechecks a queued component identity '+(unreadable?'that Figma cannot read':'that really changed'),async t=>{
+    const h=fixture(t);
+    let changed=false;
+    const getMain=h.instance.getMainComponentAsync;
+    const sibling=Object.assign({},h.instance,{id:'1:3',name:'Other'});
+    h.page.children.push(sibling);h.page.selection=[h.instance,sibling];
+    h.instance.getMainComponentAsync=async()=>{
+      if(!changed)return getMain();
+      return unreadable?null:Object.assign({},await getMain(),{id:'new-main'});
+    };
+    let release;
+    h.pending.set(legacyKey,new Promise(resolve=>{release=resolve;}));
+    const run=h.run();
+    await until(()=>h.imports.includes(legacyKey));
+    const original=await getMain();
+    changed=true;
+    h.observeChange({nodeChanges:[{type:'PROPERTY_CHANGE',node:h.instance,id:h.instance.id,properties:['mainComponent']}]});
+    release(original);
+    const result=await run;
+    assert(result.hasAcceptedResult);
+    assert(result.originalPayload.offlineCoverage.gaps.includes('capture-source-changed'));
+    assert.equal(result.sourceChange.reason,unreadable?'identity-unavailable':'observed-facts-changed');
+    assert.deepEqual(result.sourceChange.fields,['mainComponent']);
+    assert.equal(result.originalPayload.mutationAvailable,!unreadable);
+    if(unreadable)return;
+    const findings=result.originalPayload.visibleViews.themization;
+    const action=id=>findings.find(row=>row.nodeId===id).actions[0].id;
+    assert.deepEqual(result.staleActionIds,[action(h.instance.id)]);
+    assert(!result.staleActionIds.includes(action(sibling.id)));
+  });
+}
 
 test('addressed conflicts and missing sources produce UNKNOWN only where evidence is incomplete',async t=>{
   const full=getFixtureIndex();

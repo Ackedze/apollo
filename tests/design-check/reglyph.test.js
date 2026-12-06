@@ -37,8 +37,8 @@ test('MobileWeb and Desktop outside b2b cannot scan or mutate',async()=>{
   }
 });
 
-function desktopFixture(sizes) {
-  const f=fixture(), set=key=>({key,type:'COMPONENT_SET'});
+function desktopFixture(sizes,readReview) {
+  const f=fixture(undefined,readReview), set=key=>({key,type:'COMPONENT_SET'});
   const iconView=set('f188fb1de981b2f32966f4844a4b10cffdb81c35');
   const contentSet=set('913a526e98f177533ca3e4495d6658d0120e6afe');
   const records=[], writes=[];
@@ -122,6 +122,215 @@ test('Desktop IconView uses nested Content Size for all three branches through s
   assert.deepEqual(await f.scan(),[]);
 });
 
+test('Desktop preserves fixed CorporateSystemMessage graphics and migrates the editable Base graphic',async()=>{
+  const views=['Base','Error','Empty','Progress','No adaptive','Error','Error'];
+  const f=desktopFixture(views.map(()=>'40'));
+  const corp='985497c1f5a102a52e4d4dc40b6953303db72f8e';
+  const systemMessage='2d5fd9a8fd9cf6f63eaa20cb1db7cf1a41095595';
+  for (const [index,view] of views.entries()) {
+    const root={id:'system-root'+index,type:'INSTANCE',parent:f.frame,variantProperties:{View:view},
+      getMainComponentAsync:async()=>({parent:{type:'COMPONENT_SET',key:index===5?'other-family':corp}})};
+    const wrapper={id:'system-view'+index,type:'INSTANCE',parent:root,getMainComponentAsync:async()=>({key:'view-wrapper'})};
+    f.records[index].owner.parent={id:'system-content'+index,type:'INSTANCE',parent:wrapper,
+      getMainComponentAsync:async()=>({key:index===6?'other-content':systemMessage})};
+  }
+  const rows=await f.scan();
+  assert.deepEqual(rows.map(r=>[r.desktopContent.ownerId,r.newKey]),[
+    ['owner0','new24'],['owner5','new24'],['owner6','new24']
+  ]);
+  await f.replace(rows);
+  assert.equal(f.result().replaced,3);
+  assert.deepEqual(f.writes.map(([id])=>id),['0','5','6']);
+  assert.deepEqual(await f.scan(),[]);
+});
+
+test('Desktop preserves fixed ResultScreen graphics and migrates icons outside its graphic slot',async()=>{
+  const views=['Success','Warning','Error','Success','Error'];
+  const f=desktopFixture(views.map(()=>'40'));
+  const resultSet='bbdbef1d2e22dcd4138bff4f58e609ad8d5d7302';
+  const resultBody='cd63daaa121c06a5bdeeb5193c81ed0d87476e34';
+  for (const [index,view] of views.entries()) {
+    const root={id:'result-root'+index,type:'INSTANCE',parent:f.frame,variantProperties:{View:view},
+      getMainComponentAsync:async()=>({parent:{type:'COMPONENT_SET',key:index===4?'other-family':resultSet}})};
+    f.records[index].owner.parent={id:'result-body'+index,type:'INSTANCE',parent:root,
+      getMainComponentAsync:async()=>({key:index===3?'other-content':resultBody})};
+  }
+  const rows=await f.scan();
+  assert.deepEqual(rows.map(r=>[r.desktopContent.ownerId,r.newKey]),[
+    ['owner3','new24'],['owner4','new24']
+  ]);
+  await f.replace(rows);
+  assert.equal(f.result().replaced,2);
+  assert.deepEqual(f.writes.map(([id])=>id),['3','4']);
+  assert.deepEqual(await f.scan(),[]);
+});
+
+test('Desktop TitleView leaves Neurohelper artwork to the library and still migrates editable icons',async()=>{
+  const {desktopIconSlot}=require('../../src/skills/reglyph/desktop-icon-slots');
+  const {records}=desktopFixture(['24','24','24','24','20']);
+  const title={type:'INSTANCE',main:{parent:{type:'COMPONENT_SET',key:'b4cd3e21d108962a24b75aec2de71fba0672d63f'}},
+    variantProperties:{Type:'Neurohelper'}};
+  const helperFamily={type:'COMPONENT_SET',key:'0bdb7604e06d6f7f829940a1b212cb983bee4887'};
+  const helper=(key,state)=>({type:'INSTANCE',parent:title,main:{key,parent:helperFamily},
+    variantProperties:{State:state}});
+  const readMain=node=>node.main || node.getMainComponentAsync?.();
+  const states=[
+    ['Onboarding','5f1b5ac203288140a7cd14af229f2612388ab434'],
+    ['Default','2ad3305f7675013beda736c6a4b5a92aba280873'],
+    ['Hover','20de6d7648f0ece1c1611f65b66e2e1b91a3561b']
+  ];
+  for (const [index,[state,key]] of states.entries()){
+    records[index].owner.parent=helper(key,state);
+    assert.equal(await desktopIconSlot(records[index].glyph,readMain),null);
+  }
+  records[3].owner.parent=helper('different-component','Default');
+  assert.equal((await desktopIconSlot(records[3].glyph,readMain)).targetSize,24);
+  records[4].owner.parent={type:'INSTANCE',main:{key:'unrelated-addon'},parent:title};
+  const editable=await desktopIconSlot(records[4].glyph,readMain);
+  assert.deepEqual([editable.targetVariant,editable.targetSize],['20 (glyph-26)',20]);
+
+  const hint={type:'INSTANCE',main:{key:'79120802642e54163a042942dbdd7f9737ff696a'},parent:helper(states[0][1],'Onboarding')};
+  const button={id:'close',type:'INSTANCE',parent:hint,main:{parent:{
+    type:'COMPONENT_SET',key:'b59ba5bac0783413f28fec8ca8888520fa66df6a'}}};
+  const binding='Icon-16#145:0';
+  const slot={id:'close-icon',type:'INSTANCE',parent:button,main:{parent:{
+    type:'COMPONENT_SET',key:'f0785570ddd700bd5df6b5397f102330e569d63e',
+    componentPropertyDefinitions:{Type:{variantOptions:['Icon 16','icon-20']}}}},
+    componentProperties:{Type:{value:'Icon 16'},[binding]:{type:'INSTANCE_SWAP'}}};
+  const icon={parent:slot,componentPropertyReferences:{mainComponent:binding}};
+  assert.equal(await desktopIconSlot(icon,readMain),null);
+  hint.parent=helper(states[1][1],'Default');
+  assert.equal((await desktopIconSlot(icon,readMain)).targetSize,20);
+});
+
+test('Desktop FilterCompanySelect reserves its search icon and keeps ordinary Input addons eligible',async()=>{
+  const {desktopIconSlot,desktopTarget}=require('../../src/skills/reglyph/desktop-icon-slots');
+  const {icons}=desktopFixture([]);
+  const single='7a0f566e36767d14d873e7ed22295ac0ac86fa69', multi='9bbdaba3506afbeb7f9401f4b9dae231bb49dda2';
+  const headerKey='482a29ac641d2823914c3e7c66044054b3a42c95';
+  const binding='Instance#29:463';
+  const set=key=>({type:'COMPONENT_SET',key});
+  async function match(rootKey,open,header=headerKey){
+    const root={type:'INSTANCE',main:{parent:set(rootKey)},variantProperties:{Open:open}};
+    const headerContent={type:'INSTANCE',parent:root,main:{key:header}};
+    const field={id:'input',type:'INSTANCE',parent:rootKey?headerContent:null,
+      main:{parent:set('ef458e5f86b2e18e6f2ff21e21018f6c4ae85b0d')},componentProperties:{Size:{value:'48'}}};
+    const slot={id:'left',type:'INSTANCE',parent:field,main:{parent:set('3f7776ef49fac652200db185237d50ec96ef6253')},
+      width:24,height:24,componentProperties:{Type:{value:'IconSecondary'},[binding]:{type:'INSTANCE_SWAP'}}};
+    const icon={parent:slot,componentPropertyReferences:{mainComponent:binding}};
+    return desktopIconSlot(icon,async node=>node.main);
+  }
+  assert.equal(await match(single,'True'),null);
+  assert.equal(await match(multi,'True'),null);
+
+  for(const slot of [
+    await match(null),await match('other-select','True'),await match(single,'False'),
+    await match(multi,'True','different-header')
+  ]){
+    assert.equal(slot.component,'Input');
+    assert.equal(slot.targetSize,24);
+    assert.equal(desktopTarget(icons[1],icons,slot),'new24');
+  }
+});
+
+test('Desktop TableBulkActions preserves the fixed amount-slider arrows only in their sum-row preset',async()=>{
+  const {desktopIconSlot}=require('../../src/skills/reglyph/desktop-icon-slots');
+  const sumRow='74ec63fc5f15a3370064a7e7a1260c2da923790e';
+  const sliderKeys=[
+    'f729ecf268debe9ea53d681735884109a9286977',
+    'bef26f1b44a6b8143768a20c20d1511f4385eb3e',
+    '79cf64afe096e68a5c8c30f60512e21a712bdea9'
+  ];
+  const binding='Icon-24#13:0';
+  const set=key=>({type:'COMPONENT_SET',key});
+  const readMain=async node=>node.main;
+  function arrow(sliderKey,rowKey,amount){
+    const row={type:'INSTANCE',main:{parent:set(rowKey)},variantProperties:{Amount:amount}};
+    const slider={type:'INSTANCE',main:{key:sliderKey},parent:rowKey?row:null};
+    const owner={id:'owner',type:'INSTANCE',parent:sliderKey?slider:null,
+      main:{parent:set('28e69a0b209fb9f1346327ea411878405efdb226')}};
+    const slot={id:'icon',type:'INSTANCE',parent:owner,width:24,height:24,
+      main:{parent:set('f0785570ddd700bd5df6b5397f102330e569d63e')},
+      componentProperties:{Type:{value:'Icon 24'},[binding]:{type:'INSTANCE_SWAP'}}};
+    return {parent:slot,componentPropertyReferences:{mainComponent:binding}};
+  }
+  for(const key of sliderKeys){
+    assert.equal(await desktopIconSlot(arrow(key,sumRow,'slider'),readMain),null);
+  }
+  for(const control of [arrow(null),arrow('unrelated-slider',sumRow,'slider'),
+    arrow(sliderKeys[0],'other-row','slider'),arrow(sliderKeys[0],sumRow,'multiple')]){
+    const slot=await desktopIconSlot(control,readMain);
+    assert.deepEqual([slot.component,slot.targetSize],['IconButton',24]);
+  }
+});
+
+test('Desktop Calendar preserves source arrows for their own slots and keeps overrides eligible',async()=>{
+  const {desktopIconSlot}=require('../../src/skills/reglyph/desktop-icon-slots');
+  const headers=[
+    ['856e86cf60fd0c61e27ed1baa6eb4ccdb0e3dadb','1766b26f79f9383b33c6217578943402bedcc3c5'],
+    ['c5173d432aa2085be535b093cd051cc831b2dbf7','863eb1b1059b50d8ae537a9bb9a2340ea66eb818']
+  ];
+  const left=['Left#208:0','57577d09c370a86a90f409dc3b170cde74054e22'];
+  const right=['Right#208:3','2df39aeef707187ef0d0569610822af1c2e7b847'];
+  const binding='Icon 24#13:0';
+  const set=key=>({type:'COMPONENT_SET',key});
+  function match([calendarKey,headerKey],preset,[visibility,source],property=binding) {
+    const calendar={type:'INSTANCE',main:{parent:set(calendarKey)},variantProperties:{Configutation:preset}};
+    const header={type:'INSTANCE',parent:calendar,main:{key:headerKey}};
+    const owner={id:'button',type:'INSTANCE',parent:header,componentPropertyReferences:{visible:visibility},
+      main:{parent:set('28e69a0b209fb9f1346327ea411878405efdb226')}};
+    const slot={id:'icon',type:'INSTANCE',parent:owner,main:{parent:set('f0785570ddd700bd5df6b5397f102330e569d63e')},
+      componentProperties:{Type:{value:'Icon 24'},[property]:{type:'INSTANCE_SWAP'}}};
+    return desktopIconSlot({type:'INSTANCE',parent:slot,main:{key:source},componentPropertyReferences:{mainComponent:property}},
+      async node=>node.main);
+  }
+
+  for(const header of headers){
+    for(const preset of ['Day','Year','Month']){
+      for(const arrow of [left,right])assert.equal(await match(header,preset,arrow),null);
+    }
+    for(const icon of [[left[0],'question-circle'],[left[0],right[1]],['Unrelated#7:3',left[1]]]){
+      const slot=await match(header,'Day',icon);
+      assert.deepEqual([slot.component,slot.targetProperty,slot.targetSize],['IconButton',binding,24]);
+    }
+  }
+
+  assert.ok(await match(['other-calendar',headers[0][1]],'Day',left));
+  assert.ok(await match([headers[0][0],'other-header'],'Day',left));
+  assert.ok(await match(headers[0],'Day',left,'Icon-24#13:0'));
+});
+
+test('Desktop preserves fixed ColumnControl chevrons in both states of a table head cell',async()=>{
+  const {desktopIconSlot}=require('../../src/skills/reglyph/desktop-icon-slots');
+  const headCell='6968c89343b210b7e5071d4d6ac6e7bd29576dc6';
+  const columnControls=[
+    '1c99ac8b9a0fc93def75c3d12d0325f8d6bebba1',
+    '1a81081e151798ab4aaf2508e4d983b14ad04ec1'
+  ];
+  const binding='Icon-16#145:0';
+  const set=key=>({type:'COMPONENT_SET',key});
+  const readMain=async node=>node.main;
+  function arrow(controlKey,headCellKey,skeleton){
+    const head={type:'INSTANCE',main:{parent:set(headCellKey)},variantProperties:{Skeleton:skeleton}};
+    const control={type:'INSTANCE',main:{key:controlKey},parent:headCellKey?head:null};
+    const owner={id:'owner',type:'INSTANCE',parent:controlKey?control:null,
+      main:{parent:set('28e69a0b209fb9f1346327ea411878405efdb226')}};
+    const slotSet=set('f0785570ddd700bd5df6b5397f102330e569d63e');
+    slotSet.componentPropertyDefinitions={Type:{variantOptions:['Icon 16','icon-20']}};
+    const slot={id:'icon',type:'INSTANCE',parent:owner,
+      main:{parent:slotSet},componentProperties:{Type:{value:'Icon 16'},[binding]:{type:'INSTANCE_SWAP'}}};
+    return {parent:slot,componentPropertyReferences:{mainComponent:binding}};
+  }
+  for(const key of columnControls){
+    assert.equal(await desktopIconSlot(arrow(key,headCell,'false'),readMain),null);
+  }
+  for(const control of [arrow(null),arrow('other-control',headCell,'false'),
+    arrow(columnControls[0],'other-cell','false'),arrow(columnControls[0],headCell,'true')]){
+    const slot=await desktopIconSlot(control,readMain);
+    assert.deepEqual([slot.component,slot.targetVariant,slot.targetSize],['IconButton','icon-20',20]);
+  }
+});
+
 test('Desktop does not overwrite a missing, forged, or changed Content replacement',async()=>{
   const missing=desktopFixture(['20','40']);
   missing.icons.splice(0,1);
@@ -179,6 +388,7 @@ test('Desktop Button changes visible standard Addons to the matching Line glyph'
   const f=desktopFixture([]);
   const defaultButton='f9979d6cc8598aec25f721e0a45b7eef2eeb0088';
   const invertedButton='5781a924d5b55813fab42082574f06e463eebd80';
+  const corporateButton='0ec969ab700db8f0257403ebb2ad3c893646814a';
   const addonSet={type:'COMPONENT_SET',key:'f33ce04b0651b062f10be88deab065ba67bf7171'};
   const compactAddonSet={type:'COMPONENT_SET',key:'24e2f4ddddc89ef024f8f1ef3f4bc51a0e5eac68'};
   const property='Icon-24#13:0';
@@ -233,6 +443,7 @@ test('Desktop Button changes visible standard Addons to the matching Line glyph'
   addButton('56',invertedButton,1,[visibleIcon('left'),['right','Icon-24',false]]);
   addButton('64',defaultButton,2,[visibleIcon('left'),['right','Spinner',true]]);
   addButton('72',invertedButton,3,[visibleIcon('right')]);
+  addButton('56',corporateButton,8,[visibleIcon('left'),['right','Icon-24',false]]);
   addButton('32',defaultButton,4,[['left','Icon-16',true],['right','Icon-16',false]]);
   addButton('40',invertedButton,5,[['left','Icon-16',true]]);
   addButton('48','other-button',6,[visibleIcon('left')]);
@@ -240,7 +451,7 @@ test('Desktop Button changes visible standard Addons to the matching Line glyph'
   const read=f.api.getNodeByIdAsync;
   f.api.getNodeByIdAsync=async id=>nodes.get(id) || read(id);
   f.frame.findAllWithCriteria=()=>Array.from(slotsById.values()).flatMap(slot=>slot.findAllWithCriteria());
-  const expected=['button0left','button0right','button1left','button2left','button3right'];
+  const expected=['button0left','button0right','button1left','button2left','button3right','button8left'];
   const rows=await f.scan();
   assert.deepEqual(rows.map(row=>[row.rowId,row.newKey]),[
     ...expected.map(id=>[id+'glyph','new24']),['button4leftglyph','new20'],['button5leftglyph','new20']
@@ -272,7 +483,8 @@ test('Desktop IconButton uses the visible Icon type independently of the outer s
   const desktop='28e69a0b209fb9f1346327ea411878405efdb226';
   const inverted='b59ba5bac0783413f28fec8ca8888520fa66df6a';
   const icon24='Icon-24#13:0', icon20='Icon-20#119627:0', icon16='Icon-16#145:0';
-  const bindings=new Map([['Icon 24',icon24],['Icon 16',icon16],['icon-20',icon20]]);
+  const calendarIcon24='Icon 24#13:0';
+  const bindings=new Map([['Icon 16',icon16],['icon-20',icon20]]);
   const slotFamily={type:'COMPONENT_SET',key:'f0785570ddd700bd5df6b5397f102330e569d63e',
     componentPropertyDefinitions:{Type:{variantOptions:['Icon 24','Icon 16','icon-20','Spinner 16']}}};
   const nodes=new Map(), slots=[];
@@ -280,15 +492,16 @@ test('Desktop IconButton uses the visible Icon type independently of the outer s
     ['Icon 24',desktop,'old'],['icon-20',inverted,'old'],['Icon 16',desktop,'old'],
     ['icon-20',desktop,'new20'],['Spinner 16',desktop,'old'],
     ['Icon 16','dcb21d955300bfad6b7a4ea275cdd08fe121825e','old'],
-    ['Icon 24',inverted,'old'],['Icon 16',inverted,'old']
+    ['Icon 24',inverted,'old'],['Icon 16',inverted,'old'],
+    ['Icon 24',desktop,'old',calendarIcon24]
   ];
-  for (const [index,[type,set,source]] of inputs.entries()) {
+  for (const [index,[type,set,source,icon24Property=icon24]] of inputs.entries()) {
     const owner={id:'icon-button'+index,type:'INSTANCE',parent:f.frame,x:0,y:0,width:24,height:24,
       componentProperties:{Size:{value:'24'}},getMainComponentAsync:async()=>({parent:{type:'COMPONENT_SET',key:set}})};
     const size=type==='Icon 24'?24:16;
     const props={Type:{type:'VARIANT',value:type}};
-    for (const property of bindings.values()) props[property]={type:'INSTANCE_SWAP',value:'component-placeholder'};
-    const active=()=>bindings.get(props.Type.value) || icon24;
+    for (const property of [icon24Property,...bindings.values()]) props[property]={type:'INSTANCE_SWAP',value:'component-placeholder'};
+    const active=()=>bindings.get(props.Type.value) || icon24Property;
     props[active()].value='component-'+source;
     let glyph;
     const slot={id:'icon-button-slot'+index,type:'INSTANCE',parent:owner,x:(24-size)/2,y:(24-size)/2,width:size,height:size,
@@ -317,14 +530,16 @@ test('Desktop IconButton uses the visible Icon type independently of the outer s
   const rows=await f.scan();
   assert.deepEqual(rows.map(r=>[r.rowId,r.newKey]),[
     ['icon-button-glyph0:Icon 24','new24'],['icon-button-glyph1:icon-20','new20'],['icon-button-glyph2:Icon 16','new20'],
-    ['icon-button-glyph6:Icon 24','new24'],['icon-button-glyph7:Icon 16','new20']
+    ['icon-button-glyph6:Icon 24','new24'],['icon-button-glyph7:Icon 16','new20'],
+    ['icon-button-glyph8:Icon 24','new24']
   ]);
   await f.replace(rows);
-  assert.equal(f.result().replaced,5);
+  assert.equal(f.result().replaced,6);
   assert.deepEqual(f.writes,[
     [0,{[icon24]:'component-new24'}],[1,{[icon20]:'component-new20'}],
     [2,{Type:'icon-20'}],[2,{[icon20]:'component-new20'}],
-    [6,{[icon24]:'component-new24'}],[7,{Type:'icon-20'}],[7,{[icon20]:'component-new20'}]
+    [6,{[icon24]:'component-new24'}],[7,{Type:'icon-20'}],[7,{[icon20]:'component-new20'}],
+    [8,{[calendarIcon24]:'component-new24'}]
   ]);
   assert.deepEqual(await f.scan(),[]);
 });
@@ -564,6 +779,217 @@ test('Desktop swaps supported ActionButton, Link and OptionListCellContent icons
     [9,{[optionIcon]:'component-new24'}]
   ]);
   assert.deepEqual(await f.scan(),[]);
+});
+
+test('Desktop WidgetPlate replaces only a visible legacy icon in its 20px IconPrimary addon',async()=>{
+  const f=desktopFixture([]);
+  const family='d006e827ed70f589b6ac8a7566705721d5f1ace5';
+  const binding='Icon#145706:0';
+  const nodes=new Map(), glyphs=[];
+  const cases=[
+    {preset:'IconPrimary'}, {preset:'IconPrimary',source:'new20'},
+    {preset:'Chevron',bound:false}, {preset:'None'}, {preset:'SwapMe'},
+    {preset:'IconPrimary',headerVisible:false}, {preset:'IconPrimary',size:24},
+    {preset:'IconPrimary',key:'other-addon'}
+  ];
+  for (const [index,{preset,source='old',bound=true,headerVisible=true,size=20,key=family}] of cases.entries()) {
+    const header={id:'widget-header'+index,type:'INSTANCE',parent:f.frame,visible:headerVisible,
+      getMainComponentAsync:async()=>({key:'3fdb8e7c23f8ebafb5c4cabce422e903ff550504'})};
+    const props={Presets:{type:'VARIANT',value:preset},[binding]:{type:'INSTANCE_SWAP',value:'component-'+source}};
+    const addon={id:'widget-addon'+index,type:'INSTANCE',parent:header,x:5,y:0,width:size,height:size,
+      componentProperties:props,getMainComponentAsync:async()=>({parent:{type:'COMPONENT_SET',key}}),
+      findAllWithCriteria:()=>[glyph],setProperties(patch){
+        f.writes.push([index,patch]);
+        props[binding].value=patch[binding];
+      }};
+    const glyph={id:'widget-icon'+index,type:'INSTANCE',name:'Widget icon',parent:addon,children:[],
+      componentPropertyReferences:bound?{mainComponent:binding}:{},
+      getMainComponentAsync:async()=>({id:props[binding].value,key:props[binding].value.replace('component-','')}),
+      exportAsync:async()=>new Uint8Array([1])};
+    nodes.set(addon.id,addon);nodes.set(glyph.id,glyph);glyphs.push(glyph);
+  }
+  const read=f.api.getNodeByIdAsync;
+  f.api.getNodeByIdAsync=async id=>nodes.get(id) || read(id);
+  f.frame.findAllWithCriteria=()=>glyphs;
+  const rows=await f.scan();
+  assert.deepEqual(rows.map(r=>[r.rowId,r.newKey]),[['widget-icon0','new20']]);
+  await f.replace(rows);
+  assert.equal(f.result().replaced,1);
+  assert.deepEqual(f.writes,[[0,{[binding]:'component-new20'}]]);
+  const {width,height}=nodes.get('widget-addon0');
+  assert.deepEqual([width,height],[20,20]);
+  assert.deepEqual(await f.scan(),[]);
+});
+
+test('Desktop BenefitCard replaces the scaled glyph in both graphic presets in place',async()=>{
+  const f=desktopFixture([]);
+  const graphicFamily='b221a157df3d0f2a3ea77e5ddb2e0481825850c0';
+  const iconViewFamily='f188fb1de981b2f32966f4844a4b10cffdb81c35';
+  const contentFamily='913a526e98f177533ca3e4495d6658d0120e6afe';
+  const binding='Icon 24#448:2';
+  const nodes=new Map(), glyphs=[];
+  const cases=[
+    {family:graphicFamily,size:32}, {family:iconViewFamily,size:48},
+    {family:'other-graphic',size:32}, {family:graphicFamily,size:24},
+    {family:graphicFamily,size:32,visible:false}
+  ];
+  for (const [index,{family,size,visible=true}] of cases.entries()) {
+    const owner={id:'benefit-graphic'+index,type:'INSTANCE',parent:f.frame,visible,
+      x:0,y:0,width:size,height:size,getMainComponentAsync:async()=>({parent:{type:'COMPONENT_SET',key:family}})};
+    const props={Size:{type:'VARIANT',value:'32'},Type:{type:'VARIANT',value:'Icon'},
+      [binding]:{type:'INSTANCE_SWAP',value:'component-old'}};
+    const slot={id:'benefit-content'+index,type:'INSTANCE',parent:owner,x:0,y:0,width:size,height:size,
+      componentProperties:props,getMainComponentAsync:async()=>({parent:{type:'COMPONENT_SET',key:contentFamily}}),
+      findAllWithCriteria:()=>[glyph],setProperties(patch){
+        f.writes.push([index,patch]);
+        props[binding].value=patch[binding];
+      }};
+    const glyph={id:'benefit-icon'+index,type:'INSTANCE',name:'Glyph',parent:slot,width:32,height:32,children:[],
+      componentPropertyReferences:{mainComponent:binding},
+      getMainComponentAsync:async()=>({id:props[binding].value,key:props[binding].value.replace('component-','')}),
+      exportAsync:async()=>new Uint8Array([1])};
+    nodes.set(owner.id,owner);nodes.set(slot.id,slot);nodes.set(glyph.id,glyph);glyphs.push(glyph);
+  }
+  const read=f.api.getNodeByIdAsync;
+  f.api.getNodeByIdAsync=async id=>nodes.get(id) || read(id);
+  f.frame.findAllWithCriteria=()=>glyphs;
+  const rows=await f.scan();
+  assert.deepEqual(rows.map(r=>[r.rowId,r.newKey,r.desktopContent.component]),[
+    ['benefit-icon0','new24','BenefitCardGraphic'],['benefit-icon1','new24','IconView']
+  ]);
+  await f.replace(rows);
+  assert.equal(f.result().replaced,2);
+  assert.deepEqual(f.writes,[[0,{[binding]:'component-new24'}],[1,{[binding]:'component-new24'}]]);
+  assert.deepEqual(glyphs.slice(0,2).map(({width,height})=>[width,height]),[[32,32],[32,32]]);
+  assert.deepEqual(await f.scan(),[]);
+});
+
+test('Desktop TabsPrimary, PureCell, ProductCover and SegmentedControl replace icons in place',async()=>{
+  const {desktopIconSlot,desktopTarget}=require('../../src/skills/reglyph/desktop-icon-slots');
+  const {icons}=desktopFixture([]);
+  const tab='8d45c768b56f9781ec44a60b93a5467a3310236c';
+  const tabAddon='f875b10e3bb447d250a4208675e5dbaefa24b754';
+  const pure='6f52eb09fb75c59e3624216d8f409af586e24d6c';
+  const pureGraphics='d92089a4cc5583c5d6e8d45c5a935534235183d1';
+  const pureAddon='714768011612625389e25ec27842bce3990aa25e';
+  const cover='c0f885409312a8f9d209203eb036b841b36aa67d';
+  const segment20='3ead549c3b36747378218591b7af045256f85c62';
+  const segment24='35a54ab32bab49dd36441dc4caf750f5066fff9f';
+  const family=key=>({type:'COMPONENT_SET',key});
+  function match(ownerKey,slotKey,variantProperty,variant,binding,nativeSize,slotSize=nativeSize) {
+    const owner={id:'owner',type:'INSTANCE',main:{parent:family(ownerKey)}};
+    const slot=slotKey?{id:'slot',type:'INSTANCE',parent:owner,main:{parent:family(slotKey)}}:owner;
+    slot.width=slot.height=slotSize;
+    slot.componentProperties={[variantProperty]:{type:'VARIANT',value:variant},[binding]:{type:'INSTANCE_SWAP'}};
+    const glyph={parent:slot,main:{width:nativeSize,height:nativeSize},componentPropertyReferences:{mainComponent:binding}};
+    return desktopIconSlot(glyph,async n=>n.main);
+  }
+  const cases=[
+    ['TabsPrimary',tab,tabAddon,'Type','Icon 16','Icon 16#145:0',16,16,20],
+    ['TabsPrimary',tab,tabAddon,'Type','Icon 24','Icon 24#13:0',24,24,24],
+    ['PureCell',pure,pureGraphics,'Type','Icon 16','Icon 16#3644:5',16,16,20],
+    ['PureCell',pure,pureGraphics,'Type','Icon 24','Icon 24#3644:0',24,24,24],
+    ['PureCell',pure,pureAddon,'Type','Icon 16','Icon S (16)#99:0',16,16,20],
+    ['PureCell',pure,pureAddon,'Type','Icon 24','Icon M (24)#66:0',24,24,24],
+    ['ProductCover.Single',cover,null,'Size','32x51','icon 16#10811:50',16,16,20],
+    ['SegmentedControl','e58f3fa5a99ed48b8a2838764f9183848c3e74b6',segment20,'Type','Icon_20','Instance#150763:5',16,20,20],
+    ['SegmentedControl','5025b086f5dbd0e5f00561e9b1a651a9251b611f',segment20,'Type','Icon_20','Instance#150763:5',16,20,20],
+    ['SegmentedControl','3d5e316be177a76d995b2a478a0da65f89ccc27d',segment24,'Type','Icon_24','Instance#150763:8',24,24,24],
+  ];
+  for (const size of ['40x65','48x76','96x152','128x205','164x264']) {
+    cases.push(['ProductCover.Single',cover,null,'Size',size,'icon 24#10811:58',24,24,24]);
+  }
+  for (const [name,owner,slot,axis,variant,binding,nativeSize,slotSize,target] of cases) {
+    const rule=await match(owner,slot,axis,variant,binding,nativeSize,slotSize);
+    assert.deepEqual([rule.component,rule.ownerId,rule.id,rule.sourceVariant,rule.targetVariant,rule.targetProperty,rule.targetSize],
+      [name,'owner',slot?'slot':'owner',variant,variant,binding,target]);
+    assert.equal(desktopTarget(icons[2],icons,rule),'new'+target);
+  }
+  assert.equal(await match(tab,tabAddon,'Type','SwapMe','Icon 16#145:0',16),null);
+  assert.equal(await match(tab,tabAddon,'Type','Icon 16','Icon 24#13:0',16),null);
+  assert.equal(await match(tab,tabAddon,'Type','Icon 24',undefined,24),null);
+  assert.equal(await match(pure,pureGraphics,'Type','IconView','Icon 24#3644:0',24),null);
+  assert.equal(await match(cover,null,'Size','16x24','icon 16#10811:50',16),null);
+  assert.equal(await match(cover,null,'Size','164x264','icon 24#10811:58',16),null);
+  assert.equal(await match('unlisted-owner',segment20,'Type','Icon_20','Instance#150763:5',16,20),null);
+  assert.equal(await match('e58f3fa5a99ed48b8a2838764f9183848c3e74b6',segment20,'Type','SwapMe','Instance#150763:5',16,20),null);
+});
+
+test('Desktop PromoTableView swaps the legacy IconPrimary glyph only in its head and body cells',async()=>{
+  const f=desktopFixture([]);
+  const addonFamily='44716bea82208f54db41ff60d1bdd724ef9d1fc3';
+  const firstHead='df48125603444463db0bdd02c729a41c40213a78';
+  const firstBody='f240de13ed9cf85b81cca886fa8040b8ddee5af2';
+  const body='e228a90e128f8051a5b8dbbcebc63e7131898696';
+  const binding='Instance#29:463';
+  const cases=[
+    {component:firstHead}, {family:firstBody}, {family:body},
+    {family:'other-cell'}, {component:'other-head'}, {family:body,type:'Info'},
+    {family:body,type:'SwapMe'}, {family:body,size:24}, {family:body,visible:false}
+  ];
+  const nodes=new Map(), glyphs=[];
+  for (const [index,{component,family,type='IconPrimary',size=16,visible=true}] of cases.entries()) {
+    const cell={id:'promo-cell'+index,type:'INSTANCE',parent:f.frame,x:0,y:0,width:176,height:48,
+      getMainComponentAsync:async()=>family?{parent:{type:'COMPONENT_SET',key:family}}:{key:component}};
+    const props={Type:{type:'VARIANT',value:type},[binding]:{type:'INSTANCE_SWAP',value:'component-old'}};
+    const addon={id:'promo-addon'+index,type:'INSTANCE',parent:cell,visible,x:36,y:2,width:20.00004,height:20,
+      componentProperties:props,getMainComponentAsync:async()=>({parent:{type:'COMPONENT_SET',key:addonFamily}}),
+      findAllWithCriteria:()=>[glyph],setProperties(patch){
+        f.writes.push([index,patch]);
+        props[binding].value=patch[binding];
+      }};
+    const glyph={id:'promo-glyph'+index,type:'INSTANCE',name:'Glyph',parent:addon,width:size,height:size,children:[],
+      componentPropertyReferences:{mainComponent:binding},
+      getMainComponentAsync:async()=>({id:props[binding].value,key:props[binding].value.replace('component-',''),width:size,height:size}),
+      exportAsync:async()=>new Uint8Array([1])};
+    nodes.set(cell.id,cell);nodes.set(addon.id,addon);nodes.set(glyph.id,glyph);glyphs.push(glyph);
+  }
+  const read=f.api.getNodeByIdAsync;
+  f.api.getNodeByIdAsync=async id=>nodes.get(id) || read(id);
+  f.frame.findAllWithCriteria=()=>glyphs;
+  const rows=await f.scan();
+  assert.deepEqual(rows.map(r=>[r.rowId,r.newKey,r.desktopContent.ownerId]),[
+    ['promo-glyph0','new20','promo-cell0'],['promo-glyph1','new20','promo-cell1'],['promo-glyph2','new20','promo-cell2']
+  ]);
+  await f.replace(rows);
+  assert.equal(f.result().replaced,3);
+  assert.deepEqual(f.writes,[0,1,2].map(i=>[i,{[binding]:'component-new20'}]));
+  assert.deepEqual(await f.scan(),[]);
+});
+
+test('Desktop table addons keep their role and use the modern property for the exact addon family',async()=>{
+  const {desktopIconSlot,desktopTarget}=require('../../src/skills/reglyph/desktop-icon-slots');
+  const {icons}=desktopFixture([]);
+  const binding='Icon 16#145:0';
+  const families=[
+    ['TableBasic','dc50b7f934a12617650dea4d1e0364643c943597','Icon 20#146921:19'],
+    ['TableBasic','ee7b2a7021d605b6ed845a59ac24483dc207ac80','Icon 20#146921:30'],
+    ['TableBasic','165b473b485b8f826e976125c0dbd30554dfbc19','Icon 20#146921:41'],
+    ['TableWide','45af1a909f44d5405c4a83bb460f50d26472ec95','Icon 20#146921:0'],
+    ['TableWide','3b4883263eb7ee19e96958dd5f9ff51941d92378','Icon 20#146921:10']
+  ];
+  async function match(key,preset,iconSize=16,variantOptions=['IconPrimary','IconSecondary']) {
+    const set={type:'COMPONENT_SET',key,componentPropertyDefinitions:{Presets:{variantOptions}}};
+    const addon={id:'addon',type:'INSTANCE',main:{parent:set},
+      componentProperties:{Presets:{value:preset},[binding]:{type:'INSTANCE_SWAP'}}};
+    const glyph={parent:addon,main:{width:iconSize,height:iconSize},componentPropertyReferences:{mainComponent:binding}};
+    return desktopIconSlot(glyph,async node=>node.main);
+  }
+  for (const [name,key,property] of families) {
+    for (const role of ['IconPrimary','IconSecondary']) {
+      const slot=await match(key,'❌ '+role);
+      assert.deepEqual([slot.component,slot.id,slot.ownerId,slot.sourceVariant,slot.targetVariant,slot.targetProperty,slot.targetSize],
+        [name,'addon','addon','❌ '+role,role,property,20]);
+      assert.equal(desktopTarget(icons[0],icons,slot),'new20');
+    }
+    for (const preset of ['❌ IconTertiary','❌ IconCustom','IconPrimary','IconSecondary','SwapMe']) {
+      assert.equal(await match(key,preset),null);
+    }
+  }
+  const [,key]=families[0];
+  assert.equal(await match(key,'❌ IconPrimary',24),null);
+  assert.equal(await match(key,'❌ IconPrimary',16,['IconSecondary']),null);
+  assert.equal(await match('unlisted-addon','❌ IconPrimary'),null);
 });
 
 test('channel change invalidates the plan even when both platforms use the same matrix',async()=>{
@@ -1131,4 +1557,45 @@ test('review handoff rechecks live Services titles before preparation and before
    assert.deepEqual(f.swaps,[]);assert.match(f.messages.findLast(m=>m.event?.type==='error').event.text,/сервисов/);
   }else assert.deepEqual(f.swaps,['new']);
  }
+});
+
+test('opening ReGlyph twice waits for the same pending catalog instead of losing the scan',async()=>{
+ const sent=[],client=createReglyphClient({send:m=>sent.push(m)});client.setContext({channelId:'b2b',pickerLabel:'iOS'});
+ const first=client.open(),second=client.open();assert.equal(first,second);assert.equal(sent.filter(m=>m.operation==='ready').length,1);
+ let started=false;const scan=Promise.resolve(second).then(()=>{started=true;return client.start();});await Promise.resolve();assert.equal(started,false);
+ const ready=sent.find(m=>m.operation==='ready');client.accept({type:'reglyph-event',schemaVersion:p.SCHEMA,revision:ready.revision,requestId:ready.requestId,event:{type:'catalog',catalog:{scenarioId:'default',oldIcons:[],newIcons:[{key:'new',name:'Icon'}],observedIcons:[],mappings:[]}}});
+ client.accept({type:'reglyph-result',schemaVersion:p.SCHEMA,revision:ready.revision,requestId:ready.requestId,error:null});const flush=sent.find(m=>m.operation==='flush-previews');if(flush)client.accept({type:'reglyph-result',schemaVersion:p.SCHEMA,revision:flush.revision,requestId:flush.requestId,error:null});await scan;
+ assert.equal(started,true);assert(sent.some(m=>m.operation==='scan'));
+});
+
+test('cancelCheck invalidates an icon scan but refuses to interrupt replacement',()=>{
+ const sent=[],client=createReglyphClient({send:m=>sent.push(m)});client.setContext({channelId:'b2b',pickerLabel:'iOS'});client.start();const scan=sent.at(-1);assert.equal(client.cancelCheck(),true);assert(sent.at(-1).revision>scan.revision);client.accept({type:'reglyph-event',schemaVersion:p.SCHEMA,requestId:scan.requestId,revision:scan.revision,event:{type:'scan',rows:[{oldKey:'stale'}],observedRows:[]}});assert.deepEqual(client.getState().rows,[]);
+ const h=historyClient();h.client.replace();assert.equal(h.client.cancelCheck(),false);
+});
+
+
+test('Desktop review handoff opens only audited IDs in accepted roots and performs no automatic write',async()=>{
+ let f;const reads=[];
+ f=desktopFixture(['16','40'],(runId,platform)=>{reads.push([runId,platform]);return {page:f.api.currentPage,roots:[f.frame],candidates:[{id:f.records[0].glyph.id,key:'old'}]};});
+ const other={id:'other',type:'FRAME',parent:f.api.currentPage};f.api.currentPage.selection=[other];
+ await f.request('ready');const marker=f.messages.length;const result=await f.request('review',{runId:'web-audit'});assert.equal(result.error,null);assert.equal(f.messages.slice(marker).find(m=>m.event?.type==='error'),undefined);
+ assert.deepEqual(reads,[['web-audit','Desktop']]);assert.deepEqual(f.writes,[]);assert.deepEqual(f.swaps,[]);
+ assert.deepEqual(f.api.currentPage.selection,[other]);
+ const rows=f.messages.findLast(m=>m.event?.type==='scan').event.rows;assert.equal(rows.length,1);assert.equal(rows[0].newKey,'new20');assert.deepEqual(rows[0].ids,[f.records[0].glyph.id]);
+ await f.replace(rows);assert.equal(f.result().replaced,1);assert.equal(f.result().failed,0);assert.equal((await f.records[1].glyph.getMainComponentAsync()).key,'old');
+});
+test('Desktop review rejects changed or moved audited sources before preparing replacements',async()=>{
+ for(const changed of ['identity','containment','missing-run']){
+  let f;f=desktopFixture(['16'],()=>{if(changed==='missing-run')throw Error('Review unavailable');return {page:f.api.currentPage,roots:[f.frame],candidates:[{id:f.records[0].glyph.id,key:changed==='identity'?'other-old':'old'}]};});
+  await f.request('ready');if(changed==='containment')f.records[0].owner.parent={id:'outside',type:'FRAME',parent:f.api.currentPage};
+  const before=f.messages.length;await f.request('review',{runId:'web-audit'});assert(f.messages.slice(before).some(m=>m.event?.type==='error'));assert.deepEqual(f.writes,[]);assert.deepEqual(f.swaps,[]);
+  assert.equal(f.messages.slice(before).some(m=>m.event?.type==='scan'),false);
+ }
+});
+test('Desktop review still checks actual source identity immediately before replacement',async()=>{
+ let f;f=desktopFixture(['16'],()=>({page:f.api.currentPage,roots:[f.frame],candidates:[{id:f.records[0].glyph.id,key:'old'}]}));
+ await f.request('ready');assert.equal((await f.request('review',{runId:'web-audit'})).error,null);
+ const rows=f.messages.findLast(m=>m.event?.type==='scan').event.rows;
+ f.records[0].slot.componentProperties[f.records[0].binding()].value='component-placeholder';
+ await f.replace(rows);assert.deepEqual(f.writes,[]);assert.notEqual(f.result()?.replaced,1);
 });

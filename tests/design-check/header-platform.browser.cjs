@@ -76,22 +76,22 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
     assert.equal(await picker.locator('svg').first().getAttribute('viewBox'), '0 0 12.1006 16.1006');
     await geometry(800);
 
-    // The channel selector remains in settings; platform is no longer duplicated there.
+    // Settings keep operational controls; platform stays in the header.
     await settings.click();
     const panel = page.getByRole('dialog', { name: 'Настройки Apollo', exact: true });
     assert.equal(await panel.getByRole('button', { name: 'MobileWeb', exact: true }).count(), 0);
     const panelBounds = await panel.boundingBox();
     assert.equal(panelBounds.x, 12);
     assert.equal(await settings.getAttribute('aria-expanded'), 'true');
-    await panel.getByRole('button', { name: 'b2b', exact: true }).focus();
+    await panel.getByRole('button', { name: 'Пропускать шаред', exact: true }).focus();
     await page.keyboard.press('Escape');
     assert.equal(await panel.count(), 0);
     assert.equal(await settings.evaluate(node => node === document.activeElement), true);
     await settings.press('Space');
     await panel.waitFor();
-    await panel.getByRole('button', { name: 'b2b', exact: true }).click();
-    await page.getByRole('group', { name: 'Канал', exact: true }).getByRole('button', { name: 'b2c', exact: true }).click();
-    assert.equal(await panel.getByRole('button', { name: 'b2c', exact: true }).count(), 1);
+    for (const label of ['Канал','Подключить каталоги','Тип страницы','Подготовить пример']) {
+      assert.equal(await panel.getByText(label, {exact:true}).count(), 0);
+    }
     await picker.click(); assert.equal(await panel.count(), 0);
     await page.keyboard.press('End');
     assert.equal(await menu.getByRole('button', { name: 'Android', exact: true }).evaluate(node => node === document.activeElement), true);

@@ -77,11 +77,11 @@ export function AuditOverview({ progress, summary, busy, selectedScope, checkedS
     ];
     return <section className="apollo-overview apollo-overview-redesign" aria-label="Обзор проверки">
       <div className="apollo-overview-total" ref={visual}>
-        {hasResult && !busy ? <div className="apollo-overview-tiles" aria-label="Результаты проверки">
+        {hasResult && !busy && quality !== 'clean' ? <div className="apollo-overview-tiles" aria-label="Результаты проверки">
           {tiles.map(tile => {
             const hasViolation = tile.categories.some(category =>
               category.issues.some(issue => issue.classification === 'violation'));
-            const tone = !tile.count ? 'neutral' : hasViolation ? 'critical' : 'attention';
+            const tone = tile.count === 0 ? 'clean' : tile.count === null ? 'neutral' : hasViolation ? 'critical' : 'attention';
             return <button key={tile.id} type="button" className="apollo-overview-tile" data-tone={tone}
               aria-haspopup="dialog" onClick={tile.open} aria-label={tile.title + ': ' + (tile.count ?? 0) + ' замечаний'}>
               <span className="apollo-overview-tile-count">{tile.count ?? 0}</span><span>{tile.title}</span>

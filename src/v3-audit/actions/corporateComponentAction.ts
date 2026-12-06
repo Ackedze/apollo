@@ -8,6 +8,8 @@ import {
 import type { LibraryComponent } from '../reference/libraryTypes';
 import { resolveSceneNodeById } from './sceneNodeResolver';
 import type { MutationControl } from './findingAction';
+import type { ComponentMigration } from '../embedded-data';
+import { migrateComponent } from './componentMigration';
 export {
   getCorporateCounterpart,
   rebuildCorporateCounterpartIndex,
@@ -68,6 +70,7 @@ export async function applyComponentFindingReplacement(input: {
   expectedComponentKey: string;
   targetComponentKey: string;
   exactTarget?: boolean;
+  migration?: ComponentMigration;
   mutation?:MutationControl;
 }): Promise<CorporateComponentActionResult> {
   input.mutation?.assertCurrent();
@@ -84,6 +87,10 @@ export async function applyComponentFindingReplacement(input: {
       ok: false,
       message: 'Компонент изменился после проверки. Запустите проверку ещё раз.',
     };
+  }
+
+  if (input.migration) {
+    return migrateComponent(node, mainComponent, input.targetComponentKey, input.migration, input.mutation);
   }
 
   if(input.exactTarget){

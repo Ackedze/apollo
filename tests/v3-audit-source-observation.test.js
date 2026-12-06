@@ -50,6 +50,50 @@ test('text verification rejects an edit made while component identity is pending
  assert.equal(proof.diagnostic().nodeId,f.child.id);
  assert.deepEqual(proof.diagnostic().fields,['characters']);
 });
+
+test('a required child traversal failure preserves the field that made a text scope unreadable',async()=>{
+ const {createV3SourceObservation}=load('source-observation.ts'),f=scene(),children=f.root.children;
+ let reads=0;
+ Object.defineProperty(f.root,'children',{get(){if(++reads>1)throw Error('synthetic private traversal failure');return children;}});
+ const observation=createV3SourceObservation('texts');
+ await observation.prepare([f.root],()=>{},false);
+ await assert.rejects(observation.verify(()=>{}),/AUDIT_SOURCE_CHANGED/);
+ assert.deepEqual(observation.diagnostic(),{reason:'node-unreadable',nodeId:f.root.id,fields:['children']});
+});
+
+test('a failed write-only getter during verification cannot hide an actual text edit',async()=>{
+ const {createV3SourceObservation}=load('source-observation.ts'),f=scene();
+ Object.assign(f.child,{type:'TEXT',characters:'Before'});
+ let readable=true;
+ Object.defineProperty(f.child,'autoRename',{get(){if(!readable)throw Error('synthetic private getter failure');return true;}});
+ const proof=createV3SourceObservation('texts');
+ await proof.prepare([f.root],()=>{},false);
+ readable=false;f.child.characters='After';
+ await assert.rejects(proof.verify(()=>{}),/AUDIT_SOURCE_CHANGED/);
+ assert.deepEqual(proof.diagnostic(),{reason:'observed-facts-changed',nodeId:f.child.id,fields:['characters']});
+});
+test('unreadable instance write evidence blocks only its descendants and cannot hide a text edit',async()=>{
+ const {createV3SourceObservation}=load('source-observation.ts'),f=scene();
+ const main={id:'main',key:'a'.repeat(40),type:'COMPONENT',name:'Button',remote:true,parent:f.page};
+ const instance={id:'instance',type:'INSTANCE',name:'Action',visible:true,parent:f.root,children:[f.child],getMainComponentAsync:async()=>main};
+ Object.defineProperty(instance,'componentProperties',{get(){throw Error('synthetic private component properties failure');}});
+ Object.assign(f.child,{type:'TEXT',parent:instance,characters:'Before'});
+ const other={id:'other',type:'TEXT',name:'Caption',visible:true,parent:f.root,characters:'Independent'};
+ f.root.children=[instance,other];
+ const proof=createV3SourceObservation('texts');
+ await proof.prepare([f.root],()=>{},false);
+ await proof.verify(()=>{});
+ assert.throws(()=>proof.assertTextMutationEvidence(f.child.id),error=>{
+  assert.equal(error.message,'AUDIT_ACTION_SOURCE_CHANGED');
+  assert.deepEqual(error.actionChange,{reason:'node-unreadable',nodeId:instance.id,fields:['componentProperties']});
+  return true;
+ });
+ assert.doesNotThrow(()=>proof.assertTextMutationEvidence(other.id));
+ f.child.characters='After';
+ await assert.rejects(proof.verify(()=>{}),/AUDIT_SOURCE_CHANGED/);
+ assert.deepEqual(proof.diagnostic(),{reason:'observed-facts-changed',nodeId:f.child.id,fields:['characters']});
+});
+
 test('same-value native property notifications are redundant; actual fields, topology and unknown events still refuse',async()=>{
  const {createV3SourceObservation}=load('source-observation.ts'),f=scene(),proof=createV3SourceObservation();await proof.prepare([f.root],()=>{});
  assert.equal(await proof.unchanged(event(f.child)),true);f.child.width=32;assert.equal(await proof.unchanged(event(f.child)),false);await assert.rejects(proof.verify(()=>{}),/AUDIT_SOURCE_CHANGED/);f.child.width=24;

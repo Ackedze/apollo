@@ -1,3 +1,4 @@
+import {SkillStage} from '../skills/shared/SkillStage';
 import React from 'react';
 import {FindingActionMenu,FindingColorSwatch} from '../design-check/FindingActionMenu';
 import {FindingInformation} from '../design-check/FindingCard';
@@ -17,15 +18,16 @@ function DiffInfo({diff}:{diff:any}){
 }
 function FindingActions({actions=[],disabled,onAction}:{actions?:any[];disabled:boolean;onAction:(id:string)=>void}){
  if(!actions.length)return null;
+ if(actions.some(action=>action.kind==='choose-component'))return <FindingActionMenu actions={actions} label="Выбрать замену" disabled={disabled} onAction={onAction}/>;
  const binding=actions.some(action=>['bind-variable','bind-style'].includes(action.kind));
  const replacement=actions.some(action=>action.kind==='bind-variable'&&action.scope==='deprecatedStyles');
  if(binding||actions.length>1)return <FindingActionMenu actions={actions} label={replacement?'Заменить':binding?'Привязать':'Выбрать'} disabled={disabled} onAction={onAction}/>;
  return <SmallButton label={actions[0].label} disabled={disabled} singleIcon={false} onPress={()=>onAction(actions[0].id)}/>;
 }
 function FocusIcon(){return <svg viewBox="0 0 16 16" width="16" height="16" fill="none" aria-hidden="true"><path d="m6 3.5 4.5 4.5L6 12.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/></svg>;}
-export function V3Findings({category,client,runId,stale,busy,mutationAvailable,staleActionIds=[],onOpenGlyph26}:{category:any;client:any;runId:string|null;stale:boolean;busy:boolean;mutationAvailable:boolean;staleActionIds?:string[];onOpenGlyph26?:()=>void}){
+export function V3Findings({category,client,runId,stale,busy,mutationAvailable,staleActionIds=[],onOpenGlyph26,onOpenLiquidGlass}:{category:any;client:any;runId:string|null;stale:boolean;busy:boolean;mutationAvailable:boolean;staleActionIds?:string[];onOpenGlyph26?:()=>void;onOpenLiquidGlass?:()=>void}){
  if(!category?.connected)return <p className="placeholder">Запусти проверку выбранной области.</p>;
- if(!category.entries.length)return <p className="placeholder">В этой категории замечаний нет.</p>;
+ if(!category.entries.length)return <SkillStage idle success={!stale&&!busy&&!category.incomplete} message={stale?"Нужно повторить проверку":category.incomplete?"Проверка неполная":"Всё в порядке"} description="В этой категории замечаний нет."/>;
  const disabled=stale||busy||!mutationAvailable||!runId;
  const staleActions=new Set(staleActionIds);
  const deprecatedStyles=category.id==='deprecatedStyles';
@@ -33,6 +35,7 @@ export function V3Findings({category,client,runId,stale,busy,mutationAvailable,s
  const occurrences=new Map<string,number>();
  return <div className="apollo-findings apollo-v3-findings">
   {category.id==='glyph26'&&<div className="apollo-glyph26-banner"><span className="apollo-glyph26-banner-title">Для автозамены используй навык «Перевести на Glyph-26»</span><SmallButton label="Перейти" singleIcon={false} className="apollo-glyph26-banner-button" disabled={busy||!onOpenGlyph26} onPress={onOpenGlyph26}/></div>}
+  {category.id==='liquidGlass'&&onOpenLiquidGlass&&category.entries.some((row:any)=>row.item?.id)&&<div className="apollo-glyph26-banner apollo-liquid-glass-banner"><span className="apollo-glyph26-banner-title">Для автозамены используй навык «Заменить на Liquid Glass»</span><SmallButton label="Перейти" singleIcon={false} className="apollo-glyph26-banner-button" disabled={busy} onPress={onOpenLiquidGlass}/></div>}
   {category.entries.map((row:any)=>{
    // A layer can have several findings with the same report ID, such as multiple shadows.
    const occurrence=occurrences.get(row.id)??0;

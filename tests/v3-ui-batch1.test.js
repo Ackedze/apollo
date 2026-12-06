@@ -1,5 +1,5 @@
 const test=require('node:test'),assert=require('node:assert/strict'),path=require('node:path'),esbuild=require('esbuild'),React=require('react'),{renderToStaticMarkup}=require('react-dom/server');
-const {buildV3Groups,nativeMetrics}=require('../src/v3-audit/ui-model'),{auditQuality}=require('../src/design-check/result-groups');
+const {buildV3Groups,emptyGroupStatus,nativeMetrics}=require('../src/v3-audit/ui-model'),{auditQuality}=require('../src/design-check/result-groups');
 function category(result,id){return buildV3Groups(result).groups.flatMap(group=>group.categories).find(category=>category.id===id);}
 function load(file){const output=esbuild.buildSync({entryPoints:[path.join(__dirname,'../src',file)],bundle:true,write:false,platform:'node',format:'cjs',external:['react','react-dom','react-dom/server'],outfile:'test.cjs',logLevel:'silent'});const module={exports:{}};new Function('require','module','exports',output.outputFiles.find(file=>file.path.endsWith('.cjs')).text)(require,module,module.exports);return module.exports;}
 test('retired component categories do not become errors while missing evidence remains incomplete',()=>{
@@ -64,7 +64,7 @@ test('overview circles use the most severe finding in each group', () => {
  result.visibleViews.deprecatedStyles = [warning];
  result.visibleViews.relevance = {deprecated:[{id:'component-deprecated'}]};
  result.baseChecks = [];
- assert.deepEqual(tones(), {'База':'neutral','Токены':'attention','Компоненты':'critical'});
+ assert.deepEqual(tones(), {'База':'clean','Токены':'attention','Компоненты':'critical'});
  result.visibleViews.deprecatedStyles = [];
  result.visibleViews.customStyles = [{
   id:'unknown-stop',reason:'fill',status:'incomplete',resource:{type:'raw-value'},
@@ -72,5 +72,27 @@ test('overview circles use the most severe finding in each group', () => {
  }];
  assert.equal(tones()['Токены'],'attention');
  result.visibleViews.customStyles = [];
- assert.equal(tones()['Токены'],'neutral');
+ assert.equal(tones()['Токены'],'clean');
+ assert.equal(tones(true)['Токены'],'clean');
+});
+
+
+test('empty design sections use their own coverage and honor confirmed local fixes',()=>{
+ const desktop={pickerLabel:'Desktop'};
+ const result={visibleViews:{},glyph26:{status:'complete'}};
+ const status=(group,result,state={})=>emptyGroupStatus(group,buildV3Groups(result,desktop,state),{...state,result});
+ for(const group of ['base','styles','components','icons'])assert.equal(status(group,result),'clear',group);
+
+ const missingComponent={id:'outside',relevance:'unknown',comparisonIssues:['Cannot confirm']};
+ const completeIcons={...result,visibleViews:{relevance:{unknown:[missingComponent]}},glyph26:{status:'complete',resolvedNodeIds:['icon']}};
+ assert.equal(status('icons',completeIcons,{stale:true}),'resolved');
+ assert.equal(status('icons',completeIcons,{stale:true,sourceChange:{reason:'page-changed'}}),'stale');
+ assert.equal(status('icons',{...completeIcons,glyph26:{status:'incomplete',resolvedNodeIds:['icon']}}),'incomplete');
+ assert.equal(status('icons',result,{stale:true}),'stale');
+ assert.equal(status('components',completeIcons),'incomplete');
+ assert.equal(status('base',completeIcons),'clear');
+ assert.equal(status('styles',completeIcons,{stale:true,paintFixes:[{nodeId:'shape',field:'fill'}]}),'resolved');
+ assert.equal(status('components',{...result,liquidGlass:{status:'connected',resolvedNodeIds:['glass']}},{stale:true}),'resolved');
+ assert.equal(status('components',{...result,liquidGlass:{status:'connected',resolvedNodeIds:['glass'],syncUnknownIds:['missing']}},{stale:true}),'stale');
+ assert.equal(status('icons',{...completeIcons,offlineCoverage:{gaps:['capture-source-changed']}},{stale:true}),'incomplete');
 });

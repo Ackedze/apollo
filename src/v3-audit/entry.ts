@@ -45,6 +45,7 @@ import {sha256Hex} from './utils/sha256';
 
 type TextScreenImage = {scopeNodeId:string;image:string};
 export type TextScreenReader = (scopeIds:readonly string[],guard:()=>void)=>Promise<TextScreenImage[]>;
+type TextImageDiagnostic={scopeNodeId:string;operation:'image-proof'|'image-export';reason:string;nodeId?:string;exceptionName?:string;exceptionReason?:string};
 
 export type V3AuditProgress = { stage:string; message:string; checked?:number };
 export type V3AuditOptions = {
@@ -61,6 +62,8 @@ export type V3AuditOptions = {
   snapshot?:AuditSceneSnapshot;
   liquidGlass?:LiquidGlassData;
   retainTextScreenReader?(reader:TextScreenReader):void;
+  onTextImageUnavailable?(diagnostic:TextImageDiagnostic):void;
+  perScreenCapture?:boolean;
 };
 let activeDataId:string|null=null;
 
@@ -413,105 +416,72 @@ async function runOfflineComponentAudit(options:V3AuditRunOptions,index:OfflineA
 }
 
 const {originalImages}=require('../skills/task-passport/editorial-native');
-const {nodeEvidence}=require('../document-audit/notification-proof');
-const textMutationOnlyFields=new Set(['componentPropertyReferences']);
-
 async function captureOverlayScreens(options:V3AuditOptions,facts:ApolloTextAuditReport['facts']) {
   const overlays=new Set(facts.scopes?.filter(scope=>scope.overlay).map(scope=>scope.nodeId));
   const scopes=new Set(facts.scopes?.map(scope=>scope.nodeId));
-  const roots=options.selection.filter(root=>(overlays.has(root.id) ||
-    options.retainTextScreenReader && scopes.has(root.id)) && typeof root.exportAsync==='function');
+  const roots=options.selection.filter(root=>(overlays.has(root.id) || options.retainTextScreenReader && scopes.has(root.id)));
   const assertTextCurrent=options.snapshot?.assertTextCurrent;
   if(!roots.length||!assertTextCurrent)return;
-  const page=figma.currentPage,fileKey=figma.fileKey;
+  const page=figma.currentPage,fileKey=figma.fileKey,candidates=new Map(roots.map(root=>[root.id,root]));
+  const {captureFailureDetails,imageFailureReason}=require('./capture-failure');
+  function unavailable(root:SceneNode,reason:string,error?:unknown){
+    const failure=captureFailureDetails(error);
+    const diagnostic:TextImageDiagnostic={scopeNodeId:root.id,operation:'image-export',reason,nodeId:failure?.nodeId||root.id};
+    if(failure){diagnostic.exceptionName=failure.exceptionName;diagnostic.exceptionReason=failure.reason;}
+    options.onTextImageUnavailable?.(diagnostic);
+  }
   const guard=()=>{
     options.assertCurrent();
     if(figma.currentPage!==page||figma.fileKey!==fileKey)throw Error('AUDIT_SOURCE_CHANGED');
   };
-  async function observe(root:SceneNode,check:()=>void) {
-    const checkpoint=createCooperativeYield(check);
-    const stack=[root],seen=new Map<string,ReturnType<typeof nodeEvidence>>();
-    try{
-      while(stack.length){
-        await checkpoint();
-        const node=stack.pop()!;
-        if(!node.visible)continue;
-        seen.set(node.id,nodeEvidence(node,undefined,node.type==='TEXT'?textMutationOnlyFields:undefined));
-        if('children'in node)for(const child of node.children)stack.push(child);
-      }
-    }catch{check();return undefined;}
-    check();
-    return seen;
-  }
-  const candidates=new Map(roots.map(root=>[root.id,root])),proofs=new Map<string,string>();
-  const textPositions=new Map<string,ApolloTextAuditReport['facts']['texts']>();
-  for (const text of facts.texts) {
-    if (!text.scopeNodeId || text.x===undefined || text.y===undefined) continue;
-    const rows=textPositions.get(text.scopeNodeId) || [];
-    rows.push(text);
-    textPositions.set(text.scopeNodeId,rows);
-  }
-  const fingerprint=(proof:NonNullable<Awaited<ReturnType<typeof observe>>>,check:()=>void)=>
-    sha256Hex(JSON.stringify(Array.from(proof.values())),check);
   async function read(scopeIds:readonly string[],check:()=>void) {
-    const captured:TextScreenImage[]=[];
-    assertTextCurrent!(check);
-    const selected:SceneNode[]=[],before=new Map<string,string>();
-    for (const id of scopeIds) {
-      const root=candidates.get(id);
-      if (!root) continue;
-      const proof=await observe(root,check),origin=proof?.get(root.id)?.absoluteTransform;
-      if(!proof||!Array.isArray(origin))continue;
-      for(const text of textPositions.get(root.id)||[]){
-        const transform=proof.get(text.node.id)?.absoluteTransform;
-        if(!Array.isArray(transform)||text.x!==Math.round(transform[0][2]-origin[0][2])||
-          text.y!==Math.round(transform[1][2]-origin[1][2]))throw Error('AUDIT_SOURCE_CHANGED');
-      }
-      const current=await fingerprint(proof,check);
-      if(proofs.has(id)&&current!==proofs.get(id))throw Error('AUDIT_SOURCE_CHANGED');
-      before.set(id,current);
+    const current=()=>{check();if(figma.currentPage!==page||figma.fileKey!==fileKey)throw Error('AUDIT_SOURCE_CHANGED');};
+    assertTextCurrent!(current,true);
+    const selected:SceneNode[]=[];
+    for(const id of scopeIds){
+      const root=candidates.get(id);if(!root)continue;
+      if(typeof root.exportAsync!=='function'){unavailable(root,'export-unavailable');continue;}
       selected.push(root);
     }
-    const images:Array<{screenId:string;image:string|null}>=await originalImages(figma,selected,check);
-    assertTextCurrent!(check);
-    for (const [index,image] of images.entries()) {
-      if (!image.image) continue;
-      const proof=await observe(selected[index],check);
-      if (!proof) continue;
-      if (await fingerprint(proof,check)!==before.get(image.screenId)) throw Error('AUDIT_SOURCE_CHANGED');
-      proofs.set(image.screenId,before.get(image.screenId)!);
+    const images:Array<{screenId:string;image:string|null;reason?:string}>=await originalImages(figma,selected,current);
+    assertTextCurrent!(current,true);
+    const captured:TextScreenImage[]=[];
+    for(const [index,image]of images.entries()){
+      if(!image.image){unavailable(selected[index],imageFailureReason(image.reason));continue;}
       captured.push({scopeNodeId:image.screenId,image:image.image});
     }
-    assertTextCurrent!(check);
     return captured;
   }
-  const captured=overlays.size ? await read([...overlays],guard) : [];
+  const captured=overlays.size?await read([...overlays],guard):[];
   if(captured.length)facts.overlayScreens=captured;
   options.retainTextScreenReader?.((ids,check)=>read(ids,check));
 }
 
 export async function captureV3Texts(options:V3AuditOptions) {
   if(!options.selection.length)throw Error('AUDIT_SELECTION_REQUIRED');
+  const reads=require('./capture-failure').createCaptureDiagnostics(),scopeId=options.selection[0].id;
   const guard=options.assertCurrent,startedAt=new Date();
-  options.onProgress({stage:'data',message:'Сверяем пакет данных…'});
-  const {dataId}=await options.data.open(guard);guard();
+  options.onProgress({stage:options.perScreenCapture?'screens':'data',message:options.perScreenCapture?'Определяем экраны…':'Сверяем пакет данных…'});
+  const dataId=options.perScreenCapture?null:(await options.data.open(guard)).dataId;guard();
   options.onProgress({stage:'texts',message:'Собираем тексты и контекст компонентов…'});
   const scopes:ApolloTextScope[]=[];
+  const frameTextScopes:import('./stats/textReport').TextFrameScope[]=[];
   const componentKey=async (node:SceneNode) => {
     if(node.type==='INSTANCE'&&options.snapshot)return (await options.snapshot.getMainComponent(node))?.key??null;
     return getComponentKey(node);
   };
-  const facts=await collectApolloTextFacts(options.selection,buildNodePath,componentKey,guard,options.snapshot,scopes,true);
-  const selection=await Promise.all(options.selection.map(async node=>({
-    nodeId:node.id,name:node.name,nodeType:node.type,path:buildNodePath(node),componentKey:await componentKey(node),
-  })));
+  const facts=options.perScreenCapture?[]:await reads.readAsync('collect-original',scopeId,()=>collectApolloTextFacts(options.selection,buildNodePath,componentKey,guard,options.snapshot,scopes,true,frameTextScopes));
+  const selection=await Promise.all(options.selection.map(node=>reads.readAsync('describe-scope',node.id,async()=>({
+    nodeId:node.id,name:node.name,nodeType:node.type,path:buildNodePath(node),componentKey:options.perScreenCapture?null:await componentKey(node),
+  }))));
   guard();
+  const textReport:ApolloTextAuditReport=reads.read('build-text-report',scopeId,()=>{
   const finishedAt=new Date(),userId=figma.currentUser?.id??null;
   const name=figma.currentUser?.name?.trim()||'Unknown User',slug=slugifyUserName(name);
   const pad=(value:number)=>String(value).padStart(2,'0');
   const date=`${pad(finishedAt.getDate())}-${pad(finishedAt.getMonth()+1)}-${finishedAt.getFullYear()}`;
   const time=`${pad(finishedAt.getHours())}-${pad(finishedAt.getMinutes())}-${pad(finishedAt.getSeconds())}`;
-  const textReport=buildApolloTextAuditReport({
+  return buildApolloTextAuditReport({
     reportId:`apollo-${userId??'anonymous'}-${finishedAt.getTime()}-${Math.random().toString(36).slice(2,10)}`,
     generatedAt:finishedAt.toISOString(),
     suggestedFileName:`${slug}_${date}_${time}.json`,
@@ -522,10 +492,13 @@ export async function captureV3Texts(options:V3AuditOptions) {
       durationMs:Math.max(0,finishedAt.getTime()-startedAt.getTime()),selection,
       settings:{shellAuditEnabled:options.shellAuditEnabled,experimentalContractV2Enabled:false}},
   },facts);
+  });
   textReport.facts.scopes=scopes;
-  await captureOverlayScreens(options,textReport.facts);guard();
+  if(options.perScreenCapture)return {runId:options.runId,dataId,textReport,frameTextScopes,
+    deferredScopes:options.selection.map(node=>({nodeId:node.id,name:node.name,width:'width'in node?node.width:0}))};
+  await reads.readAsync('capture-screen-images',scopeId,()=>captureOverlayScreens(options,textReport.facts));guard();
   await options.data.assertCurrent();guard();
-  return {runId:options.runId,dataId,textReport};
+  return {runId:options.runId,dataId,textReport,frameTextScopes};
 }
 
 // Native helpers retained from the V3 entry point.

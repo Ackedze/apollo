@@ -8,8 +8,10 @@ import type {
 import { createCooperativeYield } from '../utils/promisePool';
 import type { AuditSceneSnapshot } from '../source-observation';
 const { collectTexts } = require('../ux-writer-original-collector');
+const { createCaptureDiagnostics } = require('../capture-failure');
 
 type ResolveComponentKey = (node: SceneNode) => Promise<string | null>;
+export type TextFrameScope={scopeNodeId:string;collected:number;included:number;excludedNodeIds:string[];uncertainGeometry:Array<{nodeId:string;reason:string}>};
 
 export async function collectApolloTextFacts(
   roots: readonly SceneNode[],
@@ -19,13 +21,23 @@ export async function collectApolloTextFacts(
   snapshot?:AuditSceneSnapshot,
   scopes?: ApolloTextScope[],
   useOriginalCollector = false,
+  frameTextScopes?:TextFrameScope[],
 ): Promise<ApolloTextFact[]> {
   const facts: ApolloTextFact[] = [];
   const checkpoint = createCooperativeYield(throwIfCancelled);
+  const reads = createCaptureDiagnostics();
 
   const seen = new Set<string>();
   const identities = new Map<string, Promise<{key: string | null; name: string}>>();
   const duplicateChildNames = new Map<string, Set<string>>();
+  function frameBounds(node:SceneNode,scope:TextFrameScope){
+    try{
+      const box=node.absoluteBoundingBox;
+      if(box&&['x','y','width','height'].every(key=>Number.isFinite(box[key as keyof Rect]))&&box.width>0&&box.height>0)return box;
+      scope.uncertainGeometry.push({nodeId:node.id,reason:box?'bounds-invalid':'bounds-unavailable'});
+    }catch{scope.uncertainGeometry.push({nodeId:node.id,reason:'bounds-read-failed'});}
+    return null;
+  }
 
   function readComponentPath(node: TextNode, rootId: string): ApolloTextFact['componentPath'] {
     const path: NonNullable<ApolloTextFact['componentPath']> = [];
@@ -57,7 +69,7 @@ export async function collectApolloTextFacts(
       existing = (async () => {
         let main:ComponentNode|null=null;
         try {
-          main = node.type === 'INSTANCE' ? await (snapshot?.getMainComponent(node) ?? node.getMainComponentAsync())
+          main = node.type === 'INSTANCE' ? await reads.readAsync('read-main-component',node.id,()=>snapshot?.getMainComponent(node) ?? node.getMainComponentAsync())
             : node.type === 'COMPONENT' ? node : null;
         } catch(error) {
           throwIfCancelled();
@@ -65,7 +77,7 @@ export async function collectApolloTextFacts(
           if(!useOriginalCollector)throw error;
         }
         throwIfCancelled();
-        return {key: main?.key ?? null, name: main?.parent?.type === 'COMPONENT_SET' ? main.parent.name : main?.name ?? node.name};
+        return reads.read('read-component-identity',node.id,()=>({key: main?.key ?? null, name: main?.parent?.type === 'COMPONENT_SET' ? main.parent.name : main?.name ?? node.name}));
       })();
       identities.set(node.id, existing);
     }
@@ -85,8 +97,8 @@ export async function collectApolloTextFacts(
           id: node.id,
           name: original ? original.layer : node.name,
           type: node.type,
-          pageName: getPageName(node),
-          path: resolveNodePath(node),
+          pageName: reads.read('read-text-path',node.id,()=>getPageName(node)),
+          path: reads.read('read-text-path',node.id,()=>resolveNodePath(node)),
           visible: true,
           ancestorNodeIds: ancestors.map((context) => context.nodeId),
         },
@@ -102,7 +114,7 @@ export async function collectApolloTextFacts(
       if (scope) {
         fact.scopeNodeId = scope.nodeId;
         fact.effectiveOpacity = opacity;
-        if (ancestors.length) fact.componentPath = readComponentPath(node, ancestors[0].nodeId);
+        if (ancestors.length) fact.componentPath = reads.read('read-component-path',node.id,()=>readComponentPath(node, ancestors[0].nodeId));
         seen.add(node.id);
       }
       facts.push(fact);
@@ -125,32 +137,61 @@ export async function collectApolloTextFacts(
   if(useOriginalCollector) {
     if(!scopes || roots.some(root=>!('findAll'in root)||typeof root.findAll!=='function'))throw Error('AUDIT_SELECTION_REQUIRED');
     const selected=new Map(roots.map(root=>[root.id,root]));
-    throwIfCancelled();
-    const result=JSON.parse(await collectTexts({async getNodeByIdAsync(id:string){
-      throwIfCancelled();const root=selected.get(id);if(!root)return null;
-      // The original script retains its own queries; capture evidence as those queries run.
-      return {
-        get id(){return root.id;},get name(){return root.name;},get width(){return root.width;},
-        get absoluteTransform(){return root.absoluteTransform;},
+    const facades=new WeakMap<BaseNode,any>();
+    function facade(node:BaseNode|null):any {
+      if(!node)return null;
+      const existing=facades.get(node);if(existing)return existing;
+      const native:any=node,id=reads.read('read-id',null,()=>node.id);
+      // Intercept the original script's reads without editing it or reading extra fields.
+      const view={
+        get id(){return id;},
+        get type(){return reads.read('read-type',id,()=>native.type);},
+        get name(){return reads.read('read-name',id,()=>native.name);},
+        get parent(){return facade(reads.read('read-parent',id,()=>native.parent));},
+        get visible(){return reads.read('read-visible',id,()=>native.visible);},
+        get opacity(){return reads.read('read-opacity',id,()=>native.opacity);},
+        get width(){return reads.read('read-width',id,()=>native.width);},
+        get characters(){return reads.read('read-characters',id,()=>native.characters);},
+        get absoluteTransform(){return reads.read('read-absolute-transform',id,()=>native.absoluteTransform);},
+        async getMainComponentAsync(){return facade(await reads.readAsync('read-main-component',id,()=>native.getMainComponentAsync()));},
         findAll(predicate:(node:SceneNode)=>boolean){
-          throwIfCancelled();const matches=(root as SceneNode&ChildrenMixin).findAll(predicate);
-          snapshot?.observeTextQuery?.(root,predicate,matches);throwIfCancelled();return matches;
+          throwIfCancelled();
+          const observed=(child:SceneNode)=>predicate(facade(child));
+          const matches:SceneNode[]=reads.read('find-nodes',id,()=>native.findAll(observed));
+          reads.read('observe-query',id,()=>snapshot?.observeTextQuery?.(node as SceneNode,observed,matches));
+          throwIfCancelled();return matches.map(child=>facade(child));
         },
       };
-    }},roots.map(root=>root.id)));
+      facades.set(node,view);return view;
+    }
+    throwIfCancelled();
+    let result;
+    try {
+      result=JSON.parse(await collectTexts({async getNodeByIdAsync(id:string){
+        throwIfCancelled();return facade(selected.get(id)??null);
+      }},roots.map(root=>root.id)));
+    }catch(error){throw reads.fail(error);}
     throwIfCancelled();
     for(const screen of result.screens) {
       const root=selected.get(screen.id);
       if(!root||root.name!==screen.name||Math.round(root.width)!==screen.width)throw Error('AUDIT_SOURCE_CHANGED');
       const scope:ApolloTextScope={nodeId:screen.id,name:screen.name,width:screen.width,overlay:screen.overlay};
       scopes.push(scope);
+      const filter:TextFrameScope={scopeNodeId:screen.id,collected:screen.texts.length,included:0,excludedNodeIds:[],uncertainGeometry:[]};
+      const area=frameBounds(root,filter);
+      frameTextScopes?.push(filter);
       for(const row of screen.texts) {
         await checkpoint();
         if(seen.has(row.node))continue;
-        const node=await figma.getNodeByIdAsync(row.node);
+        const node=await reads.readAsync('resolve-text-node',row.node,()=>figma.getNodeByIdAsync(row.node));
         throwIfCancelled();
         if(!node||node.type!=='TEXT'||node.removed)throw Error('AUDIT_SOURCE_CHANGED');
-        await recordText(node,row.opacity,scope,row);
+        const box=area?frameBounds(node,filter):null;
+        if(area&&box&&(box.x+box.width<=area.x||box.x>=area.x+area.width||box.y+box.height<=area.y||box.y>=area.y+area.height)){
+          filter.excludedNodeIds.push(row.node);continue;
+        }
+        await reads.readAsync('enrich-text',row.node,()=>recordText(node,row.opacity,scope,row));
+        filter.included++;
       }
     }
     throwIfCancelled();

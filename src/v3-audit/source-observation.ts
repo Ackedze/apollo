@@ -90,7 +90,7 @@ export type AuditSceneSnapshot={
  getText(node:TextNode):string;
  getMainComponent(node:InstanceNode,readMain?:(node:InstanceNode)=>Promise<ComponentNode|null>):Promise<ComponentNode|null>;
  getMainComponentReadIssue?(nodeId:string):string|undefined;
- assertTextCurrent?(guard:()=>void):void;
+ assertTextCurrent?(guard:()=>void,verifyCollectedRead?:boolean):void;
  observeTextQuery?(root:SceneNode,predicate:(node:SceneNode)=>boolean,matches:readonly SceneNode[]):void;
  observeTextRead?(node:TextNode,root:SceneNode,read:{layer:string;text:string;x:number;y:number;opacity:number}):void;
  shouldSkipShared?(node:SceneNode):Promise<boolean>;
@@ -125,6 +125,7 @@ export function createV3SourceObservation(kind:'components'|'texts'='components'
   if('opacity'in node)field('opacity',()=>node.opacity);
   if('width'in node&&textRoots.has(value.id as string))field('width',()=>node.width);
   if(visibilityOnly)return value;
+  if('absoluteBoundingBox'in node&&(node.type==='TEXT'||textRoots.has(value.id as string)))optional('absoluteBoundingBox',()=>node.absoluteBoundingBox);
   if('children'in node)field('children',()=>Array.from<BaseNode,string>(node.children,child=>child.id));
   if(node.type==='TEXT'){
    field('characters',()=>node.characters);
@@ -325,6 +326,9 @@ export function createV3SourceObservation(kind:'components'|'texts'='components'
    if(!record||record.node.type!=='TEXT'||record.node.removed||record.node.characters!==change.text)throw Error('AUDIT_SOURCE_CHANGED');
    const before=JSON.parse(record.value||'null');if(!before||typeof before.characters!=='string')throw Error('AUDIT_SOURCE_CHANGED');
    const value=expected(record);value.characters=change.text;
+   // Auto-sizing may change this target's bounds as a direct consequence of our text write.
+   // Other observed layers and the screen retain their pre-write evidence.
+   if(Object.prototype.hasOwnProperty.call(before,'absoluteBoundingBox'))value.absoluteBoundingBox=record.node.absoluteBoundingBox;
    if(before.autoRename===true&&record.node.autoRename){
     value.name=record.node.name;
     renamed.add(record.node.id);
@@ -644,13 +648,13 @@ export function createV3SourceObservation(kind:'components'|'texts'='components'
    },
   };
  }
- function assertTextCurrent(guard:()=>void){
+ function assertTextCurrent(guard:()=>void,verifyCollectedRead=false){
   if(!textOnly)throw Error('AUDIT_ACTION_UNAVAILABLE');
   for(const record of nodes.values()){guard();if(!stable(record))throw Error('AUDIT_SOURCE_CHANGED');}
   if(inlineTexts){
    if(captureNotificationsOverflow){refuse('notification-overflow');throw Error('AUDIT_SOURCE_CHANGED');}
    assertTextQueries(guard);
-   if(!ready)for(const item of textReads.values()){guard();assertTextRead(item);}
+   if(!ready||verifyCollectedRead)for(const item of textReads.values()){guard();assertTextRead(item);}
   }
   guard();
  }
@@ -739,6 +743,17 @@ export function createV3SourceObservation(kind:'components'|'texts'='components'
  return{
   unchanged,verify,snapshot,assertTextCurrent,assertTextMutationEvidence,assertNodeCurrent,recordPaintChange,recordTextChanges,queueCaptureChange,finishCapture,impacts,dependencies,diagnostic:()=>diagnostic,
   observedNode(id:string){return nodes.get(id)?.node;},
+  beginTextRead(){
+   if(!textOnly)throw Error('AUDIT_ACTION_UNAVAILABLE');
+   const before=new Map(Array.from(nodes,([id,record])=>[id,Object.assign({},record,{fields:new Set(record.fields),optionalUnreadable:record.optionalUnreadable?.slice()})]));
+   const queries=textQueries.length,reads=new Map(textReads),hiddenBefore=new Set(hidden);
+   // Discard only unfinished read caches; notifications and invalidation are never rolled back.
+   return ()=>{
+    nodes.clear();for(const [id,record]of before)nodes.set(id,record);
+    textQueries.length=queries;textReads.clear();for(const [id,item]of reads)textReads.set(id,item);
+    hidden.clear();for(const id of hiddenBefore)hidden.add(id);
+   };
+  },
   async prepareTexts(roots:SceneNode[],guard:()=>void){
    if(!textOnly)throw Error('AUDIT_ACTION_UNAVAILABLE');
    inlineTexts=true;textGuard=guard;

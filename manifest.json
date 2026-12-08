@@ -14,7 +14,9 @@
       "http://localhost:3001",
       "https://ackedze.github.io/design-system_ab/JSONS/apollo/indexes/athena-audit.json",
       "https://ackedze.github.io/design-system_ab/JSONS/apollo/indexes/liquid-glass-registry.json",
-      "https://dwjnndpxzqizrcwpasrs.supabase.co/functions/v1/apollo-telemetry"
+      "https://dwjnndpxzqizrcwpasrs.supabase.co/functions/v1/apollo-telemetry",
+      "https://dev.alfa-hub.ru",
+      "https://alfa-hub.ru"
     ],
     "reasoning": "Use Apollo Proxy for data and AI features. Download the public Athena index and Liquid Glass registry from the design-system repository if unavailable in Proxy. Send Apollo product telemetry to the configured endpoint."
   },

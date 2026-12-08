@@ -3,3 +3,8 @@
 .apollo-product-statistics-content :is(input,button):focus-visible { outline:2px solid #2a77ef; outline-offset:3px; }
 .apollo-product-statistics-content [role="alert"] { color:#a52b25; }
 .apollo-product-statistics-actions { display:flex; flex-wrap:wrap; gap:8px; }
+.apollo-alfa-hub-fields { display:grid; gap:16px; border:0; margin:0; padding:0; min-inline-size:0; }
+.apollo-alfa-hub-fields label { display:grid; gap:6px; }
+.apollo-alfa-hub-fields input { box-sizing:border-box; width:100%; padding:9px 12px; border:1px solid var(--figma-color-border,#888); border-radius:8px; color:inherit; background:var(--figma-color-bg,#fff); font:inherit; }
+.apollo-alfa-hub-save { font:inherit; color:#fff; background:#2458c4; border:0; border-radius:8px; padding:8px 14px; cursor:pointer; }
+.apollo-alfa-hub-save:disabled { opacity:.55; cursor:default; }

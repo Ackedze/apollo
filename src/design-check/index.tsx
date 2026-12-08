@@ -1,4 +1,4 @@
-import {StatisticsDiagnostics} from '../product-statistics/StatisticsConnection';
+import {AlfaHubKeys, StatisticsDiagnostics} from '../product-statistics/StatisticsConnection';
 import {SkillCheckGate} from '../skills/shared/SkillCheckGate';
 import {AuditToast} from './AuditToast';
 import {Button} from './v3/ui-app/components/Button';
@@ -26,6 +26,7 @@ import assets from "./assets";
 import skillSharedAssets from "../skills/shared/assets.json";
 import {SkillsPanel} from "../skills/layer-names/SkillsPanel";
 import {SkillStage} from '../skills/shared/SkillStage';
+import {SkillDialog,Presence} from '../skills/shared/SkillDialog';
 import {GlassurSkill} from '../skills/glassur/GlassurSkill';
 import {ReglyphSkill} from "../skills/reglyph/ReglyphSkill";
 import { ProgressBarPilot } from './ProgressBarPilot';
@@ -217,6 +218,8 @@ function DesignCheckShell({ controller, slots, dataOptions }: { controller: Cont
   const state = useSyncExternalStore(controller.subscribe, controller.getState), settings = state.settings;
   const launcher = useRef<HTMLButtonElement>(null);
   const [textToolOpen, setTextToolOpen] = useState(false);
+  const [textCloseConfirmation,setTextCloseConfirmation] = useState(false);
+  const textStayButton = useRef<HTMLButtonElement>(null);
   const textToolCard = useRef<HTMLButtonElement>(null);
   const textToolDialog = useRef<HTMLDialogElement>(null);
   const textRunScope = useRef('');
@@ -234,6 +237,7 @@ function DesignCheckShell({ controller, slots, dataOptions }: { controller: Cont
   const showAudit = activeScreen === 'check' || showTextTool;
   const documentAction = state.documentPageAvailable && controller.hasDocumentAuditPort();
   const actionBusy = state.documentAction.busy || state.auditBusy || ['loading','cancelling'].includes(state.documentAudit.status);
+  const [alfaHubOpen,setAlfaHubOpen]=useState(false);
   const [statisticsOpen,setStatisticsOpen]=useState(false);
   const [settingsHost, setSettingsHost] = useState<HTMLDivElement | null>(null);
   const [platformHost, setPlatformHost] = useState<HTMLDivElement | null>(null);
@@ -275,12 +279,22 @@ function DesignCheckShell({ controller, slots, dataOptions }: { controller: Cont
   }, [state.audit, state.auditBusy, state.auditStale, state.auditError, state.documentAudit.status, state.documentAudit.result, state.documentAudit.error,state.v3Audit]);
   const capabilities = controller.getSettingCapabilities();
   const v3=state.v3Audit;
+  const checkingTexts=!!v3?.busy&&v3.kind==='texts';
+  useEffect(()=>{if(textCloseConfirmation)textStayButton.current?.focus({preventScroll:true});},[textCloseConfirmation]);
   function startTextAudit() {
     if (!scope || !textToolOpen) return;
+    setTextCloseConfirmation(false);
     textRunScope.current = scope;
     void controller.startAudit('texts');
   }
   function closeTextTool() {
+    if(checkingTexts){setTextCloseConfirmation(true);return;}
+    setTextCloseConfirmation(false);
+    setTextToolOpen(false);
+  }
+  function finishTextTool() {
+    if(checkingTexts)controller.stopAudit();
+    setTextCloseConfirmation(false);
     setTextToolOpen(false);
   }
   const redesignedDesign = !!v3 && activeScreen === 'check';
@@ -353,7 +367,7 @@ function DesignCheckShell({ controller, slots, dataOptions }: { controller: Cont
     : actionBusy ? 'Остановить' : redesignedDesign && summary.total !== null ? 'Новая проверка' : 'Проверить';
   const actionDisabled = state.documentAction.busy || state.auditStopping || !actionBusy && (!state.auditReady || !scope);
   const auditFooter = <footer className="apollo-audit-footer" aria-label="Запуск проверки" hidden={redesignedDesign || showTextTool || !showAudit || activeScreen==='check'&&['styles','components','base'].includes(groupId||'')}>
-      <TopSection onStatisticsOpen={dataOptions.productStatisticsClient?()=>setStatisticsOpen(true):undefined} title="Apollo" settingsHost={settingsHost} settingsLogo={assets.logo} platformHost={platformHost} readContractData={dataOptions.readContractData} proxy={state.chat.proxy} proxyError={proxyError} settingsMessage={state.preferenceError || state.settingsNotice} onProxyRefresh={controller.refreshProxyStatus} auditControlsVisible={showAudit&&!redesignedDesign} pageTypeInSettings={redesignedDesign} overlayScope={`${state.mode}:${state.chat.open}:${showTextTool}:${actionBusy}`} pageTypeId={settings.pageTypeId} channelId={settings.channelId} pickerLabel={settings.pickerLabel}
+      <TopSection onAlfaHubOpen={dataOptions.productStatisticsClient?()=>setAlfaHubOpen(true):undefined} onStatisticsOpen={dataOptions.productStatisticsClient?()=>setStatisticsOpen(true):undefined} title="Apollo" settingsHost={settingsHost} settingsLogo={assets.logo} platformHost={platformHost} readContractData={dataOptions.readContractData} proxy={state.chat.proxy} proxyError={proxyError} settingsMessage={state.preferenceError || state.settingsNotice} onProxyRefresh={controller.refreshProxyStatus} auditControlsVisible={showAudit&&!redesignedDesign} pageTypeInSettings={redesignedDesign} overlayScope={`${state.mode}:${state.chat.open}:${showTextTool}:${actionBusy}`} pageTypeId={settings.pageTypeId} channelId={settings.channelId} pickerLabel={settings.pickerLabel}
       actionLabel={ state.documentAction.status==='refreshing' ? 'Перепроверяем' : state.documentAction.busy ? 'Выполняем' : state.auditStopping ? 'Останавливаем' : actionBusy ? 'Остановить' : 'Проверить'} actionDisabled={showTextTool&&(!v3||!scope) || state.documentAction.busy || state.auditStopping || !actionBusy&&(!state.auditReady || activeScreen==='check'&&!scope)}
       actionLoading={activeScreen === 'check' && state.documentAction.busy} actionType={activeScreen === 'check' && state.documentAction.busy ? 'secondary' : 'primary'} compact={false}
       shellAuditEnabled={settings.shellAuditEnabled} connectCatalogs={v3?true:settings.connectCatalogs} showExpectedCustomizations={settings.showExpectedCustomizations}
@@ -410,6 +424,7 @@ function DesignCheckShell({ controller, slots, dataOptions }: { controller: Cont
         {dataOptions.resizeWindow && <WindowSizeButton resizeWindow={dataOptions.resizeWindow} />}
       </div>
     </header>
+    {alfaHubOpen&&<AlfaHubKeys client={dataOptions.productStatisticsClient} onClose={()=>{setAlfaHubOpen(false);settingsHost?.querySelector<HTMLButtonElement>('button')?.focus();}}/>}
     {dataOptions.productStatisticsClient&&<StatisticsDiagnostics client={dataOptions.productStatisticsClient} open={statisticsOpen} onClose={()=>{setStatisticsOpen(false);settingsHost?.querySelector<HTMLButtonElement>('button')?.focus();}}/>}
     <div className={`design-check-background${!showTextTool && compatibilityNotice ? ' has-compatibility-notice' : ''}`}>
       {!showTextTool && compatibilityNotice}
@@ -515,6 +530,14 @@ function DesignCheckShell({ controller, slots, dataOptions }: { controller: Cont
               <button className="apollo-skill-close" type="button" aria-label="Закрыть проверку текстов" onClick={closeTextTool}><img src={skillIcons.close} alt="" /></button></header>
               <div className="apollo-results"><ExistingSlot node={slots.texts} />{!slots.texts && <p className="placeholder">Проверка текстов ещё не подключена.</p>}</div></>}
         </dialog>, document.body)}
+        <Presence>{showTextTool&&checkingTexts&&textCloseConfirmation&&<SkillDialog title="Завершить проверку?" closeIcon={skillIcons.close}
+          className="apollo-reglyph-confirm apollo-text-close-confirm" onClose={()=>setTextCloseConfirmation(false)}>
+          <main className="apollo-skill-content"><p>Все данные будут потеряны, придётся запускать заново</p></main>
+          <footer className="apollo-skill-footer"><div className="apollo-skills-actions">
+            <Button label="Завершить" onPress={finishTextTool}/>
+            <Button label="Остаться" type="secondary" buttonRef={textStayButton} onPress={()=>setTextCloseConfirmation(false)}/>
+          </div></footer>
+        </SkillDialog>}</Presence>
         <Chat controller={controller} restoreFocus={launcher} />
       </div>
     </div>

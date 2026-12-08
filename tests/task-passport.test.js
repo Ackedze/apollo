@@ -717,6 +717,63 @@ test('client gates capture on explicit v2 and keeps the brief on cancellation or
   assert.equal(messages.every(message => message.operation === 'capture' && message.schemaVersion === WIRE_V2),true);
 });
 
+test('native Passport 0.7 capture waits past 30 seconds and Stop discards a late reply', {timeout:2000}, async t => {
+  const {createTaskPassportClient} = require('../src/skills/task-passport/client');
+  const {WIRE_V4} = require('../src/skills/task-passport/protocol');
+  const {PASSPORT_V07_REVISION,passportV07Scripts} = require('../src/skills/shared/editorial-profile');
+  const {snapshot} = captureFlow(canvas().api);
+  const posted = [], cancellations = [];
+  let capture = Promise.withResolvers();
+  t.mock.timers.enable({apis:['setTimeout']});
+  const client = createTaskPassportClient({endpoint:'http://fixture',send(message) {
+    if (message.operation==='capabilities') {
+      client.accept({type:'task-passport-reply',requestId:message.requestId,result:{passportV07Revision:PASSPORT_V07_REVISION}});
+    } else if (message.operation==='capture') capture.resolve(message);
+    else if (message.operation==='cancel') cancellations.push(message.payload.captureId);
+  },async request(url,options) {
+    if (url.endsWith('/status')) return Response.json({schemaVersions:[WIRE_V2,WIRE_V4],originals:[{
+      schemaVersion:WIRE_V4,skillVersion:'0.7.0',originalRevision:PASSPORT_V07_REVISION,
+      collectorSha256:passportV07Scripts['task-passport/scripts/collect_flow.js'],
+      rendererSha256:passportV07Scripts['task-passport/scripts/render_passport.js'],
+    }]});
+    posted.push(options.body);
+    return Response.json({error:'TASK_PASSPORT_INPUT_INVALID'},{status:400});
+  }});
+  await client.checkForm();
+  client.editText('Меняем оплату счёта для клиентов');
+  const reply = ({requestId}) => client.accept({type:'task-passport-reply',requestId,result:{
+    captureId:requestId,snapshot,flow:{screens:snapshot.screens},screenshots:[],
+  }});
+  const slow = client.start();
+  const slowRequest = await capture.promise;
+  t.mock.timers.tick(120_000);
+  await Promise.resolve();
+  assert.equal(client.getState().phase,'reading');
+  assert.equal(posted.length,0);
+  reply(slowRequest);
+  await slow;
+  assert.equal(posted.length,1);
+
+  capture = Promise.withResolvers();
+  const cancelled = client.start();
+  const cancelledRequest = await capture.promise;
+  client.cancel();
+  await cancelled;
+  assert.deepEqual(cancellations,[cancelledRequest.requestId]);
+  assert.equal(client.getState().error,'Сборка остановлена.');
+
+  capture = Promise.withResolvers();
+  const retry = client.start();
+  const retryRequest = await capture.promise;
+  reply(cancelledRequest);
+  await Promise.resolve();
+  assert.equal(client.getState().phase,'reading');
+  assert.equal(posted.length,1);
+  reply(retryRequest);
+  await retry;
+  assert.equal(posted.length,2);
+});
+
 test('passport polling allows a long approval and model run and still has a deadline', async t => {
   const {createTaskPassportClient} = require('../src/skills/task-passport/client');
   const {snapshot} = captureFlow(canvas().api);

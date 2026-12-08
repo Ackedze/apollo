@@ -49,7 +49,7 @@ const briefFields:{id:BriefFieldId;label:string;hint:string}[] = BRIEF_FIELDS;
 type PassportState = {
   phase:string; scope:string; brief:Record<BriefFieldId,string>; validSelection:boolean; available:boolean; error:string;
   invalidBriefFields:BriefFieldId[]; stale:boolean; saved:boolean; screenNames:Record<string,string>; flowName:string; hasDiagnostic:boolean;
-  freeBrief:boolean; briefText:string; scopePages:string[];
+  freeBrief:boolean; briefText:string; scopePages:string[]; formStatus:'checking'|'ready'|'failed';
   skillVersion?:string; originalFlow?:OriginalFlow|null;
   result:Draft|{status:'brief_insufficient'|'clarification_required'|'flow_not_found';questions:string[]}|null;
 };
@@ -63,7 +63,7 @@ type PassportClient = {
 function passportView(state:PassportState) {
   if (state.phase !== 'saving' && progress[state.phase]) return 'progress';
   if (state.result?.status === 'draft') return 'result';
-  return 'brief';
+  return state.formStatus === 'ready' ? 'brief' : 'setup';
 }
 
 function itemKey({value,source,screen,quote}:Item) {
@@ -265,7 +265,10 @@ function Actions({client,state,stage,newPassport,start}:{
   client:PassportClient;state:PassportState;stage?:string;newPassport:()=>void;start:()=>void;
 }) {
   if (stage) return <Button label="Остановить" type="secondary" loading onPress={client.cancel} />;
-  if (state.result?.status !== 'draft') return <Button label="Собрать паспорт" disabled={!state.freeBrief && !state.validSelection} onPress={start} />;
+  if (state.result?.status !== 'draft') {
+    if (state.formStatus === 'failed') return <Button label="Повторить" onPress={() => void client.checkForm()} />;
+    return <Button label="Собрать паспорт" disabled={state.formStatus !== 'ready' || !state.freeBrief && !state.validSelection} onPress={start} />;
+  }
   const saving = state.phase === 'saving';
   return <>
     <Button label="Новый паспорт" type="secondary" disabled={saving} onPress={newPassport} />
@@ -279,6 +282,10 @@ function Content({client,state,id,stage,tab}:{
 }) {
   if (stage) return <SkillStage idle message={stage} announce={false}
     description={<p className="apollo-skill-scope-name" title={state.flowName}>{state.flowName}</p>} />;
+  if (state.result?.status !== 'draft' && state.formStatus === 'checking')
+    return <SkillStage idle message={progress.connecting} />;
+  if (state.result?.status !== 'draft' && state.formStatus === 'failed')
+    return <p className="apollo-passport-error" role="alert">{state.error}</p>;
   if (state.result?.status !== 'draft') return <>
     <div className="apollo-passport-invitation">
       <SkillStage message={<>Посмотрю макеты, сформирую описание<br />и паспорт задачи</>} announce={false}
@@ -337,6 +344,7 @@ export function TaskPassportSkill({client}:{client:PassportClient}) {
     if (content.current) content.current.scrollTop = 0;
   }
   function newPassport() {
+    void client.checkForm();
     client.editBrief();
     selectTab(tabs[0]);
   }
@@ -349,7 +357,7 @@ export function TaskPassportSkill({client}:{client:PassportClient}) {
 
   return <>
     <button ref={card} className="apollo-skill-card apollo-passport-card" type="button" aria-haspopup="dialog"
-      aria-labelledby={id+'-card'} aria-describedby={id+'-agent '+id+'-description'} onClick={() => {setOpen(true);void client.checkForm();}}>
+      aria-labelledby={id+'-card'} aria-describedby={id+'-agent '+id+'-description'} onClick={() => {if (!hasResult) void client.checkForm(); setOpen(true);}}>
       <span className="apollo-skill-copy">
         <span className="apollo-skill-title"><strong id={id+'-card'}>Паспорт задачи</strong>
           <span className="apollo-skill-agent-label" id={id+'-agent'}>Агент</span></span>

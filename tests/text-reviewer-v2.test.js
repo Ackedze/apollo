@@ -449,7 +449,7 @@ test('accepted UX Writer native capture supplies the same fingerprint to Reviewe
   const manifestBody={schemaVersion:dataProtocol.SCHEMA,entryUrl:url,policyFileId:fileId,files:[{id:fileId,sha256:'b'.repeat(64),bytes:10,urls:[url]}]};
   const digest=createHash('sha256').update(dataProtocol.canonical(manifestBody)).digest('hex');
   const manifest={dataId:digest,...manifestBody};
-  const f=scene();await passport(f);
+  const f=scene();f.done.absoluteBoundingBox.x=f.second.absoluteBoundingBox.x;await passport(f);
   const view=Object.assign(f.api,{root:{name:'Fixture'},editorType:'figma',mixed:Symbol('mixed'),getNodeByIdAsync:async id=>f.nodes.get(id)});
   globalThis.figma=view;t.after(()=>delete globalThis.figma);
   const compiled=await esbuild.build({entryPoints:[path.join(__dirname,'../src/v3-audit/native-port.ts')],bundle:true,write:false,

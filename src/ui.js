@@ -34,7 +34,7 @@ const compatibility = require('./compatibility').createCompatibilityClient({ req
     }
   } });
 const canDeliverStatistics=async()=>Date.now()>=retryStatisticsHealthAt&&(await compatibility.refresh()).available;
-const productStatisticsClient=require('./product-statistics/client').createProductStatisticsClient({send:value=>parent.postMessage({pluginMessage:value},'*'),pluginVersion:require('../package.json').version});
+const productStatisticsClient=require('./product-statistics/client').createProductStatisticsClient({send:value=>parent.postMessage({pluginMessage:value},'*'),pluginVersion:require('../package.json').version,readProxyVersion:compatibility.proxyVersion});
 let productAskActivity=null;let productToolActivity=null;const productToolParents=new Map();
 function toolStatistics(kind){
  const legacy=tokenJournalClient.begin(kind),feature=kind.startsWith('reglyph')?'reglyph':'layer-names',operation=kind.endsWith('apply')||kind.endsWith('replace')?'apply':kind.endsWith('undo')?'undo':'scan';
@@ -66,13 +66,14 @@ const dialogue = createExistingDialoguePort({ request: (url, options) => product
 let pendingContractDelivery=null,pendingNativeDelivery=null,contractContext=null;
 let contractStopping=false, currentPageId='';
 const designCheck = createDesignCheckController({ onChatOperation:platform=>{const activity=productStatisticsClient.begin('ask','ask',{platform});productAskActivity=activity;return {finish(status){activity.finish(status);if(productAskActivity===activity)productAskActivity=null;}};}, auditEngine:'v3', settingCapabilities:{shellAuditEnabled:true,showExpectedCustomizations:true}, tabs: tabDefinitions, preferenceScope:'agent-source',preferences:uiClient.preferences,dialogue,beforeOperation:compatibility.ensure,
-  beforeAudit:kind=>kind==='texts'?compatibility.ensure():undefined,
+  beforeAudit:kind=>kind==='texts'?compatibility.ensureUxWriter():undefined,
   onSettingChange:key=>{if(['pickerLabel','channelId','pageTypeId','shellAuditEnabled'].includes(key))v3Client?.invalidate();},
   onStopAudit:()=>v3Client.stop(),
   onAudit:input=>v3Client.start(input)
 });
 v3Client=require('./v3-audit/ui-client').createV3UiClient({send,request:(url,options)=>fetch(url,options),endpoint:BASE,statistics:auditStatisticsClient,telemetry:productStatisticsClient,
   readNativeReadVersion:compatibility.editorialNativeReadVersion,
+  readNativeReadKinds:compatibility.editorialNativeReadKinds,
  onStart:(requestId,recheck)=>{if(!recheck)tokenJournalClient.start(requestId);},
  onChange:value=>{designCheck.setV3AuditState(value);controls();}});
 
@@ -111,7 +112,7 @@ taskPassportClient=createTaskPassportClient({telemetry:productStatisticsClient,
   isBusy:()=>legacyOperationUnavailable(false,false,false,true)||contractFocusClient.busy()||['loading','cancelling'].includes(designCheck.getState().documentAudit.status),
   onChange:()=>controls(),
 });
-textReviewerClient=createTextReviewerClient({
+textReviewerClient=createTextReviewerClient({telemetry:productStatisticsClient,
   send,endpoint:BASE+'/skills/text-reviewer',beforeOperation:compatibility.ensure,
   readUxWriter:()=>v3Client?.reviewEvidence(),
   platform:()=>['iOS','Android'].includes(designCheck.getState().settings.pickerLabel)?'abm':'ab',

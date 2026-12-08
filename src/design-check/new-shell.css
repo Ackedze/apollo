@@ -250,6 +250,11 @@
 .apollo-overview-group:disabled,.apollo-base-result:disabled { cursor:default; }
 .apollo-overview-group:disabled strong,.apollo-base-result:disabled > span:first-child { color:rgba(4,4,19,.55); }
 .apollo-v3-findings { display:flex; flex-direction:column; gap:8px; }
+.apollo-glyph26-banner.apollo-corporate-replace-banner { align-items:center; justify-content:space-between; gap:16px; min-height:52px; margin:0 0 4px; padding:10px 16px 10px 18px; border-radius:16px; color:#152c4b; }
+.apollo-corporate-replace-banner button { flex:none; min-height:36px; padding:6px 14px; border:0; border-radius:999px; background:#fff; color:inherit; font-family:inherit; font-size:14px; font-weight:500; line-height:20px; cursor:pointer; }
+.apollo-corporate-replace-banner button:not(:disabled):hover { background:#f1f6ff; }
+.apollo-corporate-replace-banner button:disabled { opacity:.45; cursor:default; }
+.apollo-corporate-choice-heading { margin:16px 4px 12px; font-size:18px; line-height:24px; font-weight:500; letter-spacing:-.2px; }
 .apollo-v3-findings .apollo-finding-status { flex:0 0 12px; height:20px; margin-right:8px; }
 .apollo-v3-findings .apollo-finding-status img { top:-5px; }
 .apollo-v3-findings .apollo-finding-status.current > span { top:3px; }

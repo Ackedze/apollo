@@ -1,8 +1,9 @@
 'use strict';
 const p = require('./protocol');
+const { deliverAlfaHub } = require('./alfa-hub');
 const { ENDPOINT, validConnection } = require('./native');
 const uuid = () => 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : r & 3 | 8).toString(16); });
-function createProductStatisticsClient({ send, request = fetch, now = Date.now, pluginVersion = null, onChange = () => {}, timeoutMs = 10000, retryMs = 30000 }) {
+function createProductStatisticsClient({ send, request = fetch, now = Date.now, pluginVersion = null, readProxyVersion = () => null, onChange = () => {}, timeoutMs = 10000, retryMs = 30000 }) {
   const pending = new Map(), unsaved = new Map(), active = new Map(), listeners = new Set();
   let seq = 0, flushing = false, timer = null, closed = false, connection = null;
   let diagnostics = { connected: false, queued: 0, unsaved: 0, unreadable: 0, error: null, lastSentAt: null };
@@ -78,19 +79,30 @@ function createProductStatisticsClient({ send, request = fetch, now = Date.now, 
           'x-apollo-statistics-context': encodeURIComponent(JSON.stringify({ context: c, feature_id: featureId, operation, started_at: startedAt, platform, is_test: isTest, plugin_version: pluginVersion })) };
       },
       agent() {},
-      finish(status = 'completed', metrics = {}, findings = []) {
+      finish(status = 'completed', metrics = {}, findings = [], completedVersion = null) {
         if (finished) return; finished = true; active.delete(id);
+        skillVersion = completedVersion || skillVersion;
+        const proxyVersion = readProxyVersion();
         const batches = []; let batch = [];
         for (const finding of findings) { if(batch.length && (batch.length===100 || p.byteSize(batch)+p.byteSize(finding)>110000)){batches.push(batch);batch=[];} batch.push(finding); }
         if (batch.length) batches.push(batch);
         const finalMetrics = Object.assign({}, metrics, { findings_total: findings.length, detail_batches: batches.length });
-        void event('operation.finished',status,finalMetrics).then(enqueue);
+        void event('operation.finished',status,finalMetrics).then(result => {
+          enqueue(result);
+          if (status !== 'completed' || isTest ||
+              !((featureId === 'ux-writer-v2' && ['check','recheck'].includes(operation)) ||
+                (['task-passport','text-reviewer'].includes(featureId) && operation === 'create'))) return;
+          const hubEvent = Object.assign({}, result, { payload: Object.assign({}, result.payload, { proxy_version: proxyVersion }) });
+          void rpc('alfa-keys').then(keys => deliverAlfaHub(hubEvent, keys, request, timeoutMs))
+            .then(alfaHub => notify({ alfaHub }), () => notify({ alfaHub: { error: 'storage' } }));
+        });
         batches.forEach((rows,index) => { void event('findings.batch',status,{},rows,index).then(enqueue); });
       }
     };
     active.set(id,activity); return activity;
   }
   return {
+    readAlfaKeys: () => rpc('alfa-keys'), saveAlfaKeys: keys => rpc('save-alfa-keys', {keys}),
     begin, flush, subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); }, getState: () => diagnostics,
     async request(activity,url,options = {}) { let timer;const extra=activity?await Promise.race([activity.headers().catch(()=>({})),new Promise(resolve=>{timer=setTimeout(()=>resolve({}),150);})]).finally(()=>clearTimeout(timer)):{};const headers=Object.assign({},options.headers,extra);return request(url,Object.assign({},options,{headers})); },
     accept(m) {

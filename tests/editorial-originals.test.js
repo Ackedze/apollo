@@ -2,13 +2,14 @@ const test=require('node:test'), assert=require('node:assert/strict');
 const {createHash}=require('node:crypto');
 const {taskPassportEditorial}=require('../scripts/task-passport-editorial.cjs');
 const {collectOriginalPassport,originalImages}=require('../src/skills/task-passport/editorial-native');
-const {collectOriginalReview,renderOriginalReview}=require('../src/skills/text-reviewer/editorial-native');
+const {collectOriginalReview,captureOriginalReviewImages,renderOriginalReview}=require('../src/skills/text-reviewer/editorial-native');
 const {createTaskPassportBridge}=require('../src/skills/task-passport/native');
 const {createTaskPassportClient}=require('../src/skills/task-passport/client');
 const {WIRE_V2:passportLegacyWire,WIRE_V3:passportWire,WIRE_V4:passportV07Wire,freeBriefError,originalPassportView}=require('../src/skills/task-passport/protocol');
 const {createTextReviewerBridge}=require('../src/skills/text-reviewer/native');
 const {createTextReviewerClient}=require('../src/skills/text-reviewer/client');
-const {WIRE:reviewStatusWire,WIRE_V2:reviewLegacyWire,WIRE_V3:reviewWire}=require('../src/skills/text-reviewer/protocol');
+const {originalReviewPresentation}=require('../src/skills/text-reviewer/review-original');
+const {WIRE:reviewStatusWire,WIRE_V2:reviewLegacyWire,WIRE_V3:reviewWire,WIRE_V4:visualReviewWire}=require('../src/skills/text-reviewer/protocol');
 const {ORIGINALS_REVISION,PASSPORT_V07_REVISION,originalScripts,passportV07Scripts,originalProfile}=require('../src/skills/shared/editorial-profile');
 const {VERSION:readVersion,HEADER:readHeader}=require('../src/skills/shared/editorial-native-read');
 
@@ -50,6 +51,73 @@ function scene() {
   return {api,page,first,second,make};
 }
 const quiet=()=>{};
+
+test('Reviewer captures the selected section first and keeps the collector screen order and missing image receipts',async t=>{
+ const {api,page,first,second,make}=scene();
+ const section=make('SECTION','Секция флоу');
+ page.appendChild(section);section.appendChild(first);section.appendChild(second);
+ const calls=[];
+ for(const node of [page,section,first,second])node.exportAsync=async()=>{
+  calls.push(node.id);
+  if(node===second)throw Error('unavailable');
+  return Buffer.from(smallPng,'base64');
+ };
+ const capture={roots:[section],nodes:[second,first],original:{section:{id:section.id}}};
+ let finishOverview, failScreen, markScreenStarted;
+ const overview=new Promise(resolve=>{finishOverview=resolve;});
+ const nextScreen=new Promise((resolve,reject)=>{failScreen=reject;});
+ const screenStarted=new Promise(resolve=>{markScreenStarted=resolve;});
+ for(const [node,task] of [[section,overview],[second,nextScreen]])node.exportAsync=()=>{
+  calls.push(node.id);
+  if(node===second)markScreenStarted();
+  return task;
+ };
+ const pending=captureOriginalReviewImages(api,capture,quiet,true);
+ await new Promise(setImmediate);
+ assert.deepEqual(calls,[section.id]);
+ const start=Date.now();
+ const clock=t.mock.method(Date,'now',()=>start+13_000);
+ finishOverview(Buffer.from(smallPng,'base64'));
+ await screenStarted;
+ assert.deepEqual(calls,[section.id,second.id]);
+ failScreen(Error('unavailable'));
+ const result=await pending;
+ clock.mock.restore();
+ assert.deepEqual(calls,[section.id,second.id,first.id]);
+ assert.equal(result.sectionImage.sectionId,section.id);
+ assert.equal(result.sectionImage.status,'available');
+ assert.deepEqual(result.screenshots.map(({screenId,status})=>[screenId,status]),
+  [[second.id,'unavailable'],[first.id,'available']]);
+ calls.length=0;
+ assert.equal((await captureOriginalReviewImages(api,capture,quiet,false)).sectionImage,undefined);
+ assert.deepEqual(calls,[second.id,first.id]);
+ calls.length=0;
+ delete page.exportAsync;
+ const frames={...capture,roots:[first,second],original:{section:{id:page.id}}};
+ const missingSection=await captureOriginalReviewImages(api,frames,quiet,true);
+ assert.equal(missingSection.sectionImage.sectionId,page.id);
+ assert.equal(missingSection.sectionImage.status,'unavailable');
+ assert.equal(missingSection.sectionImage.image,null);
+ assert.deepEqual(calls,[second.id,first.id]);
+ section.exportAsync=async()=>{throw Error('unavailable');};
+ const unavailable=await captureOriginalReviewImages(api,capture,quiet,true);
+ assert.deepEqual([unavailable.sectionImage.sectionId,unavailable.sectionImage.status,unavailable.sectionImage.image],
+  [section.id,'unavailable',null]);
+ assert.ok(unavailable.sectionImage.reason);
+ const fullSize=Buffer.alloc(2*1024**2+1);
+ Buffer.from(smallPng,'base64').copy(fullSize);
+ fullSize.writeUInt32BE(2048,16);
+ first.exportAsync=async options=>{
+  assert.equal(options.constraint.value,1);
+  return fullSize;
+ };
+ const single={roots:[first],nodes:[first],original:{section:{id:first.id}}};
+ const full=await captureOriginalReviewImages(api,single,quiet,true);
+ const dataUri='data:image/png;base64,'+fullSize.toString('base64');
+ assert.equal(full.sectionImage.image,dataUri);
+ assert.equal(full.screenshots[0].image,dataUri);
+});
+
 const byType=(page,type)=>page.children.filter(node=>node.getSharedPluginData(namespace,'type')===type);
 function profile(wire) {
   if (wire===passportV07Wire) return {schemaVersion:wire,skillVersion:'0.7.0',originalRevision:PASSPORT_V07_REVISION,
@@ -106,6 +174,160 @@ function configuredOriginals() {
   assert.equal(exports.originals.revision,configured.inputs.originals.revision);
   return exports;
 }
+
+test('visual Reviewer supplies report labels for blank Figma names and preserves screen identity',async t=>{
+  const reviewerCurrent=configuredOriginals()?.reviewerCurrent;
+  if (!reviewerCurrent) return t.skip('Pinned visual Reviewer collector was not configured');
+  const {api,page,first,second,make}=scene();
+  const section=make('SECTION','   ');
+  first.name='';
+  second.name='  Точное имя  ';
+  page.appendChild(section);
+  section.appendChild(first);
+  section.appendChild(second);
+  const binding={page,fileKey:api.fileKey,selection:[section],edition:reviewerCurrent};
+  let collected;
+  const collect=async(...args)=>{
+    const response=await reviewerCurrent.reviewCollect(...args);
+    collected=JSON.parse(response);
+    return response;
+  };
+  const {original,nodes}=await collectOriginalReview(api,binding,collect);
+  assert.equal(collected.section.name,'   ');
+  assert.equal(collected.screens[0].name,'');
+  assert.deepEqual(original.section,{id:section.id,name:'Выбранный флоу'});
+  assert.deepEqual(original.screens.map(({id,name})=>({id,name})),
+    [{id:first.id,name:'Экран 1'},{id:second.id,name:'  Точное имя  '}]);
+  assert.deepEqual(nodes.map(node=>[node.id,node.name]),[[first.id,''],[second.id,'  Точное имя  ']]);
+  assert.equal(section.name,'   ');
+});
+
+test('Reviewer visual contract verifies the original projection and preserves prior IDs through native save',async t=>{
+  const fixturePath=process.env.APOLLO_REVIEWER_VISUAL_WIRE_FIXTURE;
+  if (!fixturePath) return t.skip('Proxy-produced Reviewer visual fixture was not configured');
+  const {statusEntry,request,expectedResult}=require(fixturePath);
+  const {reviewerCurrent}=configuredOriginals();
+  assert.equal(reviewerCurrent.revision,statusEntry.originalRevision);
+  const status={schemaVersions:[reviewLegacyWire,visualReviewWire],originals:[statusEntry]};
+  assert.deepEqual(originalProfile(status,visualReviewWire),statusEntry);
+  for (const name of ['collectorSha256','rendererSha256','visualInputSha256','checkerSha256','packageId']) {
+    assert.equal(originalProfile({...status,originals:[{...statusEntry,[name]:'wrong'}]},visualReviewWire),null);
+  }
+
+  const {review,renderInput,csv}=expectedResult;
+  const {api,page,first,second,make}=scene();
+  const getNode=api.getNodeByIdAsync;
+  for (const [index,node] of [first,second].entries()) {
+    node.id=request.capture.screens[index].id;
+    node.name=request.capture.screens[index].name;
+  }
+  const section=make('SECTION',request.capture.section.name);
+  section.id=request.capture.section.id;
+  page.appendChild(section);section.appendChild(first);section.appendChild(second);
+  const passport=make('FRAME',request.capture.passport.name);
+  passport.id=request.capture.passport.id;
+  passport.setSharedPluginData(namespace,'type','task-passport');
+  page.appendChild(passport);page.selection=[section];
+  api.getNodeByIdAsync=id=>[first,second,section,passport].find(node=>node.id===id) || getNode(id);
+  const capture={page,original:request.capture,nodes:[first,second]};
+  const images={sectionImage:request.sectionImage,screenshots:request.images};
+  const projectedInput=JSON.stringify(renderInput);
+  assert.deepEqual(originalReviewPresentation(capture,review,reviewerCurrent,{renderInput:projectedInput,images}).view.review,review);
+  assert.throws(()=>originalReviewPresentation(capture,review,reviewerCurrent,{renderInput:JSON.stringify(review),images}),/RESPONSE_INVALID/);
+  assert.throws(()=>originalReviewPresentation(capture,review,reviewerCurrent,{renderInput:projectedInput,
+    images:{...images,sectionImage:{image:null}}}),/RESPONSE_INVALID/);
+  assert.equal(originalReviewPresentation(capture,review,reviewerCurrent,{renderInput:projectedInput,images}).csv,csv);
+
+  const prior=make('FRAME');page.appendChild(prior);
+  prior.setSharedPluginData(namespace,'type','text-review-summary');
+  prior.setSharedPluginData(namespace,'screens',review.screenIds.slice().sort().join(','));
+  prior.setSharedPluginData(namespace,'state',JSON.stringify(renderInput.state));
+  const priorCard=make('FRAME');prior.appendChild(priorCard);
+  priorCard.setSharedPluginData(namespace,'type','text-review-screen');
+  priorCard.setSharedPluginData(namespace,'screen',second.id);
+  const metadata={run:review.run,history:review.history};
+  const save=()=>renderOriginalReview(api,capture,structuredClone(renderInput),reviewerCurrent.reviewRender,quiet,metadata);
+  assert.deepEqual(await save(),{frameId:prior.id});
+  const cards=byType(prior,'text-review-screen').map(node=>node.id);
+  assert.equal(cards.length,review.screens.length);
+  assert.ok(cards.includes(priorCard.id));
+  assert.deepEqual(await save(),{frameId:prior.id});
+  assert.deepEqual(byType(prior,'text-review-screen').map(node=>node.id),cards);
+  const stored=JSON.parse(prior.getSharedPluginData(namespace,'state'));
+  assert.deepEqual(stored.items,review.state.items);
+  assert.deepEqual(stored.apolloReviewV4,metadata);
+  assert.ok(renderInput.state.items.every(before=>stored.items.some(item=>item.id===before.id)));
+
+  const longText=make('TEXT','Длинный исходный текст');
+  longText.characters='Дословная цитата. '+'а'.repeat(66000);
+  first.appendChild(longText);
+  const edition={...reviewerCurrent,reviewCollect:(_api,_passport,textIds)=>{
+    const flow=structuredClone(request.capture);
+    if (textIds.includes(first.id)) flow.screens[0].texts=[{t:longText.characters.slice(0,400),size:16,layer:longText.name,x:0,y:0}];
+    return JSON.stringify(flow);
+  }};
+  const call=bridge(createTextReviewerBridge,api,'text-reviewer',{reviewerCurrent:edition});
+  const {result:initial}=await call(reviewLegacyWire,'inspect',{platform:'ab',probeOriginal:true});
+  assert.equal(initial.reviewerCurrentRevision,statusEntry.originalRevision);
+  assert.equal(initial.status,'capabilities');
+  const {result:current}=await call(visualReviewWire,'inspect',{platform:'ab',scopeId:initial.scopeId});
+  const {result:captured}=await call(visualReviewWire,'capture',{platform:'ab',scopeId:current.scopeId});
+  assert.equal(captured.data.sectionImage.sectionId,section.id);
+  assert.deepEqual(captured.data.screenshots.map(row=>row.screenId),review.screenIds);
+  assert.equal(captured.data.uxWriterScope,null);
+  const read=()=>call(visualReviewWire,'read-texts',{captureId:captured.captureId,revision:captured.data.scope.revision,screenIds:[first.id]});
+  const texts=await read();
+  assert.deepEqual(texts.result.map(row=>[row.status,row.texts[0].t]),[['available',longText.characters.slice(0,400)]]);
+  const before=longText.characters;
+  longText.characters+='!';
+  assert.equal((await read()).error,'TEXT_REVIEWER_STALE');
+  longText.characters=before;
+  const accepted={captureId:captured.captureId,review,renderInput,csv};
+  const refused=await call(visualReviewWire,'accept-original',{...accepted,csv:'different'});
+  assert.equal(refused.error,'TEXT_REVIEWER_RESPONSE_INVALID');
+  const {result:verified}=await call(visualReviewWire,'accept-original',accepted);
+  assert.equal(verified.csv,csv);
+  const {result:saved}=await call(visualReviewWire,'save',{captureId:captured.captureId,platform:'ab'});
+  assert.equal(saved.frameId,prior.id);
+});
+
+test('Reviewer exports the visual wire, upload stage and only safe admission codes',async t=>{
+  const fixturePath=process.env.APOLLO_REVIEWER_VISUAL_WIRE_FIXTURE;
+  if (!fixturePath) return t.skip('Proxy-produced Reviewer visual fixture was not configured');
+  const {statusEntry,request}=require(fixturePath);
+  const contentType='application/vnd.apollo.text-reviewer.v4+json';
+  const status={schemaVersion:reviewStatusWire,schemaVersions:[reviewLegacyWire,visualReviewWire],
+    available:true,originals:[statusEntry],reviewerBody:contentType};
+  const exported=[];
+  t.mock.method(URL,'createObjectURL',blob=>{exported.push(blob);return 'blob:reviewer-diagnostic';});
+  const before=globalThis.document;
+  globalThis.document={createElement:()=>({click(){}})};
+  t.after(()=>{if(before===undefined)delete globalThis.document;else globalThis.document=before;});
+  let client,reason;
+  client=createTextReviewerClient({endpoint:'http://fixture',send(message){
+    const result=message.operation==='inspect'?
+      {status:'ready',scopeId:'fixture',reviewerCurrentRevision:statusEntry.originalRevision}:
+      {status:'ready',captureId:'fixture',data:{flow:request.capture,screenshots:request.images,sectionImage:request.sectionImage}};
+    client.accept({type:'text-reviewer-reply',requestId:message.requestId,result});
+  },async request(url,options){
+    if(url.endsWith('/status'))return Response.json(status);
+    assert.equal(options.headers['Content-Type'],contentType);
+    assert.equal(JSON.parse(options.body).schemaVersion,visualReviewWire);
+    return Response.json({error:'TEXT_REVIEWER_INPUT_INVALID',reason,details:'private-capture'},{status:400});
+  }});
+  client.shown(true);
+  await new Promise(setImmediate);
+  for(const [value,expected] of [['INPUT_SECTION_SCOPE','INPUT_SECTION_SCOPE'],['private-capture',undefined]]){
+    reason=value;
+    await client.start();
+    client.downloadDiagnostic();
+    const bytes=await exported.at(-1).text(), attempt=JSON.parse(bytes).lastAttempt;
+    assert.equal(attempt.phase,'uploading');
+    assert.equal(attempt.error,'TEXT_REVIEWER_INPUT_INVALID');
+    assert.deepEqual(attempt.transport,{schemaVersion:visualReviewWire,httpStatus:400,...(expected?{reason:expected}:{})});
+    assert.doesNotMatch(bytes,/private-capture|data:image\/png/);
+  }
+});
 
 function passportDraft(capture) {
   return {status:'draft',passport:{flowIds:capture.flow.flowIds,title:'Паспорт задачи',

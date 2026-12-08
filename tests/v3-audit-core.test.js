@@ -4,6 +4,20 @@ function load(relative){const b=esbuild.buildSync({entryPoints:[path.join(__dirn
 const {diffStructures}=load('structure/diff.ts');
 const node=extra=>Object.assign({id:1,parentId:null,path:'Root',name:'Root',type:'RECTANGLE',visible:true,radius:0},extra);
 const key='a'.repeat(40),other='b'.repeat(40),token='VariableID:'+key+'/1:1',changed='VariableID:'+other+'/1:2';
+test('capture contexts keep asynchronous targets and repeated frozen native errors independent',async()=>{
+ const {createCaptureDiagnostics,captureFailureDetails,readCaptureFailure}=require('../src/v3-audit/capture-failure');
+ const error=Object.freeze(Error('Permission denied: private canvas value'));
+ const reads=createCaptureDiagnostics();let reject;
+ const first=reads.readAsync('read-main-component','1:1',()=>new Promise((_,fail)=>{reject=fail;}));
+ let second;try{reads.read('read-name','1:2',()=>{throw error;});}catch(e){second=e;}
+ reject(error);let late;try{await first;}catch(e){late=e;}
+ assert.equal(captureFailureDetails(second).nodeId,'1:2');assert.equal(captureFailureDetails(late).nodeId,'1:1');
+ assert.equal(captureFailureDetails(late).reason,'access-denied');assert.equal(error.message,'Permission denied: private canvas value');
+ let next;try{createCaptureDiagnostics().read('read-width','1:3',()=>{throw error;});}catch(e){next=e;}
+ assert.equal(captureFailureDetails(next).nodeId,'1:3');assert.notEqual(next,late);
+ assert(!JSON.stringify(captureFailureDetails(next)).includes('private'));
+ assert.equal(readCaptureFailure({operation:'untrusted',reason:'runtime-error',exceptionName:'Error',context:'exception'}),null);
+});
 test('audit failure diagnostics retain known locations without exporting raw exceptions',()=>{
  const {auditFailureDetails}=load('bridge.ts');
  const {createRunTrace,readTrace}=require('../src/v3-audit/run-trace');

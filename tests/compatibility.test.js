@@ -6,6 +6,16 @@ const health = () => ({ ok: true, proxy: { version: '1.4.24' }, compatibility: {
   data: { state: 'ready', version: 'a'.repeat(64), schemaVersion: 'apollo.proxy-data-release.v1',
     profileVersion: '0.4.1', deliveryProfile: 'checking-ask-figma-mcp', generatedAt: requirements.minDataGeneratedAt } } });
 
+test('UX launch requires negotiated per-screen capability; existing other skills retain their compatibility path',async()=>{
+ const current=health(),client=createCompatibilityClient({endpoint:'/health',request:async()=>({ok:true,json:async()=>current})});
+ await client.ensure();await assert.rejects(client.ensureUxWriter(),{code:'APOLLO_COMPATIBILITY_REQUIRED'});
+ current.editorialNativeReadVersion='apollo.editorial-native-read.v1';current.editorialNativeReadKinds=['ux-screen-images'];
+ await assert.rejects(client.ensureUxWriter(),{code:'APOLLO_COMPATIBILITY_REQUIRED'});
+ current.editorialNativeReadKinds.push('ux-screen-texts');await client.ensureUxWriter();
+ const copy=client.editorialNativeReadKinds();copy.length=0;assert(client.editorialNativeReadKinds().includes('ux-screen-texts'));
+ delete current.editorialNativeReadVersion;await assert.rejects(client.ensureUxWriter(),{code:'APOLLO_COMPATIBILITY_REQUIRED'});
+});
+
 test('the previous data release without lifecycle declarations requires an update', () => {
   const previous = health(); previous.compatibility.data.generatedAt = '2026-11-09T11:22:12.210Z';
   assert.equal(assessCompatibility(previous).state, 'update-data');

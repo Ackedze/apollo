@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
-const {WIRE,WIRE_V2,GATE_LABELS} = require('../src/skills/text-reviewer/protocol');
+const {WIRE,WIRE_V2,WIRE_V4,GATE_LABELS} = require('../src/skills/text-reviewer/protocol');
 const requirements = require('../src/compatibility-requirements.json');
 
 const routeName = '/skills/text-reviewer';
@@ -46,6 +46,22 @@ function nativeMock() {
     if(request?.type==='ready') emit({type:'selection',id:'fixture',pageId:'page',name:'Оплата счёта',valid:true});
     if(request?.type!=='text-reviewer-request') return;
     const {requestId,operation}=request;
+    const visual=window.fixtureVisual;
+    if(visual) {
+      const {statusEntry,request:input,expectedResult}=visual;
+      const {capture:flow,images:screenshots,sectionImage}=input;
+      const reply=result=>emit({type:'text-reviewer-reply',requestId,result});
+      if(operation==='inspect') return reply({status:'ready',name:flow.section.name,screens:flow.screens.length,
+        scopeId:requestId,reviewerCurrentRevision:statusEntry.originalRevision});
+      if(operation==='capture') return reply({status:'ready',captureId:requestId,data:{flow,screenshots,sectionImage,
+        scope:{screenIds:flow.screens.map(screen=>screen.id)}}});
+      if(operation==='accept-original') {
+        window.fixtureIdenticalRenderInput=JSON.stringify(request.payload.renderInput)===JSON.stringify(expectedResult.renderInput);
+        return reply({view:{review:expectedResult.review,order:expectedResult.review.screens,transitions:[]},csv:expectedResult.csv});
+      }
+      if(operation==='save') {window.fixtureSavedWire=request.schemaVersion;return reply({frameId:'12:1'});}
+      return;
+    }
     let result;
     const context=()=>({status:window.fixturePassport,name:'Оплата счёта',screens:1,missing:['Цель бизнеса'],
       passportRevision:(window.fixtureClarificationWrites ? 'e' : 'c').repeat(64)});
@@ -78,6 +94,7 @@ function nativeMock() {
 
 async function run() {
   const bundle=process.env.APOLLO_V3_UI_BUNDLE_ROOT || path.join(__dirname,'../dist');
+  const visual=process.env.APOLLO_REVIEWER_VISUAL_WIRE_FIXTURE && require(process.env.APOLLO_REVIEWER_VISUAL_WIRE_FIXTURE);
   const html=(await fs.readFile(path.join(bundle,'ui.html'),'utf8')).replace('</head>','<script>('+nativeMock.toString()+')();</script></head>');
   const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH});
   try {
@@ -85,7 +102,7 @@ async function run() {
     page.setDefaultTimeout(8000);
     const errors=[];
     page.on('pageerror',error=>errors.push(error.message));
-    let launches=0, complete=false, supportsV2=false;
+    let launches=0, complete=false, supportsV2=false, supportsVisual=false;
     await page.route('**/*',route=>route.abort());
     await page.route('http://localhost:3001/**',async route=>{
       const req=route.request(), name=new URL(req.url()).pathname;
@@ -95,6 +112,12 @@ async function run() {
       if(name==='/health') return send({ok:true,proxy:{version:requirements.minProxyVersion},compatibility:{
         protocolVersion:requirements.protocolVersion,data:{state:'ready',version:'a'.repeat(64),schemaVersion:requirements.dataSchemaVersion,
           profileVersion:requirements.dataProfiles.at(-1),deliveryProfile:requirements.deliveryProfile,generatedAt:date}}});
+      if(supportsVisual && name===routeName+'/status') return send({schemaVersion:WIRE,available:true,
+        schemaVersions:[WIRE_V2,WIRE_V4],originals:[visual.statusEntry]});
+      if(supportsVisual && name===routeName+'/runs') {
+        assert.deepEqual(req.postDataJSON(),{...visual.request,uxWriterStatus:'unknown'});
+        return send(visual.completedRun);
+      }
       if(name===routeName+'/status') return send({schemaVersion:WIRE,available:true,releaseId:'b'.repeat(64),
         ...(supportsV2?{schemaVersions:[WIRE,WIRE_V2]}:{})});
       if(name===routeName+'/runs') {
@@ -190,6 +213,26 @@ async function run() {
     await page.keyboard.press('Escape');
     await dialog.waitFor({state:'hidden'});
     assert.equal(await card.evaluate(n=>document.activeElement===n),true);
+    if(visual) {
+      supportsVisual=true;
+      await page.reload();
+      await page.setContent(html);
+      await page.evaluate(fixture=>{window.fixtureVisual=fixture;},visual);
+      await page.getByRole('navigation',{name:'Разделы Apollo'}).getByRole('button',{name:'Тулзы',exact:true}).click();
+      await card.click();
+      await dialog.getByRole('button',{name:'Начать ревью'}).click();
+      const {review}=visual.expectedResult;
+      const decision=dialog.getByRole('heading',{name:'Что делать с замечаниями'}).locator('..');
+      await decision.getByText(review.practicalDecision.label,{exact:true}).waitFor();
+      await decision.getByText(review.practicalDecision.reason,{exact:true}).waitFor();
+      await dialog.getByText(`Проверено ${review.coverage.reviewed} из ${review.coverage.total} экранов`,{exact:false}).waitFor();
+      assert.equal(await page.evaluate(()=>window.fixtureIdenticalRenderInput),true);
+      await dialog.getByRole('button',{name:'Сохранить в Figma'}).click();
+      await dialog.getByText('Ревью сохранено рядом с флоу.').waitFor();
+      assert.equal(await page.evaluate(()=>window.fixtureSavedWire),WIRE_V4);
+      assert.ok(await content.evaluate(node=>node.scrollWidth<=node.clientWidth));
+      console.log('Text Reviewer v4 at 800 × 860: actual Proxy wire, coverage, editorial decision and save passed.');
+    }
     assert.deepEqual(errors,[]);
     console.log('Text Reviewer v2 at 800 × 860: version refusal, clarification and resume, classic, candidate/pending, focus and save passed.');
   } finally { await browser.close(); }

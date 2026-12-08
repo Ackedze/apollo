@@ -16,11 +16,13 @@ function command(message){
  const keys=['type','schemaVersion','requestId'];
  if(['v3-audit-cancel','v3-audit-invalidate'].includes(message.type))return exact(message,keys);
  if(message.type==='v3-audit-run')return (exact(message,keys.concat('kind','channel','pageType','shellAuditEnabled'))||
-  message.kind==='texts'&&message.nativeScreenRead===true&&exact(message,keys.concat('kind','channel','pageType','shellAuditEnabled','nativeScreenRead')))&&
+  message.kind==='texts'&&message.nativeScreenRead===true&&(exact(message,keys.concat('kind','channel','pageType','shellAuditEnabled','nativeScreenRead'))||
+   message.perScreenCapture===true&&exact(message,keys.concat('kind','channel','pageType','shellAuditEnabled','nativeScreenRead','perScreenCapture'))))&&
   ['components','texts'].includes(message.kind)&&['Desktop','MobileWeb','iOS','Android'].includes(message.channel)&&typeof message.shellAuditEnabled==='boolean'&&(message.pageType===null||['form','details','data-list','landing','dashboard','other'].includes(message.pageType));
  if(!id(message.runId))return false;
  if(message.type==='v3-audit-verify')return exact(message,keys.concat('runId'));
- if(message.type==='v3-audit-read-screens')return exact(message,keys.concat('runId','scopeIds'))&&
+ if(['v3-audit-read-screens','v3-audit-read-texts'].includes(message.type))return exact(message,keys.concat('runId','scopeIds'))&&
+  (message.type!=='v3-audit-read-texts'||message.scopeIds?.length===1)&&
   Array.isArray(message.scopeIds)&&message.scopeIds.length>0&&new Set(message.scopeIds).size===message.scopeIds.length&&
   message.scopeIds.every(value=>typeof value==='string'&&/^[a-zA-Z0-9:;_-]{1,160}$/.test(value));
  if(message.type==='v3-audit-text-replace')return exact(message,keys.concat('runId','replacements'))&&validTextReplacements(message.replacements);

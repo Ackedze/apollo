@@ -1,13 +1,16 @@
 const {createOpaqueId} = require('../../design-check/opaque-id');
-const {WIRE,WIRE_V2,WIRE_V3,resultValid,reviewCsv,scopeValid,uxWriterEvidence,stopped,clarificationFields,clarificationText} = require('./protocol');
-const {ORIGINALS_REVISION,originalProfile,sameOriginalProfile}=require('../shared/editorial-profile');
-const {readEditorialRunDetails,newEditorialAttempt,downloadEditorialDiagnostics,updateEditorialAttempt} = require('../shared/editorial-diagnostics');
+const {WIRE,WIRE_V2,WIRE_V3,WIRE_V4,ORIGINAL_NATIVE_TIMEOUT,resultValid,reviewCsv,scopeValid,uxWriterEvidence,stopped,
+  clarificationFields,clarificationText} = require('./protocol');
+const {ORIGINALS_REVISION,REVIEWER_CURRENT_REVISION,originalProfile,sameOriginalProfile}=require('../shared/editorial-profile');
+const {readEditorialRunDetails,readReviewerInputFailure,newEditorialAttempt,downloadEditorialDiagnostics,updateEditorialAttempt} = require('../shared/editorial-diagnostics');
 const {VERSION:NATIVE_READ,HEADER:NATIVE_READ_HEADER,nativeReadRequest,nativeReadResponse}=require('../shared/editorial-native-read');
 const KEY = 'X-Apollo-Text-Reviewer-Key';
+const VISUAL_BODY = 'application/vnd.apollo.text-reviewer.v4+json';
 const progress = {
   connecting:'Проверяем поддержку редакторского ревью в Proxy…',
   'saving-passport':'Сохраняем уточнения в паспорте задачи…',
-  reading:'Готовим скриншоты и паспорт задачи…', awaiting_approval:'Подтвердите отправку данных в Apollo Proxy.',
+  reading:'Готовим скриншоты и паспорт задачи…', uploading:'Передаём макет в Apollo Proxy…',
+  awaiting_approval:'Подтвердите отправку данных в Apollo Proxy.',
   analyzing:'Проверяем тексты и сценарий…', saving:'Сохраняем ревью в Figma…',
 };
 const messages = {
@@ -21,6 +24,8 @@ const messages = {
   OPENROUTER_CREDITS_REQUIRED:'Проверьте баланс или лимит ключа OpenRouter.',
   OPENROUTER_RATE_LIMIT:'OpenRouter ограничил число запросов. Повторите позже.',
   OPENROUTER_TIMEOUT:'OpenRouter не ответил вовремя. Повторите ревью.',
+  OPENROUTER_REQUEST_TOO_LARGE:'OpenRouter отклонил запрос из-за объёма данных.',
+  OPENROUTER_RESPONSE_TOO_LARGE:'Ответ OpenRouter превысил возможности считывания.',
   OPENROUTER_UNAVAILABLE:'OpenRouter недоступен. Повторите позже.',
   CODEX_MAX_RUNTIME_EXCEEDED:'Истекло время выполнения ревью через Codex.',
   CODEX_IDLE_TIMEOUT:'Истекло время ожидания ответа Codex.',
@@ -34,7 +39,7 @@ const messages = {
   TEXT_REVIEWER_CAPTURE_FAILED:'Не удалось прочитать выделение или получить скриншоты.',
   TEXT_REVIEWER_SELECTION_REQUIRED:'Выделите секцию, группу или экраны вместе с паспортом задачи.',
   TEXT_REVIEWER_AREA_INVALID:'Не удалось прочитать размеры экранов. Проверьте выделение.',
-  TEXT_REVIEWER_INPUT_INVALID:'Proxy отклонил данные флоу. Проверьте выделение и паспорт.',
+  TEXT_REVIEWER_INPUT_INVALID:'Apollo Proxy не принял данные ревью. Код проверки есть в JSON-диагностике.',
   TEXT_REVIEWER_RESPONSE_INVALID:'Не удалось прочитать ответ модели. Повторите ревью.',
   TEXT_REVIEWER_RUN_UNAVAILABLE:'Результат запуска больше недоступен. Запустите ревью заново.',
   TEXT_REVIEWER_HISTORY_CONFLICT:'Найдена конфликтующая или повреждённая история ревью этого флоу.',
@@ -54,7 +59,7 @@ function originalUxWriterStatus(evidence) {
   return evidence.outcome==='corrections_required' ? 'issues' : 'unknown';
 }
 
-function createTextReviewerClient({send,endpoint,request = fetch,beforeOperation,platform = () => 'ab',readUxWriter = () => null,isBusy = () => false,onChange = () => {}}) {
+function createTextReviewerClient({send,endpoint,request = fetch,beforeOperation,telemetry,platform = () => 'ab',readUxWriter = () => null,isBusy = () => false,onChange = () => {}}) {
   let state = {phase:'idle',context:null,checking:false,result:null,error:'',stale:false,saved:false,passportSaved:false,available:true,pinned:false,inputChanged:false,hasDiagnostic:false};
   let active = null, captureId = null, selection = '', pinnedSelection = '', shown = false, check = 0, latest = null;
   let negotiated=null, resultWire=WIRE_V2, originalCsv=null;
@@ -66,11 +71,13 @@ function createTextReviewerClient({send,endpoint,request = fetch,beforeOperation
   }
   function native(operation,payload,requestId=createOpaqueId(),schemaVersion=WIRE_V2) {
     return new Promise((resolve,reject) => {
-      const shouldBound=operation==='inspect' || operation==='focus' || schemaVersion===WIRE_V3;
+    const shouldBound=(operation==='inspect' || operation==='focus' || [WIRE_V3,WIRE_V4].includes(schemaVersion)) &&
+      !(schemaVersion===WIRE_V4 && ['capture','read-texts','save'].includes(operation));
       const timer = shouldBound ? setTimeout(() => {
         pending.delete(requestId);
+        if (operation==='capture') send({type:'text-reviewer-request',schemaVersion,requestId,operation:'cancel',payload:null});
         reject(problem('TEXT_REVIEWER_CAPTURE_FAILED'));
-      },['inspect','choose-passport','accept-original'].includes(operation) ? 10000 : 135000) : null;
+      },['inspect','choose-passport','accept-original'].includes(operation) ? 10000 : ORIGINAL_NATIVE_TIMEOUT) : null;
       pending.set(requestId,{resolve,reject,timer});
       send({type:'text-reviewer-request',schemaVersion,requestId,operation,payload});
     });
@@ -78,7 +85,12 @@ function createTextReviewerClient({send,endpoint,request = fetch,beforeOperation
   async function proxy(path,init,profile=null) {
     const response = await request(endpoint+path,init);
     const json = await response.json().catch(() => null);
-    if (!response.ok) throw problem(response.status === 404 && (path === '/status' || path === '/runs') ? 'TEXT_REVIEWER_INCOMPATIBLE' : json?.error);
+    if (!response.ok) {
+      const error=problem(response.status === 404 && (path === '/status' || path === '/runs') ? 'TEXT_REVIEWER_INCOMPATIBLE' : json?.error);
+      if (path==='/runs' || json?.reason && init?.method==='POST')
+        error.inputFailure=readReviewerInputFailure(json?.reason,response.status);
+      throw error;
+    }
     if (path === '/status') {
       if (json?.schemaVersion !== WIRE || !Array.isArray(json.schemaVersions) ||
           !json.schemaVersions.includes(WIRE_V2) || typeof json.available !== 'boolean') throw problem('TEXT_REVIEWER_INCOMPATIBLE');
@@ -96,20 +108,23 @@ function createTextReviewerClient({send,endpoint,request = fetch,beforeOperation
       stale:reset && !!(state.result || state.originalResult || state.originalStop) || state.stale,passportSaved:false,clarifyOriginal:false});
     try {
       const currentPlatform=platform();
-      let context=await native('inspect',{platform:currentPlatform});
+      let context=await native('inspect',{platform:currentPlatform,probeOriginal:true});
       if (version!==check) return;
       negotiated=null;
-      if (context.originalsRevision===ORIGINALS_REVISION) {
+      const canUseVisual=context.reviewerCurrentRevision===REVIEWER_CURRENT_REVISION;
+      const canUseOriginal=context.originalsRevision===ORIGINALS_REVISION;
+      if (canUseVisual || canUseOriginal) {
         const status=await proxy('/status',{cache:'no-store',signal:AbortSignal.timeout(8000)}).catch(()=>null);
         if (version!==check) return;
-        const profile=originalProfile(status,WIRE_V3);
+        const profile=(canUseVisual && originalProfile(status,WIRE_V4)) || (canUseOriginal && originalProfile(status,WIRE_V3));
         if (profile) {
-          context=await native('inspect',{platform:currentPlatform,scopeId:context.scopeId},undefined,WIRE_V3);
+          context=await native('inspect',{platform:currentPlatform,scopeId:context.scopeId},undefined,profile.schemaVersion);
           if (version!==check) return;
           negotiated=profile;
           context=Object.assign({},context,{originals:true,platform:currentPlatform});
         }
       }
+      if (context.status==='capabilities') context=await native('inspect',{platform:currentPlatform,scopeId:context.scopeId});
       if (version === check) set({context,checking:false});
     } catch (error) { if (version === check) set({checking:false,context:{status:'error'},error:error.message}); }
   }
@@ -129,6 +144,7 @@ function createTextReviewerClient({send,endpoint,request = fetch,beforeOperation
     if (!active) return;
     const op = active;
     active = null;
+    op.telemetry?.finish('cancelled');
     op.controller.abort(); cancelRemote(op);
     for (const requestId of [op.nativeId,op.nativeReadId]) {
       const waiter = pending.get(requestId);
@@ -165,7 +181,7 @@ function createTextReviewerClient({send,endpoint,request = fetch,beforeOperation
       const version=++check;
       set({checking:true,error:''});
       try {
-        const chosen=await native('choose-passport',{scopeId:context.scopeId,passportId,platform:context.platform},undefined,WIRE_V3);
+        const chosen=await native('choose-passport',{scopeId:context.scopeId,passportId,platform:context.platform},undefined,negotiated.schemaVersion);
         if (version===check) set({checking:false,context:Object.assign({},chosen,{originals:true,platform:context.platform})});
       } catch (error) {
         if (version===check) set({checking:false,error:error.message});
@@ -192,7 +208,7 @@ function createTextReviewerClient({send,endpoint,request = fetch,beforeOperation
       if (active || state.checking || saving()) return;
       let context = state.context;
       const profile=context?.originals ? negotiated : null;
-      const wire=profile ? WIRE_V3 : WIRE_V2;
+      const wire=profile?.schemaVersion || WIRE_V2;
       const stop = !state.stale && stopped(state.result) ? state.result.recommendation : null;
       const questions=profile ?
         state.clarifyOriginal ? clarificationFields(Object.assign({},context,{status:'incomplete'})) : [] :
@@ -213,8 +229,10 @@ function createTextReviewerClient({send,endpoint,request = fetch,beforeOperation
       if (!state.pinned) pinnedSelection=selection;
       const op = {id:null,nativeId:null,controller:new AbortController(),headers:null,profile,wire,platform:context.platform || platform(),
         scopeId:context.scopeId,diagnostic:newEditorialAttempt(createOpaqueId(),clarification?'saving-passport':'connecting')};
+      op.diagnostic.transport={schemaVersion:wire};
       latest=op.diagnostic;
       active = op;
+      op.telemetry = telemetry?.begin('text-reviewer', 'create');
       captureId = null;
       set({phase:clarification ? 'saving-passport' : 'connecting',error:'',
         stale:state.stale || !!(state.result || state.originalResult || state.originalStop) && !stop,
@@ -235,7 +253,7 @@ function createTextReviewerClient({send,endpoint,request = fetch,beforeOperation
         await beforeOperation?.(); ensureLive(op);
         const status = await proxy('/status',{cache:'no-store',signal:op.controller.signal});
         if (!status.available) throw problem(status.error);
-        if (profile && !originalProfile(status,WIRE_V3)) throw problem('TEXT_REVIEWER_DATA_CHANGED');
+        if (profile && !originalProfile(status,wire)) throw problem('TEXT_REVIEWER_DATA_CHANGED');
         ensureLive(op);
         watch('reading');set({phase:'reading'});
         op.nativeId = createOpaqueId();
@@ -256,16 +274,21 @@ function createTextReviewerClient({send,endpoint,request = fetch,beforeOperation
         if (supportsTextRead) op.headers[NATIVE_READ_HEADER]=NATIVE_READ;
         // Keep the POST response so a cancellation during upload can still cancel the remote run.
         const input=profile ? {schemaVersion:wire,originalRevision:profile.originalRevision,collectorSha256:profile.collectorSha256,
-          capture:captured.data.flow,images:captured.data.screenshots,uxWriterStatus:originalUxWriterStatus(evidence)} :
+          capture:captured.data.flow,images:captured.data.screenshots,uxWriterStatus:originalUxWriterStatus(evidence),
+          ...(wire===WIRE_V4 ? {sectionImage:captured.data.sectionImage} : {})} :
           Object.assign({},captured.data,{schemaVersion:wire,platform:op.platform,uxWriterEvidence:evidence});
-        let run = await proxy('/runs',{method:'POST',headers:op.headers,body:JSON.stringify(input)},profile);
+        const postHeaders=wire===WIRE_V4 && status.reviewerBody===VISUAL_BODY ?
+          {...op.headers,'Content-Type':VISUAL_BODY} : op.headers;
+        watch('uploading');set({phase:'uploading'});
+        let run = await proxy('/runs',{method:'POST',headers:postHeaders,body:JSON.stringify(input)},profile);
         checkRun(run); op.id=run.id;
         ensureLive(op);adopt(op,run);
         const screenIds=new Set(supportsTextRead ? captured.data.flow.screens.map(screen=>screen.id) : []);
         const answered=new Set();
         while (['awaiting_approval','analyzing'].includes(run.status)) {
           if (state.phase !== run.status) {watch(run.status);set({phase:run.status});}
-          const ticket=supportsTextRead && run.status==='analyzing' ? nativeReadRequest(run,'reviewer-texts',screenIds) : null;
+          const ticket=supportsTextRead && run.status==='analyzing' ?
+            nativeReadRequest(run,'reviewer-texts',screenIds,wire===WIRE_V4) : null;
           if (ticket && !answered.has(ticket.id)) {
             let rows;
             op.nativeReadId=createOpaqueId();
@@ -279,7 +302,7 @@ function createTextReviewerClient({send,endpoint,request = fetch,beforeOperation
             answered.add(ticket.id);
             const path='/runs/'+op.id;
             const transport={headers:op.headers,signal:op.controller.signal};
-            run=await proxy(path,{...transport,method:'POST',body:JSON.stringify(nativeReadResponse(ticket,rows))},profile)
+            run=await proxy(path,{...transport,headers:postHeaders,method:'POST',body:JSON.stringify(nativeReadResponse(ticket,rows))},profile)
               .catch(error=>{
                 if (error.code!=='EDITORIAL_NATIVE_READ_UNAVAILABLE') throw error;
                 return proxy(path,transport,profile);
@@ -293,25 +316,28 @@ function createTextReviewerClient({send,endpoint,request = fetch,beforeOperation
           if (run.id !== op.id) throw problem('TEXT_REVIEWER_INCOMPATIBLE');
           ensureLive(op);adopt(op,run);
         }
-        if (run.status === 'cancelled') {watch(state.phase,'cancelled');set({phase:'idle',error:'Ревью остановлено.'});return;}
+        if (run.status === 'cancelled') {op.telemetry?.finish('cancelled');watch(state.phase,'cancelled');set({phase:'idle',error:'Ревью остановлено.'});return;}
         if (run.status !== 'completed') throw problem(run.error);
         if (profile) {
           const result=run.result;
           if (result?.status==='stopped' && result.review===null && result.csv===null &&
               Array.isArray(result.questions) && result.questions.every(question=>typeof question==='string' && question.trim())) {
+            op.telemetry?.finish('partial', {}, [], run.skillVersion || run.editorialDiagnostics?.skillVersion);
             watch(state.phase,'stopped');
             set({phase:'idle',result:null,originalResult:null,originalStop:result.questions,stale:false,saved:false});
             return;
           }
           if (result?.status!=='reviewed' || result.editorDecision?.status!=='pending')
             throw problem('TEXT_REVIEWER_RESPONSE_INVALID');
-          const verified=await native('accept-original',{captureId:captured.captureId,review:result.review},undefined,wire);
+          const verified=await native('accept-original',{captureId:captured.captureId,review:result.review,
+            ...(wire===WIRE_V4 ? {renderInput:result.renderInput,csv:result.csv} : {})},undefined,wire);
           ensureLive(op);
           if (!verified?.view || typeof verified.csv!=='string' || result.csv!==verified.csv)
             throw problem('TEXT_REVIEWER_RESPONSE_INVALID');
           captureId=captured.captureId;resultWire=wire;originalCsv=verified.csv;
           watch(state.phase,verified.view.review.verdict==='stopped'?'stopped':'completed');
           set({phase:'idle',result:null,originalResult:verified.view,originalStop:null,stale:false,saved:false});
+          op.telemetry?.finish(verified.view.review.verdict === 'stopped' ? 'partial' : 'completed', {}, [], run.skillVersion || run.editorialDiagnostics?.skillVersion);
           return;
         }
         if (run.result?.schemaVersion !== WIRE_V2 || !resultValid(run.result)) throw problem('TEXT_REVIEWER_RESPONSE_INVALID');
@@ -323,14 +349,18 @@ function createTextReviewerClient({send,endpoint,request = fetch,beforeOperation
         watch(state.phase,stopped(run.result)?'stopped':'completed');
         set({phase:'idle',result:run.result,originalResult:null,originalStop:null,stale:false,saved:false,
           context:Object.assign({},context,{status:'ready',platform:op.platform,passportRevision:captured.passportRevision || context.passportRevision})});
+        op.telemetry?.finish(stopped(run.result) ? 'partial' : 'completed', {}, [], run.skillVersion || run.editorialDiagnostics?.skillVersion);
       } catch (error) {
         cancelRemote(op);
         if (active === op) {
+          op.telemetry?.finish('failed');
+          if (error.inputFailure) Object.assign(op.diagnostic.transport,error.inputFailure);
           watch(state.phase,'failed',error.code);
           set({phase:'idle',error:error instanceof TypeError ? problem().message : error.message,
             stale:state.stale || !clarification && ['TEXT_REVIEWER_STALE','EDITORIAL_NATIVE_READ_STALE'].includes(error.code)});
         }
       } finally {
+        op.telemetry?.finish('interrupted');
         if (active === op) active = null;
       }
     },

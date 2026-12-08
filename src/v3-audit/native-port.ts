@@ -1,7 +1,7 @@
 import type {ComponentSwapDiagnostic,ComponentSwapFailure,VerifiedComponentSwap} from './actions/findingAction';
 import {actionSourceChanged, createV3SourceObservation} from './source-observation';
 import { createAuditDataClient } from './data-client';
-import { createV3AuditBridge } from './bridge';
+import { createV3AuditBridge,auditResultForUi,auditFailureDetails } from './bridge';
 import { FindingActionRegistry } from './remediation/findingActionRegistry';
 import { createAuditSession } from './remediation/session';
 import { createCooperativeYield, designTraversalBudget } from './utils/promisePool';
@@ -11,12 +11,51 @@ import {createComponentTimings} from './component-timings';
 import {readLiquidGlassRegistry} from './liquid-glass';
 import {readTrackedGlyph26} from './glyph26';
 import {readTrackedLiquidGlass} from './liquid-glass-live';
-import type {TextScreenReader} from './entry';
+import {captureV3Texts,type TextScreenReader} from './entry';
 declare const __APOLLO_NATIVE_BUILD_INPUTS_SHA__: string;
 const p=require('./transport');
 const {createRunTrace}=require('./run-trace');
+const {createCaptureDiagnostics,readImageDiagnostic}=require('./capture-failure');
 const {captureFlow}=require('../skills/task-passport/native');
 const {reviewScope}=require('../skills/text-reviewer/protocol');
+
+// reviewScope consumes only screen/text IDs and exact characters. Reuse the
+// verified observation instead of capturing reactions and the whole scene again.
+function protectedTextReviewCapture(scope:any,roots:SceneNode[]){
+ const frames=new Set(['FRAME','COMPONENT','INSTANCE']),ids=new Set(roots.map(root=>root.id));
+ const excludedTypes=new Set(['task-passport','apollo-text-review','text-review-summary','text-review-screen','text-review']);
+ const rawReviewTexts=new Map<string,Array<[string,string]>>();
+ for(const root of roots){
+  if(!frames.has(root.type))return;
+  for(let node:BaseNode|null=root;node&&node.type!=='PAGE';node=node.parent){
+   if(node.removed||'visible'in node&&node.visible===false||'opacity'in node&&node.opacity===0)return;
+   if(node!==root&&ids.has(node.id))return;
+  }
+  const bounds=root.absoluteBoundingBox;
+  if(!bounds||![bounds.x,bounds.y,bounds.width,bounds.height].every(Number.isFinite)||bounds.width<=0||bounds.height<=0)return;
+  // The legacy capture can expand a frame into several screens. Keep that path
+  // when its screen projection cannot be obtained from the original text scopes.
+  if(root.type==='FRAME'&&roots.length===1&&root.children.filter(child=>{
+   if(!frames.has(child.type)||child.removed||child.visible===false||'opacity'in child&&child.opacity===0)return false;
+   const box=child.absoluteBoundingBox;return box&&box.width>=300&&box.height>=300;
+  }).length>=2)return;
+  rawReviewTexts.set(root.id,[]);
+ }
+ for(const fact of scope.reviewFacts){
+  const rows=rawReviewTexts.get(fact.scopeNodeId),node=scope.observation.observedNode(fact.node.id);
+  if(!rows||node?.type!=='TEXT')return;
+  let belongs=false,visible=true;
+  for(let current:BaseNode|null=node;current&&current.type!=='PAGE'&&current.type!=='DOCUMENT';current=current.parent){
+   if(current.removed||'visible'in current&&current.visible===false||'opacity'in current&&current.opacity===0)visible=false;
+   if(excludedTypes.has(current.getSharedPluginData?.('neuroredakciya','type')))return;
+   if(current.id===fact.scopeNodeId){belongs=true;break;}
+  }
+  if(!belongs)return;
+  const text=scope.observation.snapshot.getText(node);
+  if(visible&&text.trim())rows.push([node.id,text]);
+ }
+ return {fileKey:scope.fileKey,page:figma.currentPage,screenIds:roots.map(root=>root.id),rawReviewTexts};
+}
 const pluginBuildId=typeof __APOLLO_NATIVE_BUILD_INPUTS_SHA__==='string'?__APOLLO_NATIVE_BUILD_INPUTS_SHA__:null;
 const athenaIndexProgress=(source:string)=>source==='proxy'
  ?'Подготавливаем индексы Athena из Proxy…':'Подготавливаем индексы';
@@ -146,6 +185,10 @@ export function createV3NativePort(options:{post(message:any):void;readRevision(
    return index;
   }:undefined,liquidGlass:()=>scope.liquidGlass,snapshot:scope.offlineIndex||textOnly?scope.observation.snapshot:undefined,pluginVersion:options.pluginVersion,findingActions:scope.registry,componentTimings,
    retainTextScreenReader:textOnly && message.nativeScreenRead===true ? (reader:TextScreenReader)=>{scope.readTextScreens=reader;} : undefined,
+   onTextImageUnavailable:diagnostic=>{
+    const details=readImageDiagnostic(diagnostic);
+    if(details)traceFor(scope).add('screen-image-unavailable',Object.assign({stage:operation?.scope===scope?operation.stage:scope.stage},details));
+   },
    isUnavailable:()=>false,readRevision:options.readRevision,
    onGuard:guard=>{scope.guard=traceGuard(scope,guard);scope.checkpoint=createCooperativeYield(scope.guard,undefined,scope.offlineIndex?designTraversalBudget:undefined);},onBusy:()=>notifyBusy(),
    prepareRoots:async(roots,guard,isSharedKey)=>{
@@ -155,7 +198,30 @@ export function createV3NativePort(options:{post(message:any):void;readRevision(
       (node:InstanceNode)=>componentTimings!.measure('figmaGetMainComponentAsync',()=>node.getMainComponentAsync()));
     }
     scope.stage='observation';scope.trace.add('observation-start',context(scope));
-    const included=textOnly?await scope.observation.prepareTexts(roots,guard):await scope.observation.prepare(roots,guard,true,isSharedKey);
+    let included:SceneNode[];
+    if(textOnly){
+     const reads=createCaptureDiagnostics(),screens:SceneNode[]=[],seenScreens=new Set<string>(),containers=new Set<string>();
+     await scope.observation.prepareTexts(roots,guard);
+     const pending=roots.map(node=>({node,insideSection:false})).reverse();
+     while(pending.length){
+      await scope.checkpoint();const {node,insideSection}=pending.pop()!;
+      if(node.type==='SECTION'||insideSection&&node.type==='GROUP'){
+       if(containers.has(node.id))continue;containers.add(node.id);
+       await scope.observation.prepareTexts([node],guard);
+       if(!reads.read('read-visible',node.id,()=>node.visible))continue;
+       const children:readonly SceneNode[]=reads.read('select-section-screens',node.id,()=>node.children);
+       for(let index=children.length-1;index>=0;index--)pending.push({node:children[index],insideSection:true});
+      }else{
+       if(insideSection&&!['FRAME','COMPONENT','INSTANCE'].includes(node.type))continue;
+       await scope.observation.prepareTexts([node],guard);
+       if(insideSection&&!reads.read('read-visible',node.id,()=>node.visible)||seenScreens.has(node.id))continue;
+       seenScreens.add(node.id);screens.push(node);
+      }
+     }
+     if(!screens.length)throw Error('AUDIT_SELECTION_REQUIRED');
+     scope.rootIds=screens.map(node=>node.id);included=screens;
+     scope.trace.add('text-scopes',{rootCount:roots.length,total:screens.length});
+    }else included=await scope.observation.prepare(roots,guard,true,isSharedKey);
     scope.trace.add('observation-ready',context(scope));return included;
    },
    assertPublishReady:()=>assertReady(scope),
@@ -188,7 +254,8 @@ export function createV3NativePort(options:{post(message:any):void;readRevision(
      publish();return;
     }
    },
-   prepareResult:async(result,context)=>{
+   prepareResult:async function prepareResult(result,context){
+    if(textOnly){scope.prepareTextResult=prepareResult;scope.textCapture=result;}
     scope.stage='actions';scope.trace.add('session-start',{stage:scope.stage});
     await settleNotifications(scope,context.guard);
     scope.pageId=context.pageId;scope.revision=context.revision;
@@ -214,6 +281,18 @@ export function createV3NativePort(options:{post(message:any):void;readRevision(
      scope.trace.add('session-unavailable',{stage:scope.stage,outcome:'partial',code:'AUDIT_SESSION_UNAVAILABLE'},true);
     }
     await settleNotifications(scope,context.guard);
+    if(textOnly){
+     scope.reviewScope=null;
+     if(scope.fileKey&&Array.isArray(scope.reviewFacts)&&!result.frameTextScopes?.some((row:any)=>row.excludedNodeIds.length)&&(!scope.message.perScreenCapture||scope.textReadScopes?.size===scope.rootIds.length))try{
+      const roots=scope.rootIds.map((id:string)=>scope.observation.observedNode(id));
+      if(roots.every((root:SceneNode|null)=>root)){
+       const flow=protectedTextReviewCapture(scope,roots)??captureFlow(figma,{selection:roots,review:true,rawReview:true});
+       const platform=['iOS','Android'].includes(scope.message.channel)?'abm':'ab';
+       const proof=reviewScope(flow,platform,(value:unknown)=>sha256Hex(JSON.stringify(value),context.guard),scope.reviewFacts);
+       if(proof){proof.scopeRevision=await proof.scopeRevision;context.guard();scope.reviewScope=proof;}
+      }
+     }catch{context.guard();}
+    }
     result.mutationAvailable=scope.session!==null&&options.canMutate();
     if(scope.session)scope.trace.add('session-ready',{stage:scope.stage});
    },
@@ -309,6 +388,7 @@ export function createV3NativePort(options:{post(message:any):void;readRevision(
   const paint=scope.offlineIndex&&message.type==='v3-audit-action'?scope.session.paintAction(message.actionId):null;
   const textReplacement=message.type==='v3-audit-text-replace';
   const textScreenRead=message.type==='v3-audit-read-screens';
+  const textCaptureRead=message.type==='v3-audit-read-texts';
   const dependency=scope.offlineIndex&&message.type==='v3-audit-action'?scope.actionDependencies.get(message.actionId):null;
   if(paint)task.paintEvents=[];
   if(textReplacement)task.textEvents=[];
@@ -330,6 +410,43 @@ export function createV3NativePort(options:{post(message:any):void;readRevision(
    if(textReplacement)task.finishTextPreparation=textPhase('text-preparation');
    if(scope.captureUnverified)throw Error('AUDIT_ACTION_SOURCE_CHANGED');
    guard();await settleNotifications(scope,guard);
+   if(textCaptureRead){
+    const id=message.scopeIds[0],root=scope.observation.observedNode(id);
+    scope.textReadScopes??=new Set<string>();
+    if(scope.message.kind!=='texts'||scope.message.perScreenCapture!==true||!scope.rootIds.includes(id)||!root||scope.textReadScopes.has(id))
+     throw Error('AUDIT_SCOPE_UNAVAILABLE');
+    const discard=scope.observation.beginTextRead();
+    let row:any;
+    try{
+     await scope.observation.prepareTexts([root],guard);
+     const captured=await captureV3Texts({runId:scope.message.requestId,channel:scope.message.channel,pageType:scope.message.pageType,
+      shellAuditEnabled:scope.message.shellAuditEnabled,pluginVersion:options.pluginVersion,selection:[root],data:scope.data,
+      snapshot:scope.observation.snapshot,assertCurrent:guard,onProgress:progress=>task.trace.add('stage',progress),
+      retainTextScreenReader:reader=>{scope.readTextScreens=reader;},
+      onTextImageUnavailable:diagnostic=>task.trace.add('screen-image-unavailable',diagnostic)});
+     guard();await settleNotifications(scope,guard);await scope.observation.verify(guard);guard();
+     const before=scope.textCapture,own=captured.textReport.facts;
+     const ids=new Set(before.textReport.facts.texts.map((text:any)=>text.node.id));
+     if(own.texts.some((text:any)=>ids.has(text.node.id)))throw Error('AUDIT_SCOPE_UNAVAILABLE');
+     const facts=Object.assign({},before.textReport.facts,{texts:before.textReport.facts.texts.concat(own.texts),scopes:before.textReport.facts.scopes.concat(own.scopes)});
+     const scan=Object.assign({},before.textReport.scan,{finishedAt:captured.textReport.scan.finishedAt,
+      durationMs:Math.max(0,Date.parse(captured.textReport.scan.finishedAt)-Date.parse(before.textReport.scan.startedAt))});
+     scope.textCapture=Object.assign({},before,{dataId:captured.dataId,frameTextScopes:(before.frameTextScopes||[]).concat(captured.frameTextScopes||[]),textReport:Object.assign({},before.textReport,{facts,scan,summary:{scannedTextNodes:facts.texts.length}})});
+     row={scopeNodeId:id,status:'available',report:Object.assign({},captured.textReport,{reportKind:'apollo-ux-writer-report'})};
+    }catch(error){
+     guard();
+     if(/^AUDIT_(?:SOURCE_CHANGED|CANCELLED|DATA_|OBSERVER_)/.test((error as Error).message))throw error;
+     discard();
+     const failure=auditFailureDetails(error);
+     task.trace.add('screen-text-unavailable',Object.assign({scopeNodeId:id},failure),true);
+     row={scopeNodeId:id,status:'unavailable',reason:failure.operation?failure.operation+': '+failure.reason:failure.reason};
+    }
+    scope.textReadScopes.add(id);
+    if(scope.textReadScopes.size===scope.rootIds.length){
+     await scope.prepareTextResult(scope.textCapture,{guard,rootIds:scope.rootIds,pageId:scope.pageId,revision:scope.revision});guard();
+    }
+    return {textCapture:row,capture:auditResultForUi(scope.textCapture)};
+   }
    if(textScreenRead){
     const roots=new Set(scope.rootIds);
     if(scope.message.kind!=='texts'||!scope.readTextScreens||message.scopeIds.some((id:string)=>!roots.has(id)))
@@ -337,6 +454,8 @@ export function createV3NativePort(options:{post(message:any):void;readRevision(
     await scope.observation.verify(guard);guard();
     return {textScreens:await scope.readTextScreens(message.scopeIds,guard)};
    }
+   // Completion returns the analyzed snapshot; mutations verify current layers before writing.
+   if(message.type==='v3-audit-verify'&&scope.message.kind==='texts')return scope.reviewScope?{reviewScope:scope.reviewScope}:{};
    const finishVerification=paint?task.trace.startPhase('source-verification'):undefined;
    let verified=false;
    try{if(!textReplacement){if(dependency)await dependency.verify(guard);else await scope.observation.verify(guard);}verified=true;}
@@ -344,19 +463,7 @@ export function createV3NativePort(options:{post(message:any):void;readRevision(
    guard();
    if(scope.data)await scope.data.open(guard);
    guard();await settleNotifications(scope,guard);
-   if(message.type==='v3-audit-verify'){
-    if(scope.message.kind!=='texts'||!scope.fileKey||!Array.isArray(scope.reviewFacts))return{};
-    try{
-     const roots=scope.rootIds.map((id:string)=>scope.observation.observedNode(id));
-     if(roots.some((root:SceneNode|null)=>!root))return{};
-     const flow=captureFlow(figma,{selection:roots,review:true,rawReview:true});
-     const platform=['iOS','Android'].includes(scope.message.channel)?'abm':'ab';
-     const proof=reviewScope(flow,platform,(value:unknown)=>sha256Hex(JSON.stringify(value),guard),scope.reviewFacts);
-     if(!proof)return{};
-     proof.scopeRevision=await proof.scopeRevision;
-     guard();return{reviewScope:proof};
-    }catch{guard();return{};}
-   }
+   if(message.type==='v3-audit-verify')return{};
    if(!options.canMutate())throw Error('AUDIT_OBSERVER_UNAVAILABLE');
    if(textReplacement&&scope.message.kind!=='texts')throw Error('AUDIT_ACTION_UNAVAILABLE');
    const beforeWrite=()=>{
@@ -461,6 +568,7 @@ export function createV3NativePort(options:{post(message:any):void;readRevision(
      paintFix?{paintFix}:textRetained?{stale:false}:(paint||textReplacement)&&task.started?{stale:true}:{},
      !code&&message.type==='v3-audit-verify'&&outcome?.reviewScope?{reviewScope:outcome.reviewScope}:{},
      !code&&textScreenRead&&outcome?.textScreens?{textScreens:outcome.textScreens}:{},
+     !code&&textCaptureRead&&outcome?.textCapture?{textCapture:outcome.textCapture,capture:outcome.capture}:{},
      completedTexts?{textReplacements:completedTexts,failedTextNodeId:error?.failedTextNodeId}:{},
      (code==='AUDIT_SOURCE_CHANGED'||code==='AUDIT_ACTION_SOURCE_CHANGED')?{sourceChange:error.actionChange?Object.assign({stage:'operation'},error.actionChange):sourceChange(scope,'operation')}:{}));
     if(recheckId){
@@ -574,7 +682,7 @@ export function createV3NativePort(options:{post(message:any):void;readRevision(
      }).catch(()=>invalidateScope(scope)).finally(()=>scope.notifications.delete(check));
      scope.notifications.add(check);continue;
     }
-    if(operation?.scope===scope&&!operation.started&&operation.stage!=='read-screens'){invalidateScope(scope);continue;}
+    if(operation?.scope===scope&&!operation.started&&!['read-screens','read-texts'].includes(operation.stage)){invalidateScope(scope);continue;}
     const check=scope.observation.unchanged(event,capture===scope||scope.message.kind==='texts').then((same:boolean)=>{trace.add('notification-result',Object.assign({},same?{}:sourceChange(scope),context(scope),{previousSerial:serial,outcome:same?'unchanged':'refused'}),!same);if(!same)invalidateScope(scope);}).catch(()=>{trace.add('notification-error',context(scope),true);invalidateScope(scope);}).finally(()=>scope.notifications.delete(check));
     scope.notifications.add(check);
    }
@@ -596,7 +704,7 @@ export function createV3NativePort(options:{post(message:any):void;readRevision(
     pending.delete(message.requestId);clearTimeout(task.timer);
     try{task.guard();if(message.error)throw Error(/^AUDIT_[A-Z_]+$/.test(message.error)?message.error:'AUDIT_DATA_UNAVAILABLE');task.trace.add('data-response',{dataRequestId:message.requestId,outcome:'success'});task.resolve(message.result);}catch(error){task.trace.add('data-response',{dataRequestId:message.requestId,code:(error as Error).message,outcome:'error'},true);task.reject(error);}return true;
    }
-   if(!['v3-audit-run','v3-audit-cancel','v3-audit-focus','v3-audit-action','v3-audit-text-replace','v3-audit-verify','v3-audit-read-screens','v3-audit-invalidate'].includes(message?.type))return false;
+   if(!['v3-audit-run','v3-audit-cancel','v3-audit-focus','v3-audit-action','v3-audit-text-replace','v3-audit-verify','v3-audit-read-screens','v3-audit-read-texts','v3-audit-invalidate'].includes(message?.type))return false;
    if(!p.command(message))return true;
    if(message.type==='v3-audit-invalidate'){this.invalidate('ui-context-invalidate');return true;}
    if(message.type==='v3-audit-run'){captureRun(message);return true;}

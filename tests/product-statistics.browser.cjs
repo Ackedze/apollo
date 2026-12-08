@@ -32,6 +32,34 @@ const {canonical,valid}=require('../src/product-statistics/protocol');
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=800));
   if(process.env.APOLLO_QA_DIR)await page.screenshot({path:path.join(process.env.APOLLO_QA_DIR,'plugin-statistics-800.png'),fullPage:true});
   await page.keyboard.press('Escape');await dialog.waitFor({state:'hidden'});assert.equal(await page.getByRole('button',{name:'Открыть настройки Apollo'}).evaluate(e=>e===document.activeElement),true);
+  for (const width of [400,800]) {
+   await page.setViewportSize({width,height:700});
+   const openKeys=async()=>{
+    await page.getByRole('button',{name:'Открыть настройки Apollo'}).click();
+    await page.getByRole('button',{name:'Ключи Alfa Hub'}).click();
+    const keys=page.getByRole('dialog',{name:'Ключи Alfa Hub'});
+    await keys.getByLabel('Ключ DEV').waitFor();
+    return keys;
+   };
+   const keys=await openKeys();
+   await keys.getByLabel('Ключ DEV').fill('fixture-dev');
+   await keys.getByLabel('Ключ PROD').fill('fixture-prod');
+   assert.equal(await keys.getByLabel('Ключ DEV').getAttribute('type'),'password');
+   await keys.getByRole('button',{name:'Сохранить'}).click();
+   await keys.waitFor({state:'hidden'});
+   await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Открыть настройки Apollo');
+   const reopened=await openKeys();
+   await reopened.getByLabel('Ключ PROD').fill('unsaved');
+   assert.equal(await reopened.getByLabel('Ключ DEV').inputValue(),'fixture-dev');
+   assert.equal(await reopened.evaluate(e=>e.getBoundingClientRect().width<=window.innerWidth&&e.scrollWidth<=e.clientWidth),true);
+   await reopened.getByRole('button',{name:'Отменить'}).click();
+   await reopened.waitFor({state:'hidden'});
+   const afterCancel=await openKeys();
+   await afterCancel.getByRole('button',{name:'Сохранить'}).waitFor();
+   assert.equal(records.get('apollo.alfa-hub.keys').prod,'fixture-prod');
+   await page.keyboard.press('Escape');
+   await afterCancel.waitFor({state:'hidden'});
+  }
   assert.deepEqual(errors,[]);console.info(JSON.stringify({result:'PASS',width:800,checks:['automatic delivery without Proxy','no primary statistics button','diagnostics in settings','no code input','keyboard close/focus','no overflow','no page errors'],synthetic:true}));
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

@@ -97,7 +97,7 @@ function captureMetrics(input,body) {
 function createTaskPassportClient({send, endpoint, request = fetch, beforeOperation, isBusy = () => false, onChange = () => {}, telemetry = null}) {
   let selectionKey = '', selectedScope = null, active = null, capture = null, latest = null, formCheck=0;
   let state = {phase:'idle',brief:EMPTY_BRIEF,scope:'',validSelection:false,available:true,error:'',invalidBriefFields:[],result:null,
-    screenNames:{},stale:false,saved:false,flowName:'',hasDiagnostic:false,briefText:'',freeBrief:false,scopePages:[]};
+    screenNames:{},stale:false,saved:false,flowName:'',hasDiagnostic:false,briefText:'',freeBrief:false,formStatus:'checking',scopePages:[]};
   const listeners = new Set(), pending = new Map();
   const busy = () => busyPhase(state.phase);
   function set(patch) {
@@ -105,15 +105,21 @@ function createTaskPassportClient({send, endpoint, request = fetch, beforeOperat
     for (const listener of listeners) listener();
     onChange();
   }
+  function takeNative(requestId) {
+    const waiter = pending.get(requestId);
+    pending.delete(requestId);
+    clearTimeout(waiter?.timer);
+    return waiter;
+  }
   function native(operation, payload, schemaVersion= WIRE_V2, requestId=createOpaqueId()) {
     return new Promise((resolve,reject) => {
-      const timer = setTimeout(() => {
-        pending.delete(requestId);
-        reject(Error(operation === 'save' ? 'Figma не подтвердила запись. Проверьте фрейм на канве или скачайте CSV.' :
-          'Figma не ответила. Повторите сборку.'));
+      const timer = operation === 'capture' ? undefined : setTimeout(() => {
+        takeNative(requestId)?.reject(Error(operation === 'save' ?
+          'Figma не подтвердила запись. Проверьте фрейм на канве или скачайте CSV.' : 'Figma не ответила. Повторите сборку.'));
       },30000);
       pending.set(requestId,{resolve,reject,timer});
-      send({type:'task-passport-request',schemaVersion,requestId,operation,payload});
+      try { send({type:'task-passport-request',schemaVersion,requestId,operation,payload}); }
+      catch (error) { takeNative(requestId)?.reject(error); }
     });
   }
   async function proxy(path, init, onResponse) {
@@ -150,8 +156,11 @@ function createTaskPassportClient({send, endpoint, request = fetch, beforeOperat
     active = null;
     try{operation.telemetry?.finish('cancelled');}catch(_){}
     operation.controller.abort();
-    if (operation.nativeId) send({type:'task-passport-request',schemaVersion:operation.wire,requestId:createOpaqueId(),
-      operation:'cancel',payload:{captureId:operation.nativeId}});
+    if (operation.nativeId) {
+      takeNative(operation.nativeId)?.reject(Error('Отменено'));
+      send({type:'task-passport-request',schemaVersion:operation.wire,requestId:createOpaqueId(),
+        operation:'cancel',payload:{captureId:operation.nativeId}});
+    }
     void cancelRemote(operation);
     finishTransportPhase(operation,'cancelled');
     watch(operation.diagnostic.phase,'cancelled');
@@ -172,22 +181,38 @@ function createTaskPassportClient({send, endpoint, request = fetch, beforeOperat
     return legacy && local?.originalsRevision===legacy.originalRevision ? legacy : null;
   }
 
+  async function negotiateProfile(response,capabilities) {
+    if (!response.ok) throw problem(response.status===404 ? 'TASK_PASSPORT_INCOMPATIBLE' : capabilities?.error);
+    const profile=await supportedProfile(capabilities);
+    const wire=profile?.schemaVersion ?? WIRE_V2;
+    if (!Array.isArray(capabilities?.schemaVersions) || !capabilities.schemaVersions.includes(wire))
+      throw problem('TASK_PASSPORT_INCOMPATIBLE');
+    return profile;
+  }
+
   return {
     busy:() => state.phase === 'saving', getState:() => state,
     subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
     async checkForm() {
+      if (busy()) return;
       const check=++formCheck;
+      set({formStatus:'checking',error:state.formStatus==='failed' ? '' : state.error});
       try {
         const response=await request(endpoint+'/status',{cache:'no-store',signal:AbortSignal.timeout(8000)});
-        if (!response.ok || check!==formCheck || busy()) return;
-        const capabilities=await response.json();
-        const profile=originalProfile(capabilities,WIRE_V4) ?
-          await supportedProfile(capabilities) : null;
+        const capabilities=await response.json().catch(() => null);
+        if (check!==formCheck || busy()) return;
+        const profile=await negotiateProfile(response,capabilities);
         if (check!==formCheck || busy()) return;
         const freeBrief=profile?.schemaVersion===WIRE_V4;
-        if (freeBrief!==state.freeBrief) set({freeBrief,invalidBriefFields:[],error:'',
+        const form={formStatus:'ready',freeBrief};
+        if (freeBrief!==state.freeBrief) Object.assign(form,{invalidBriefFields:[],error:'',
           briefText:state.briefText || Object.values(state.brief).filter(Boolean).join('\n')});
-      } catch { /* The explicit start still reports connection errors. */ }
+        set(form);
+      } catch (error) {
+        if (check!==formCheck || busy()) return;
+        const message=['TypeError','TimeoutError','AbortError'].includes(error?.name) ? problem().message : error?.message;
+        set({formStatus:'failed',error:message || problem().message});
+      }
     },
     refresh() {
       const available = !isBusy();
@@ -216,10 +241,8 @@ function createTaskPassportClient({send, endpoint, request = fetch, beforeOperat
     },
     accept(message) {
       if (message?.type !== 'task-passport-reply') return false;
-      const waiter = pending.get(message.requestId);
+      const waiter = takeNative(message.requestId);
       if (!waiter) return true;
-      pending.delete(message.requestId);
-      clearTimeout(waiter.timer);
       if (message.error) waiter.reject(problem(message.error));
       else waiter.resolve(message.result);
       return true;
@@ -249,21 +272,17 @@ function createTaskPassportClient({send, endpoint, request = fetch, beforeOperat
           signal:AbortSignal.any([operation.controller.signal,AbortSignal.timeout(8000)])});
         const capabilities = await status.json().catch(() => null);
         ensureLive(operation);
-        if (status.status === 404 || status.ok && (!Array.isArray(capabilities?.schemaVersions) ||
-            ![WIRE_V2,WIRE_V3,WIRE_V4].some(wire=>capabilities.schemaVersions.includes(wire)))) throw problem('TASK_PASSPORT_INCOMPATIBLE');
-        if (!status.ok) throw problem(capabilities?.error);
-        const profile=await supportedProfile(capabilities);
+        const profile=await negotiateProfile(status,capabilities);
         ensureLive(operation);
         const modern=profile?.schemaVersion===WIRE_V4;
         if (freeBrief!==modern) {
-          set({phase:'idle',freeBrief:modern,error:'Версия навыка изменилась. Проверьте бриф и повторите сборку.',
+          set({phase:'idle',formStatus:'ready',freeBrief:modern,error:'Версия навыка изменилась. Проверьте бриф и повторите сборку.',
             briefText:state.briefText || Object.values(fields).filter(Boolean).join('\n')});
           watch('connecting','stopped');
           return;
         }
         const wire=profile?.schemaVersion ?? WIRE_V2;
         operation.wire=wire;
-        if (!capabilities.schemaVersions.includes(wire)) throw problem('TASK_PASSPORT_INCOMPATIBLE');
         if (!profile && brief.length>MAX_BRIEF) {
           const {error,invalidBriefFields}=briefInput(fields);
           watch('connecting','stopped');
@@ -278,8 +297,9 @@ function createTaskPassportClient({send, endpoint, request = fetch, beforeOperat
         try{operation.telemetry=telemetry?.begin('task-passport','create');}catch(_){}
         const transport={wire,profile:profile?.skillVersion??null};
         operation.diagnostic.transport=transport;
-        startTransportPhase(operation,'native-capture');set({phase:'reading'});
-        if (profile) operation.nativeId=createOpaqueId();
+        operation.nativeId=createOpaqueId();
+        startTransportPhase(operation,'native-capture');set({phase:'reading',formStatus:'ready'});
+        ensureLive(operation);
         const target=operation.scope ? {scope:operation.scope} : null;
         const read=await native('capture',modern ? {...target,originalRevision:profile.originalRevision,link} : target,wire,operation.nativeId);
         ensureLive(operation);
@@ -339,16 +359,17 @@ function createTaskPassportClient({send, endpoint, request = fetch, beforeOperat
         } : null;
         watch(result.status,result.status==='draft'?'completed':'stopped');
         set({phase:result.status,result,skillVersion:run.skillVersion,flowName:read.snapshot.name,originalFlow,
-          screenNames:Object.fromEntries(read.snapshot.screens.map(screen => [screen.id,screen.name]))});outcome='completed';
+          screenNames:Object.fromEntries(read.snapshot.screens.map(screen => [screen.id,screen.name]))});operation.skillVersion=run.skillVersion;outcome='completed';
       } catch (error) {
         void cancelRemote(operation);
         if (active === operation) {
           finishTransportPhase(operation,'failed');
           watch(operation.diagnostic.phase,'failed',error.code);
-          set({phase:'idle',error:error instanceof TypeError ? problem().message : error.message});
+          set({phase:'idle',formStatus:operation.diagnostic.phase==='connecting' && error.code==='TASK_PASSPORT_INCOMPATIBLE' ?
+            'failed' : state.formStatus,error:error instanceof TypeError ? problem().message : error.message});
         }
       } finally {
-        try{operation.telemetry?.finish(active!==operation?'cancelled':outcome,{screens,output_stage:outcome==='completed'?state.result?.status||null:null});}catch(_){}
+        try{operation.telemetry?.finish(active!==operation?'cancelled':outcome,{screens,output_stage:outcome==='completed'?state.result?.status||null:null},[],operation.skillVersion);}catch(_){}
         if (active === operation) active = null;
       }
     },

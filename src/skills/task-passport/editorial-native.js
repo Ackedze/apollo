@@ -102,9 +102,10 @@ function pngSize(png) {
   return width>0 && height>0 ? {width,height} : null;
 }
 
-async function originalImages(api,nodes,guard) {
-  const deadline=Date.now()+12_000, screenshots=new Array(nodes.length);
-  await parallel(nodes,2,async (node,index)=>{
+async function originalImages(api,nodes,guard,{concurrency=2,timeoutMs=12_000,totalBytes=7*maxImageBytes,
+  imageBytes=maxImageBytes}={}) {
+  const deadline=Date.now()+timeoutMs, screenshots=new Array(nodes.length);
+  await parallel(nodes,concurrency,async (node,index)=>{
     guard();
     try {
       let bounds=node.absoluteRenderBounds;
@@ -122,13 +123,13 @@ async function originalImages(api,nodes,guard) {
       if (size) {
         const longestSide=Math.max(size.width,size.height);
         const shrink=Math.min(longestSide>maxImageSide ? (maxImageSide-1)/longestSide : 1,
-          png.byteLength>maxImageBytes ? Math.sqrt(maxImageBytes/png.byteLength)*0.95 : 1);
+          png.byteLength>imageBytes ? Math.sqrt(imageBytes/png.byteLength)*0.95 : 1);
         if (shrink<1) { png=await exportPng(scale*shrink);size=pngSize(png); }
       }
       screenshots[index]=!png?.byteLength ? {reason:'Figma вернула пустое изображение.'} :
         !size ? {reason:'Figma вернула некорректный PNG.'} :
         Math.max(size.width,size.height)>maxImageSide ? {reason:'Сторона снимка превышает 1600 пикселей.'} :
-        png.byteLength>maxImageBytes ? {reason:'Снимок превышает 2 МиБ.'} : {png};
+        png.byteLength>imageBytes ? {reason:'Снимок превышает 2 МиБ.'} : {png};
     } catch (error) {
       guard();
       screenshots[index]={reason:error?.message==='NATIVE_READ_TIMEOUT' ? 'Экспорт снимка не завершился вовремя.' :
@@ -139,7 +140,7 @@ async function originalImages(api,nodes,guard) {
   let total=0;
   return nodes.map((node,index)=>{
     const {png,reason}=screenshots[index];
-    if (!png || total+png.byteLength>7*maxImageBytes) return {screenId:node.id,status:'unavailable',image:null,
+    if (!png || total+png.byteLength>totalBytes) return {screenId:node.id,status:'unavailable',image:null,
       reason:reason || 'Достигнут общий лимит размера снимков.'};
     total+=png.byteLength;
     return {screenId:node.id,status:'available',image:'data:image/png;base64,'+api.base64Encode(png),reason:null};
@@ -279,5 +280,5 @@ async function renderPassport(api, capture, result, render, commit) {
 
 module.exports = {
   collectPassport,renderPassport,collectOriginalPassport,
-  originalReadApi,originalScreens,originalImages,visibleOnPage,
+  originalReadApi,originalScreens,originalImages,pngSize,visibleOnPage,
 };

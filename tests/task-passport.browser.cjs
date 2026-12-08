@@ -133,6 +133,7 @@ async function run() {
     const errors = [];
     page.on('pageerror',error => errors.push(error.message));
     let capabilities = 0, launches = 0, key, issueDraft = false, oldProxy = true, modern = false, modernLaunches=0;
+    let statusGate;
     await page.route('**/*', route => route.abort());
     await page.route('http://localhost:3001/**', async route => {
       const request = route.request(), pathname = new URL(request.url()).pathname;
@@ -145,6 +146,7 @@ async function run() {
       }});
       if (pathname === '/skills/task-passport/status') {
         capabilities++;
+        if (statusGate) await statusGate.promise;
         if (modern) return send({schemaVersions:[wire,modernWire],originals:[{schemaVersion:modernWire,skillVersion:'0.7.0',
           originalRevision:PASSPORT_V07_REVISION,collectorSha256:passportV07Scripts['task-passport/scripts/collect_flow.js'],
           rendererSha256:passportV07Scripts['task-passport/scripts/render_passport.js']}]});
@@ -190,9 +192,14 @@ async function run() {
     await namesDialog.getByRole('button',{name:'Закрыть навык',exact:true}).click();
     const card = page.getByRole('button',{name:'Паспорт задачи',exact:true});
     const firstStatus=page.waitForResponse(response=>response.url().endsWith('/skills/task-passport/status'));
+    statusGate=Promise.withResolvers();
     await card.click();
-    await firstStatus;
     const dialog = page.getByRole('dialog',{name:'Паспорт задачи',exact:true});
+    await dialog.getByText('Проверяем подключение к Apollo Proxy…',{exact:true}).waitFor();
+    assert.equal(await dialog.getByRole('textbox').count(),0);
+    statusGate.resolve();
+    statusGate=undefined;
+    await firstStatus;
     const evidence = process.env.APOLLO_TASK_PASSPORT_EVIDENCE;
     const screenshot = async name => {
       if (evidence) {
@@ -216,6 +223,10 @@ async function run() {
     };
     const save = dialog.getByRole('button',{name:'Добавить в Figma'});
     const clear = dialog.getByRole('button',{name:'Очистить форму'});
+    await dialog.getByRole('alert').filter({hasText:'Обновите Apollo Proxy'}).waitFor();
+    assert.equal(await dialog.getByRole('textbox').count(),0);
+    oldProxy=false;
+    await dialog.getByRole('button',{name:'Повторить',exact:true}).click();
     await typeInput.waitFor();
     assert.deepEqual(await Promise.all(inputs.map(input => input.getAttribute('required'))),[null,null,null,null,null]);
     assert.equal(await downloads.isDisabled(),true);
@@ -241,14 +252,18 @@ async function run() {
       assert.equal(await goalInput.inputValue(),value);
       assert.equal(await goalInput.getAttribute('aria-invalid'),'true');
       assert.equal(await goalInput.evaluate(node => node === document.activeElement),true);
-      assert.deepEqual([capabilities,launches,await page.evaluate(() => window.testPassportCaptures)],[1,0,0]);
+      assert.deepEqual([capabilities,launches,await page.evaluate(() => window.testPassportCaptures)],[2,0,0]);
     }
     for (const [index,input] of inputs.entries()) await input.fill(values[index]);
+    oldProxy=true;
     await start.click();
     await dialog.getByRole('alert').filter({hasText:'Обновите Apollo Proxy'}).waitFor();
-    assert.deepEqual([capabilities,launches,await page.evaluate(() => window.testPassportCaptures)],[2,0,0]);
+    assert.equal(await dialog.getByRole('textbox').count(),0);
+    assert.deepEqual([capabilities,launches,await page.evaluate(() => window.testPassportCaptures)],[3,0,0]);
+    oldProxy=false;
+    await dialog.getByRole('button',{name:'Повторить',exact:true}).click();
+    await goalInput.waitFor();
     assert.deepEqual(await Promise.all(inputs.map(input => input.inputValue())),values);
-    oldProxy = false;
     await start.click();
     await dialog.getByText('Зачем меняется подтверждение?',{exact:true}).waitFor();
     assert.deepEqual(await Promise.all(inputs.map(input => input.inputValue())),values);
@@ -433,7 +448,13 @@ async function run() {
     modern=true;
     await page.evaluate(() => window.postMessage({pluginMessage:{type:'selection',id:'empty-modern',pageId:'page',valid:false}},'*'));
     await card.click();
+    statusGate=Promise.withResolvers();
     await dialog.getByRole('button',{name:'Новый паспорт'}).click();
+    await dialog.getByText('Проверяем подключение к Apollo Proxy…',{exact:true}).waitFor();
+    assert.equal(await dialog.getByRole('textbox').count(),0);
+    assert.equal(await start.isDisabled(),true);
+    statusGate.resolve();
+    statusGate=undefined;
     const freeInput=dialog.getByRole('textbox',{name:'Бриф дизайнера'});
     await freeInput.waitFor();
     assert.equal(await dialog.getByRole('textbox').count(),1);

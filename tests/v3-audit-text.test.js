@@ -8,8 +8,109 @@ const source={path:'rules.md',ruleId:'гайды/автоисправления'
 const operations=['nbsp-after-short-word'];
 const groupKey=JSON.stringify(['uxw.group.v1','ab',[[source.path,source.ruleId]],operations]);
 const tick=()=>new Promise(setImmediate),ok=value=>({ok:true,json:async()=>value});
+test('role response details survive a failed ordinary run in the one downloadable diagnostic with no model text',async()=>{
+ const attempt={attempt:1,scopeNodeIds:['card'],inputTexts:1,contextTexts:0,imageCount:0,status:'failed',
+  received:{roles:{state:'invalid'},platforms:{state:'missing'},imageRequests:{state:'array',count:0,rows:[]},positionRoles:{state:'array',count:0,rows:[]},resources:{state:'array',count:0,rows:[]}},
+  rejected:[{field:'roles',reason:'FIELD_NOT_ARRAY',input:'secret-text'}],prompt:'secret-text',png:'secret-text'};
+ const diag={schemaVersion:'apollo.editorial-run-diagnostics.v1',skillId:'ux-writer-v2',phase:'role_assignment',status:'failed',roleAttempts:[attempt],roleAttemptsDropped:0};
+ const f=setup({request:async()=>ok({run:{id:'role-failed',status:'failed',error:{code:'UX_WRITER_RESPONSE_INVALID'},editorialDiagnostics:diag}})});
+ try{
+  f.start('role-detail');f.reply('role-detail',captured('role-detail'));await tick();
+  assert.equal(f.client.getState().texts.result,null);
+  const one=f.client.textDiagnostic(),a=one.lastAttempt.editorialDiagnostics.roleAttempts[0];
+  assert.equal(a.received.roles.state,'invalid');assert.equal(a.received.platforms.state,'missing');assert.deepEqual(a.received.imageRequests,{state:'array',count:0,rows:[]});
+  assert.deepEqual(a.rejected,[{field:'roles',reason:'FIELD_NOT_ARRAY'}]);assert(!JSON.stringify(one).includes('secret-text'));
+  assert.deepEqual(f.client.snapshot('texts').lastAttempt.editorialDiagnostics.roleAttempts,[a]);
+ }finally{f.client.close();}
+});
 function captured(id){return{runId:id,dataId:'a'.repeat(64),textTargets:[{nodeId:'text',focusActionId:'v3-focus-0'}],textReport:{reportId:id+':texts',reportKind:'apollo-text-audit-report',summary:{scannedTextNodes:1},facts:{texts:[{node:{id:'text',visible:true},text:'Тест',ancestors:[]}]}}};}
 function setup(options={}){const sent=[],client=createV3UiClient(Object.assign({send:message=>sent.push(message),pollDelay:0},options));return{client,sent,start:(id,kind='texts')=>client.start({requestId:id,kind,uiPreferences:settings}),reply:(id,result,kind='texts')=>client.accept({type:'v3-audit-result',schemaVersion:p.BRIDGE,requestId:id,kind,result})};}
+
+test('text/PNG timing summary survives trace eviction by focus and replacement in both downloads',async()=>{
+ const base={id:'timing-remote',nativeReadVersion},scope={nodeId:'card',name:'Screen',width:800},tickets=[{id:'read-text',kind:'ux-screen-texts',screenIds:['card']},{id:'read-image',kind:'ux-screen-images',screenIds:['card']}];
+ const complete=captured('timing');complete.mutationAvailable=true;complete.textReport.facts.scopes=[{...scope,overlay:false}];
+ complete.frameTextScopes=[{scopeNodeId:'card',collected:2,included:1,excludedNodeIds:['outside'],uncertainGeometry:[]}];
+ const validation={skillId:'ux-writer-v2',findings:[{nodeId:'text',priority:'warning',category:'Типографика',message:'Правка',replacement:'Новый текст',sources:[source]}],coverageGaps:[]};let posts=0;
+ const f=setup({readNativeReadVersion:()=>nativeReadVersion,readNativeReadKinds:()=>['ux-screen-texts','ux-screen-images'],request:async(url,init)=>{
+  if(url.endsWith('/runs'))return ok({run:{...base,status:'running',nativeRead:tickets[0]}});
+  posts++;return ok({run:posts===1?{...base,status:'running',nativeRead:tickets[1]}:{...base,status:'completed',validation}});
+ }});
+ const reply=(request,extra={})=>f.client.accept({type:'v3-audit-operation-result',schemaVersion:p.BRIDGE,requestId:request.requestId,runId:'timing',...extra});
+ try{
+  f.start('timing');f.reply('timing',{runId:'timing',dataId:null,deferredScopes:[scope],textTargets:[],textReport:{reportId:'initial',scan:{durationMs:1},facts:{texts:[],scopes:[]}}});await tick();
+  reply(f.sent.find(m=>m.type==='v3-audit-read-texts'),{capture:complete,textCapture:{scopeNodeId:'card',status:'available',report:{...complete.textReport,scan:{durationMs:37}}}});await tick();
+  reply(f.sent.find(m=>m.type==='v3-audit-read-screens'),{textScreens:[{scopeNodeId:'card',image:testPng}]});await tick();
+  reply(f.sent.find(m=>m.type==='v3-audit-verify'));await tick();
+  const before=f.client.textDiagnostic().nativeReadSummary;
+  assert.equal(before.runId,'timing');assert.equal(before.discoveryDurationMs,1);assert.equal(before.reads.length,2);
+  assert.deepEqual(before.frameTextScopes,complete.frameTextScopes);
+  assert.deepEqual(before.reads.map(r=>[r.kind,r.scopeNodeId,r.outcome]),[['ux-screen-texts','card','completed'],['ux-screen-images','card','completed']]);
+  assert.equal(before.reads[0].collectionDurationMs,37);assert(before.reads.every(r=>Number.isFinite(r.durationMs)&&r.durationMs>=0));
+  const focusing=f.client.focus('timing','v3-focus-0');reply(f.sent.find(m=>m.type==='v3-audit-focus'));assert.equal(await focusing,true);
+  const applying=f.client.replaceTexts(['text']);reply(f.sent.find(m=>m.type==='v3-audit-text-replace'),{stale:false,mutationStarted:true,textReplacements:[{nodeId:'text',text:'Новый текст'}]});assert.equal(await applying,true);
+  const full=f.client.snapshot('texts');assert.equal(full.trace.droppedSessions,2);
+  assert.deepEqual(full.nativeReadSummary,before);assert.deepEqual(f.client.textDiagnostic().nativeReadSummary,before);
+  assert(!JSON.stringify(before).includes(testPng));assert(!JSON.stringify(before).includes('Тест'));
+  f.start('timing-next');assert.deepEqual(f.client.textDiagnostic().nativeReadSummary.reads,[]);assert.equal(f.client.textDiagnostic().nativeReadSummary.runId,'timing-next');
+ }finally{f.client.close();}
+});
+test('final binding rejection survives a main response failure in compact and full downloads',async()=>{
+ const binding={scopeNodeIds:['card'],inputNodeCount:1,responseState:'array',receivedFindingCount:1,inScopeFindingCount:0,rejectedCount:1,rejected:[{findingNumber:1,nodeId:'I12:37;37:53',reason:'not-in-current-screen-input',text:'private-value'}]};
+ const diag={schemaVersion:'apollo.editorial-run-diagnostics.v1',skillId:'ux-writer-v2',phase:'validation',status:'failed',finalNodeBindings:[binding]};
+ const f=setup({request:async()=>ok({run:{id:'binding-failed',status:'failed',error:{code:'UX_WRITER_RESPONSE_INVALID'},editorialDiagnostics:diag}})});
+ try{
+  const capture=captured('binding-local');capture.textReport.facts.scopes=[{nodeId:'card',name:'Screen',width:800}];
+  f.start('binding-local');f.reply('binding-local',capture);await tick();assert.equal(f.client.getState().texts.result,null);
+  const compact=f.client.textDiagnostic(),full=f.client.snapshot('texts'),one=compact.lastAttempt.editorialDiagnostics.finalNodeBindings[0];
+  assert.deepEqual(one.rejected,[{findingNumber:1,reason:'not-in-current-screen-input',nodeId:'I12:37;37:53'}]);assert.deepEqual(full.lastAttempt.editorialDiagnostics.finalNodeBindings,[one]);assert(!JSON.stringify(compact).includes('private-value'));
+ }finally{f.client.close();}
+});
+
+test('per-screen UI exchanges owned single captures and exposes final actions only after all screens and native verification',async()=>{
+ const scopes=[{nodeId:'one',name:'Первый',width:800},{nodeId:'two',name:'Второй',width:390}],events=[];
+ const base={id:'per-screen-remote',nativeReadVersion},ticket=index=>({id:'read_'+index,kind:'ux-screen-texts',screenIds:[scopes[index].nodeId]});
+ const facts=scopes.map(s=>({node:{id:'text-'+s.nodeId,name:'Label',visible:true},text:'Для кого',scopeNodeId:s.nodeId,effectiveOpacity:1,ancestors:[]}));
+ const validation={skillId:'ux-writer-v2',findings:facts.map(t=>({nodeId:t.node.id,priority:'warning',category:'Типографика',message:'Правка',replacement:'Для\u00a0кого',sources:[source]})),coverageGaps:[]};
+ let index=0;
+ const f=setup({readNativeReadVersion:()=>nativeReadVersion,readNativeReadKinds:()=>['ux-screen-texts','ux-screen-images'],request:async(url,init)=>{
+  if(url.endsWith('/runs')){const body=JSON.parse(init.body);assert.deepEqual(body.report.facts.pendingScopes,scopes);assert.deepEqual(body.report.facts.texts,[]);assert.equal(init.headers[nativeReadHeader],nativeReadVersion);return ok({run:{...base,status:'running',nativeRead:ticket(0)}});}
+  assert.equal(init.method,'POST');const body=JSON.parse(init.body);assert.equal(body.kind,'ux-screen-texts');assert.equal(body.results.length,1);
+  assert.deepEqual(body.results[0].report.facts.texts,[facts[index]]);events.push('model:'+scopes[index].nodeId);index++;
+  return ok({run:index===2?{...base,status:'completed',validation}:{...base,status:'running',nativeRead:ticket(1)}});
+ }});
+ try{
+  f.start('per-screen');assert.equal(f.sent[0].perScreenCapture,true);
+  f.reply('per-screen',{runId:'per-screen',dataId:null,deferredScopes:scopes,textTargets:[],textReport:{reportId:'discovery',scan:{channel:'Desktop'},facts:{texts:[],scopes:[]}}});
+  for(let i=0;i<2;i++){
+   await tick();const read=f.sent.filter(m=>m.type==='v3-audit-read-texts')[i];assert(read);assert.deepEqual(read.scopeIds,[scopes[i].nodeId]);events.push('capture:'+scopes[i].nodeId);
+   assert.equal(f.client.getState().texts.result,null);assert.equal(await f.client.focus('per-screen','v3-focus-0'),false);
+   const capture={runId:'per-screen',dataId:'a'.repeat(64),textTargets:i===1?facts.map((t,k)=>({nodeId:t.node.id,focusActionId:'v3-focus-'+k})):[],
+    textReport:{reportId:'aggregate',scan:{channel:'Desktop'},facts:{texts:facts.slice(0,i+1),scopes:scopes.slice(0,i+1).map(s=>({...s,overlay:false}))}}};
+   f.client.accept({type:'v3-audit-operation-result',schemaVersion:p.BRIDGE,requestId:read.requestId,runId:'per-screen',capture,
+    textCapture:{scopeNodeId:scopes[i].nodeId,status:'available',report:{reportKind:'apollo-ux-writer-report',reportId:scopes[i].nodeId,scan:{channel:'Desktop'},facts:{texts:[facts[i]],scopes:[{...scopes[i],overlay:false}]}}}});
+  }
+  await tick();assert.equal(f.client.getState().texts.result,null);const verify=f.sent.find(m=>m.type==='v3-audit-verify');assert(verify);
+  f.client.accept({type:'v3-audit-operation-result',schemaVersion:p.BRIDGE,requestId:verify.requestId,runId:'per-screen'});await tick();
+  assert.deepEqual(events,['capture:one','model:one','capture:two','model:two']);assert.equal(f.client.getState().texts.result.findings.length,2);assert.equal(f.client.getState().texts.capture.textTargets.length,2);assert.equal(f.client.busy(),false);
+ }finally{f.client.close();}
+});
+
+test('Stop during a per-screen native read cancels its owned ticket and ignores the late capture',async()=>{
+ const ticket={id:'read-held',kind:'ux-screen-texts',screenIds:['one']},receipts=[];
+ const f=setup({readNativeReadVersion:()=>nativeReadVersion,readNativeReadKinds:()=>['ux-screen-texts'],request:async(url,init)=>{
+  if(url.endsWith('/runs'))return ok({run:{id:'held-remote',status:'running',nativeReadVersion,nativeRead:ticket}});
+  receipts.push(JSON.parse(init.body));return ok({run:{id:'held-remote',status:'cancelled'}});
+ }});
+ try{
+  f.start('held');f.reply('held',{runId:'held',dataId:null,deferredScopes:[{nodeId:'one',name:'Первый',width:800}],textTargets:[],textReport:{reportId:'discovery',facts:{texts:[],scopes:[]}}});await tick();
+  const read=f.sent.find(m=>m.type==='v3-audit-read-texts');assert(read);assert(f.client.stop());await tick();
+  assert.deepEqual(receipts,[{id:ticket.id,kind:ticket.kind,status:'cancelled'}]);
+  const summary=f.client.textDiagnostic().nativeReadSummary;assert.equal(summary.reads.length,1);assert.equal(summary.reads[0].outcome,'cancelled');
+  f.client.accept({type:'v3-audit-operation-result',schemaVersion:p.BRIDGE,requestId:read.requestId,runId:'held',capture:captured('held'),textCapture:{scopeNodeId:'one',status:'available',report:{}}});await tick();
+  assert.equal(f.client.getState().texts.result,null);assert.equal(f.client.busy(),false);assert(!f.sent.some(m=>m.type==='v3-audit-verify'));
+  assert.deepEqual(f.client.textDiagnostic().nativeReadSummary,summary);
+ }finally{f.client.close();}
+});
 for(const scopeName of ['', ' \t '])test('native text capture allows unnamed scope '+JSON.stringify(scopeName)+' and keeps verification and navigation',async t=>{
  const path=require('node:path'),crypto=require('node:crypto'),esbuild=require('esbuild');
  const built=esbuild.buildSync({entryPoints:[path.join(__dirname,'../src/v3-audit/native-port.ts')],bundle:true,write:false,platform:'node',format:'cjs',supported:{'object-rest-spread':false}});
@@ -56,7 +157,7 @@ for(const scopeName of ['', ' \t '])test('native text capture allows unnamed sco
  assert.equal((await until(message=>message.requestId==='foreign-screen')).code,'AUDIT_SCOPE_UNAVAILABLE');
  root.fills=[{type:'SOLID',color:{r:1,g:0,b:0}}];
  send('v3-audit-read-screens','changed-screen',{runId:'capture',scopeIds:['card']});
- assert.equal((await until(message=>message.requestId==='changed-screen')).code,'AUDIT_SOURCE_CHANGED');
+ assert.deepEqual((await until(message=>message.requestId==='changed-screen')).textScreens,[{scopeNodeId:'card',image:testPng}]);
  delete root.fills;
  send('v3-audit-verify','verify',{runId:'capture'});
  const verified=await until(message=>message.requestId==='verify');
@@ -66,6 +167,7 @@ for(const scopeName of ['', ' \t '])test('native text capture allows unnamed sco
  assert.equal(focus.type,'v3-audit-operation-result',focus.code);
  assert.equal(focused,text);
  text.characters='Changed during the model run';
+ port.observeChange({nodeChanges:[{type:'PROPERTY_CHANGE',id:text.id,node:text,properties:['characters']}]});
  send('v3-audit-verify','changed',{runId:'capture'});
  const changed=await until(message=>message.requestId==='changed');
  assert.equal(changed.code,'AUDIT_SOURCE_CHANGED');
@@ -217,6 +319,22 @@ test('download uses current V3 JSON in a local blob and revokes its temporary UR
  URL.createObjectURL=value=>{blob=value;return'blob:owned-synthetic';};URL.revokeObjectURL=value=>{assert.equal(value,'blob:owned-synthetic');revoked++;};globalThis.document={createElement:tag=>{assert.equal(tag,'a');link={click(){clicks++;}};return link;}};
  try{const snapshot=f.client.download('texts');assert.equal(clicks,1);assert.match(link.download,/^apollo-v3-texts-diagnostic\.json$/);assert.deepEqual(JSON.parse(await blob.text()),snapshot);assert.equal(snapshot.status,'diagnostic');assert.equal(snapshot.hasAcceptedResult,false);await new Promise(resolve=>setTimeout(resolve,5));assert.equal(revoked,1);}
  finally{URL.createObjectURL=oldCreate;URL.revokeObjectURL=oldRevoke;if(oldDocument===undefined)delete globalThis.document;else globalThis.document=oldDocument;f.client.close();}
+});
+test('one UX diagnostic download retains a failed first capture and resets its cause for the next run',async()=>{
+ const f=setup();let blob,download;
+ const oldCreate=URL.createObjectURL,oldRevoke=URL.revokeObjectURL,oldDocument=globalThis.document;
+ URL.createObjectURL=value=>{blob=value;return'blob:capture-diagnostic';};URL.revokeObjectURL=()=>{};
+ globalThis.document={createElement:()=>({set download(value){download=value;},click(){}})};
+ const failure={callsite:'text-collection',operation:'read-characters',nodeId:'1:2',reason:'not-found-or-unpublished',exceptionName:'Error',context:'exception',raw:'private-canvas-value',stack:'private-path'};
+ try{
+  f.start('failed-first');f.client.accept({type:'v3-audit-error',schemaVersion:p.BRIDGE,requestId:'failed-first',code:'AUDIT_FAILED',failure});
+  assert.equal(f.client.getState().texts.result,null);f.client.downloadTextDiagnostic();
+  const text=await blob.text(),result=JSON.parse(text);assert.equal(download,'ux-writer-diagnostics.json');
+  assert.equal(result.lastAttempt.captureFailure.nodeId,'1:2');assert.equal(result.lastAttempt.captureFailure.operation,'read-characters');
+  assert(!text.includes('private'));assert.equal(f.client.snapshot('texts').lastAttempt.captureFailure.nodeId,'1:2');
+  f.start('second');f.client.accept({type:'v3-audit-error',schemaVersion:p.BRIDGE,requestId:'second',code:'AUDIT_DATA_UNAVAILABLE'});
+  assert.equal(f.client.textDiagnostic().lastAttempt.captureFailure,undefined);
+ }finally{URL.createObjectURL=oldCreate;URL.revokeObjectURL=oldRevoke;if(oldDocument===undefined)delete globalThis.document;else globalThis.document=oldDocument;f.client.close();}
 });
 
 test('UX-writer sends native scope and component identity, then focuses the exact text in its accepted run',async()=>{
@@ -508,6 +626,32 @@ test('the normal text run sends a scoped PNG only to Proxy and preserves coverag
   assert.ok(!JSON.stringify(saved).includes(image));
   assert.ok(!JSON.stringify(f.client.textDiagnostic()).includes(image));
   assert.equal(f.client.textDiagnostic().lastAttempt.status,'completed');
+ }finally{f.client.close();}
+});
+
+test('on-demand PNG unavailability survives in the same compact file after a completed partial run',async()=>{
+ const nativeRead={id:'read_png',kind:'ux-screen-images',screenIds:['card']},base={id:'remote-png',nativeReadVersion};
+ const validation={skillId:'ux-writer-v2',findings:[],coverageGaps:['Image unavailable'],unverifiedTexts:[{nodeId:'text',reason:'Image unavailable'}]};
+ const replies=[],f=setup({readNativeReadVersion:()=>nativeReadVersion,request:async(url,init)=>{
+  if(url.endsWith('/runs'))return ok({run:{...base,status:'running',nativeRead}});
+  replies.push(JSON.parse(init.body));return ok({run:{...base,status:'completed',validation}});
+ }});
+ try{
+  const input=captured('image-run');input.textReport.facts.scopes=[{nodeId:'card',width:400,overlay:false}];
+  f.start('image-run');f.reply('image-run',input);await tick();
+  const read=f.sent.find(row=>row.type==='v3-audit-read-screens');assert(read);
+  const event={sequence:1,elapsedMs:15,event:'screen-image-unavailable',scopeNodeId:'card',nodeId:'card',operation:'image-export',reason:'export-timeout',raw:'private-image-data'};
+  const trace={schemaVersion:'apollo.v3-audit-trace.v1',side:'native',kind:'texts',requestId:read.requestId,runId:'image-run',dropped:0,firstFailure:null,events:[event]};
+  f.client.accept({type:'v3-audit-operation-result',schemaVersion:p.BRIDGE,requestId:read.requestId,runId:'image-run',textScreens:[],trace});await tick();
+  assert.equal(replies[0].results[0].status,'unavailable');
+  const verify=f.sent.find(row=>row.type==='v3-audit-verify');assert(verify);
+  f.client.accept({type:'v3-audit-operation-result',schemaVersion:p.BRIDGE,requestId:verify.requestId,runId:'image-run'});await tick();
+  const file=JSON.parse(JSON.stringify(f.client.textDiagnostic()));assert.equal(file.lastAttempt.status,'completed');
+  assert.equal(file.nativeReadSummary.reads[0].outcome,'unavailable');assert.equal(file.nativeReadSummary.reads[0].scopeNodeId,'card');
+  assert.deepEqual(file.lastAttempt.imageDiagnostics,[{scopeNodeId:'card',operation:'image-export',reason:'export-timeout',nodeId:'card'}]);
+  assert(file.trace.some(row=>row.events.some(event=>event.event==='screen-image-unavailable'&&event.reason==='export-timeout')));
+  assert(!JSON.stringify(file).includes('private-image-data'));
+  f.start('fresh-run');assert.equal(f.client.textDiagnostic().lastAttempt.imageDiagnostics,undefined);
  }finally{f.client.close();}
 });
 

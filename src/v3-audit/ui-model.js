@@ -244,4 +244,8 @@ function nativeMetrics(result,settings){
   findings:category.entries.map(row=>({status:row.classification,componentKey:row.item.componentKey||null})),
  }))};
 }
-module.exports={buildV3Groups,emptyGroupStatus,nativeMetrics,comparisons,titles};
+function directCorporateAction(item){
+ return item.kind==='corporateComponent'&&item.replacementComponentKey
+  ?(item.actions||[]).find(action=>action.kind==='swap-component'):undefined;
+}
+module.exports={buildV3Groups,emptyGroupStatus,nativeMetrics,comparisons,titles,directCorporateAction};

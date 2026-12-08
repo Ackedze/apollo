@@ -4,8 +4,7 @@ const {boundedRead,parallel} = require('../../document-audit/reads');
 const {currentPageTarget} = require('../../canvas-target');
 const p = require('./protocol');
 const editorialScripts=require('../task-passport/editorial-scripts');
-const {originalImages}=require('../task-passport/editorial-native');
-const {collectOriginalReview,renderOriginalReview}=require('./editorial-native');
+const {collectOriginalReview,captureOriginalReviewImages,renderOriginalReview}=require('./editorial-native');
 const {originalReviewPresentation}=require('./review-original');
 const clarifications = require('./passport-clarifications');
 const {NS,TYPE,clean} = p;
@@ -341,14 +340,16 @@ function render(api,capture,result,fonts) {
 
 function createTextReviewerBridge({api,post,hash,isBusy = () => false,onMutation = () => {},passportScripts}) {
   let session = null, saving = false, request = null, inspected = null, originalInspection = null;
-  const originals=(passportScripts || editorialScripts)?.originals;
+  const scripts=passportScripts || editorialScripts;
+  const originals=scripts?.originals;
+  const reviewerCurrent=scripts?.reviewerCurrent;
   const digest = capture => hash([capture.key,Array.from(capture.layout),capture.info.passportRevision,capture.data]);
   const readContext = capture => capture.status === 'ready'
     ? Object.assign({},capture.info,{status:'ready',previous:!!capture.data.history}) : capture;
   const fonts={regular:{family:'Inter',style:'Regular'},medium:{family:'Inter',style:'Medium'}};
 
   async function readOriginal(binding,textIds) {
-    const capture=await collectOriginalReview(api,binding,originals.reviewCollect,binding.passportFrame,textIds);
+    const capture=await collectOriginalReview(api,binding,binding.edition.reviewCollect,binding.passportFrame,textIds);
     if (!capture) return {context:{status:'selection'}};
     const {original,nodes,roots}=capture;
     const context={name:original.section.name,screens:nodes.length,previous:!!original.previous};
@@ -378,13 +379,17 @@ function createTextReviewerBridge({api,post,hash,isBusy = () => false,onMutation
     } catch { /* Supplemental texts require a complete literal text fingerprint. */ }
     return null;
   }
+  const textRevision=node=>hash(node.findAll(layer=>layer.type==='TEXT').map(layer=>[layer.id,layer.characters]));
 
-  async function respondOriginal(operation,payload,requestId,reply) {
-    if (!originals) fix('TEXT_REVIEWER_INCOMPATIBLE');
+  async function respondOriginal(version,operation,payload,requestId,reply) {
+    const visual=version===p.WIRE_V4;
+    const edition=visual ? reviewerCurrent : originals;
+    if (!edition) fix('TEXT_REVIEWER_INCOMPATIBLE');
     if (operation==='inspect' || operation==='choose-passport') {
       const earlier=operation==='inspect' ? inspected : originalInspection;
-      if (!earlier || earlier.id!==payload?.scopeId) fix('TEXT_REVIEWER_STALE');
-      const binding=Object.assign({},earlier.binding);
+      if (!earlier || earlier.id!==payload?.scopeId || operation==='choose-passport' && earlier.version!==version)
+        fix('TEXT_REVIEWER_STALE');
+      const binding=Object.assign({},earlier.binding,{edition});
       if (operation==='choose-passport') {
         if (!earlier.context?.passportCandidates?.some(item=>item.id===payload.passportId)) fix('TEXT_REVIEWER_STALE');
         const passportFrame=await api.getNodeByIdAsync(payload.passportId);
@@ -393,37 +398,41 @@ function createTextReviewerBridge({api,post,hash,isBusy = () => false,onMutation
       }
       const {context}=await readOriginal(binding);
       if ((operation==='inspect' ? inspected : originalInspection)!==earlier) fix('TEXT_REVIEWER_STALE');
-      originalInspection={id:requestId,binding,context};
+      originalInspection={id:requestId,version,binding,context};
       return reply(Object.assign({},context,{scopeId:requestId}));
     }
     if (operation==='capture') {
       const bound=originalInspection;
-      if (!bound || bound.id!==payload?.scopeId) fix('TEXT_REVIEWER_STALE');
-      const work={id:requestId,version:p.WIRE_V3};
+      if (!bound || bound.id!==payload?.scopeId || bound.version!==version) fix('TEXT_REVIEWER_STALE');
+      const work={id:requestId,version};
       request=work;
       session=null;
       const current=await readOriginal(bound.binding);
-      if (!current.capture || current.context.status==='ambiguous') return reply(current.context);
+      if (!current.capture || current.context.status==='ambiguous' || visual && current.context.status==='missing') return reply(current.context);
       if (payload.passportRevision && current.context.passportRevision!==payload.passportRevision) fix('TEXT_REVIEWER_STALE');
       const {capture}=current, {page,nodes,roots,original}=capture;
       const guard=()=>{if (request!==work || originalInspection!==bound || api.currentPage!==page ||
         (api.fileKey || null)!==bound.binding.fileKey) fix('TEXT_REVIEWER_STALE');};
       const proof=hash(original);
-      const screenshots=await originalImages(api,nodes,guard);
+      const visualTextRevisions=visual ? new Map(nodes.map(node=>[node.id,textRevision(node)])) : null;
+      const images=await captureOriginalReviewImages(api,capture,guard,visual);
       const fresh=await readOriginal(bound.binding);
       guard();
       if (!fresh.capture || hash(fresh.capture.original)!==proof ||
           fresh.context.passportRevision!==current.context.passportRevision) fix('TEXT_REVIEWER_STALE');
       const uxWriterScope=matchingTextScope(capture,payload.platform);
-      session={id:requestId,version:p.WIRE_V3,platform:payload.platform,capture,expected:proof,
-        binding:bound.binding,images:hash(screenshots),passportRevision:current.context.passportRevision,
+      session={id:requestId,version,platform:payload.platform,capture,expected:proof,
+        binding:bound.binding,images:hash(images),imageReceipts:visual && {
+          sectionImage:{image:!!images.sectionImage.image,reason:images.sectionImage.reason},
+          screenshots:images.screenshots.map(({screenId,image,reason})=>({screenId,image:!!image,reason})),
+        },passportRevision:current.context.passportRevision,visualTextRevisions,
         textScopeRevision:uxWriterScope?.scopeRevision};
       return reply({status:'ready',captureId:requestId,passportRevision:session.passportRevision,
-        data:{flow:original,screenshots,uxWriterScope,scope:{fileKey:bound.binding.fileKey,pageId:page.id,
-          rootIds:roots.map(node=>node.id),screenIds:nodes.map(node=>node.id),revision:proof}}});
+        data:Object.assign({flow:original,uxWriterScope,scope:{fileKey:bound.binding.fileKey,pageId:page.id,
+          rootIds:roots.map(node=>node.id),screenIds:nodes.map(node=>node.id),revision:proof}},images)});
     }
     const expected=session;
-    if (!expected || expected.version!==p.WIRE_V3 || expected.id!==payload?.captureId) fix('TEXT_REVIEWER_STALE');
+    if (!expected || expected.version!==version || expected.id!==payload?.captureId) fix('TEXT_REVIEWER_STALE');
     if (operation==='read-texts') {
       const {screenIds,revision}=payload;
       const originalIds=new Set(expected.capture.nodes.map(node=>node.id));
@@ -433,15 +442,23 @@ function createTextReviewerBridge({api,post,hash,isBusy = () => false,onMutation
       const guard=()=>{if (session!==expected || api.currentPage!==expected.capture.page ||
         (api.fileKey || null)!==expected.binding.fileKey) fix('TEXT_REVIEWER_STALE');};
       guard();
-      const matchingBefore=matchingTextScope(expected.capture,expected.platform);
-      if (!expected.textScopeRevision || !matchingBefore) return unavailable();
-      if (matchingBefore.scopeRevision!==expected.textScopeRevision) fix('TEXT_REVIEWER_STALE');
+      if (!visual) {
+        const scope=matchingTextScope(expected.capture,expected.platform);
+        if (!expected.textScopeRevision || !scope) return unavailable();
+        if (scope.scopeRevision!==expected.textScopeRevision) fix('TEXT_REVIEWER_STALE');
+      }
       const fresh=await readOriginal(expected.binding,screenIds);
       guard();
       if (!fresh.capture || fresh.context.passportRevision!==expected.passportRevision) fix('TEXT_REVIEWER_STALE');
-      const matchingAfter=matchingTextScope(fresh.capture,expected.platform);
-      if (!matchingAfter) return unavailable();
-      if (matchingAfter.scopeRevision!==expected.textScopeRevision) fix('TEXT_REVIEWER_STALE');
+      if (visual) {
+        const requested=new Set(screenIds);
+        if (fresh.capture.nodes.some(node=>requested.has(node.id) &&
+            textRevision(node)!==expected.visualTextRevisions.get(node.id))) fix('TEXT_REVIEWER_STALE');
+      } else {
+        const scope=matchingTextScope(fresh.capture,expected.platform);
+        if (!scope) return unavailable();
+        if (scope.scopeRevision!==expected.textScopeRevision) fix('TEXT_REVIEWER_STALE');
+      }
       const texts=new Map(fresh.capture.original.screens.map(({id,texts})=>[id,texts]));
       const base={...fresh.capture.original,screens:fresh.capture.original.screens.map(({texts,...screen})=>screen)};
       if (hash(base)!==expected.expected) fix('TEXT_REVIEWER_STALE');
@@ -449,10 +466,17 @@ function createTextReviewerBridge({api,post,hash,isBusy = () => false,onMutation
         {screenId,status:'available',texts:texts.get(screenId)} : {screenId,status:'unavailable',reason:'TEXTS_UNVERIFIED'}));
     }
     if (operation==='accept-original') {
-      let output;
-      try { output=originalReviewPresentation(expected.capture,payload.review,originals); }
+      let output, renderInput;
+      try {
+        if (visual) renderInput=JSON.stringify(payload.renderInput);
+        output=originalReviewPresentation(expected.capture,payload.review,edition,visual ?
+          {renderInput,images:expected.imageReceipts} : null);
+        if (visual && output.csv!==payload.csv) fix('TEXT_REVIEWER_RESPONSE_INVALID');
+      }
       catch { fix('TEXT_REVIEWER_RESPONSE_INVALID'); }
       expected.review=payload.review;
+      expected.renderInput=renderInput;
+      if (visual) expected.reviewMetadata={run:payload.review.run,history:payload.review.history};
       return reply(output);
     }
     if (operation!=='save' || !expected.review || expected.review.verdict==='stopped' || expected.platform!==payload.platform)
@@ -476,8 +500,9 @@ function createTextReviewerBridge({api,post,hash,isBusy = () => false,onMutation
         return read.capture;
       };
       const current=await checkCurrent();
-      if (hash(await originalImages(api,current.nodes,guard))!==expected.images) fix('TEXT_REVIEWER_STALE');
-      const saved=await renderOriginalReview(api,current,expected.review,originals.reviewRender,checkCurrent);
+      if (hash(await captureOriginalReviewImages(api,current,guard,visual))!==expected.images) fix('TEXT_REVIEWER_STALE');
+      const renderInput=visual ? JSON.parse(expected.renderInput) : expected.review;
+      const saved=await renderOriginalReview(api,current,renderInput,edition.reviewRender,checkCurrent,expected.reviewMetadata);
       expected.saved=saved;
       onMutation();
       return reply(saved);
@@ -490,7 +515,8 @@ function createTextReviewerBridge({api,post,hash,isBusy = () => false,onMutation
     const reply = result => post({type,requestId,result});
     try {
       const version = message.schemaVersion;
-      if (![p.WIRE,p.WIRE_V2,p.WIRE_V3].includes(version)) fix('TEXT_REVIEWER_INCOMPATIBLE');
+      const originalVersion=version===p.WIRE_V3 || version===p.WIRE_V4;
+      if (![p.WIRE,p.WIRE_V2,p.WIRE_V3,p.WIRE_V4].includes(version)) fix('TEXT_REVIEWER_INCOMPATIBLE');
       if (operation === 'cancel') {
         if (request?.id === requestId && request.version === version) request = null;
         if (session?.id === requestId && session.version === version) session = null;
@@ -525,24 +551,26 @@ function createTextReviewerBridge({api,post,hash,isBusy = () => false,onMutation
         api.viewport.scrollAndZoomIntoView([node]); return reply({focused:true});
       }
       if (saving) fix('TEXT_REVIEWER_BUSY');
-      if (version===p.WIRE_V3 && operation!=='clarify-passport') {
-        await respondOriginal(operation,payload,requestId,reply);
+      if (originalVersion && operation!=='clarify-passport') {
+        await respondOriginal(version,operation,payload,requestId,reply);
         return;
       }
       if (operation === 'inspect') {
-        const binding = newBinding();
-        const context = readContext(captureReview(api,version,platform,hash,binding));
+        const binding = readBinding();
+        const context = payload?.probeOriginal && (originals || reviewerCurrent) ?
+          {status:'capabilities'} : readContext(captureReview(api,version,platform,hash,binding));
         inspected = {id:requestId,version,binding};
         const result=Object.assign({},context,{scopeId:requestId});
         if (originals) result.originalsRevision=originals.revision;
+        if (reviewerCurrent) result.reviewerCurrentRevision=reviewerCurrent.revision;
         return reply(result);
       }
       if (operation === 'clarify-passport') {
-        if (version !== p.WIRE_V2 && version !== p.WIRE_V3) fix('TEXT_REVIEWER_INCOMPATIBLE');
+        if (version !== p.WIRE_V2 && !originalVersion) fix('TEXT_REVIEWER_INCOMPATIBLE');
         if (isBusy()) fix('TEXT_REVIEWER_BUSY');
         const answers = clarifications.answersFrom(payload?.fields);
-        const original=version===p.WIRE_V3 ? originalInspection : null;
-        if (version===p.WIRE_V3 && (!original || original.id!==payload?.scopeId)) fix('TEXT_REVIEWER_STALE');
+        const original=originalVersion ? originalInspection : null;
+        if (originalVersion && (!original || original.id!==payload?.scopeId || original.version!==version)) fix('TEXT_REVIEWER_STALE');
         const binding = original ? original.binding : readBinding();
         const requirePassport = bound => {
           if (!bound) fix('TEXT_REVIEWER_STALE');

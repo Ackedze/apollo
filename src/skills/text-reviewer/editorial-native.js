@@ -1,5 +1,6 @@
-const {originalReadApi,originalScreens,visibleOnPage}=require('../task-passport/editorial-native');
+const {originalReadApi,originalScreens,originalImages,pngSize,visibleOnPage}=require('../task-passport/editorial-native');
 const {NS}=require('./protocol');
+const {REVIEWER_CURRENT_REVISION}=require('../shared/editorial-profile');
 const fail=code=>{throw Error(code);};
 const tag=(node,key)=>node.getSharedPluginData?.(NS,key) || '';
 const summaryType='text-review-summary', screenType='text-review-screen';
@@ -30,6 +31,10 @@ function applyCardGeometry(frame,geometry) {
   positionCard(frame,geometry.x,geometry.y);
 }
 
+function reviewLabel(record,fallback) {
+  return typeof record.name==='string' && record.name.trim() ? record : Object.assign({},record,{name:fallback});
+}
+
 async function collectOriginalReview(api,binding,collect,passport,textIds=[]) {
   const {page,selection,fileKey}=binding;
   if (api.currentPage!==page || (api.fileKey || null)!==fileKey ||
@@ -42,18 +47,54 @@ async function collectOriginalReview(api,binding,collect,passport,textIds=[]) {
   const byId=containers.length===1 && selectedPassports.length<=1 &&
     ['SECTION','GROUP'].includes(root.type) && /^Паспорт задачи/iu.test(root.name);
   const selectedPassport=passport || (byId ? selectedPassports[0] : undefined);
-  const original=JSON.parse(await collect(originalReadApi(api,selection,{
+  const collected=JSON.parse(await collect(originalReadApi(api,selection,{
     reviewer:true,passport:selectedPassport,source:byId?'link':'selection',
   }),selectedPassport?.id ?? null,textIds,byId?root.id:null));
   if (api.currentPage!==page || (api.fileKey || null)!==fileKey) fail('TEXT_REVIEWER_STALE');
-  if (!original.screens?.length) return null;
+  if (!collected.screens?.length) return null;
+  const original=binding.edition?.revision===REVIEWER_CURRENT_REVISION ? Object.assign({},collected,{
+    section:reviewLabel(collected.section,'Выбранный флоу'),
+    screens:collected.screens.map((record,index)=>reviewLabel(record,'Экран '+(index+1))),
+  }) : collected;
   const roots=selection.filter(node=>!original.passportCandidates.some(item=>item.id===node.id) &&
     ![passportType,summaryType,screenType].includes(tag(node,'type')));
   const nodes=await originalScreens(api,roots,original,page,'TEXT_REVIEWER_STALE');
   return {page,roots,original,nodes};
 }
 
-async function renderOriginalReview(api,capture,review,renderer,beforeCommit) {
+async function captureOriginalReviewImages(api,capture,guard,includeSection) {
+  const {roots,nodes,original}=capture;
+  if (!includeSection) return {screenshots:await originalImages(api,nodes,guard)};
+  const sectionId=original.section.id;
+  guard();
+  let section=roots.find(node=>node.id===sectionId);
+  if (!section) {
+    try { section=await api.getNodeByIdAsync?.(sectionId); }
+    catch { guard(); }
+  }
+  async function shot(node) {
+    guard();
+    let reason='Этот объект нельзя экспортировать из Figma.';
+    if (typeof node?.exportAsync==='function') {
+      try {
+        const png=await node.exportAsync({format:'PNG',constraint:{type:'SCALE',value:1}});
+        guard();
+        if (pngSize(png)) return {status:'available',image:'data:image/png;base64,'+api.base64Encode(png),reason:null};
+        reason='Figma не вернула корректный PNG.';
+      } catch {
+        guard();
+        reason='Figma не смогла экспортировать снимок.';
+      }
+    }
+    return {status:'unavailable',image:null,reason};
+  }
+  const sectionImage={sectionId,...await shot(section)};
+  const screenshots=[];
+  for (const node of nodes) screenshots.push({screenId:node.id,...await shot(node)});
+  return {screenshots,sectionImage};
+}
+
+async function renderOriginalReview(api,capture,review,renderer,beforeCommit,metadata=null) {
   const {page,nodes}=capture;
   const ids=nodes.map(node=>node.id);
   if (!ids.length || review.screenIds.length!==ids.length || ids.some((id,index)=>review.screenIds[index]!==id))
@@ -107,6 +148,11 @@ async function renderOriginalReview(api,capture,review,renderer,beforeCommit) {
     if (!result.ok || !summary || staged.length!==result.screenFrames+1 ||
         staged.some(node=>node.parent!==page || !keys.has(ownerKey(node)) || !node.children.length) ||
         new Set(staged.map(ownerKey)).size!==staged.length) fail('TEXT_REVIEWER_WRITE_FAILED');
+    if (metadata) {
+      const previousState=capture.original.previous?.state;
+      const originalState=JSON.parse(tag(summary,'state'));
+      summary.setSharedPluginData(NS,'state',JSON.stringify(Object.assign({},previousState,originalState,{apolloReviewV4:metadata})));
+    }
     const byKey=new Map(staged.map(frame=>[ownerKey(frame),frame]));
     const cards=ids.map(id=>byKey.get('screen/'+id)).filter(Boolean);
     const width=Math.max(summary.width,...cards.map(card=>card.width+summary.paddingLeft+summary.paddingRight));
@@ -168,4 +214,4 @@ async function renderOriginalReview(api,capture,review,renderer,beforeCommit) {
   return {frameId:(owned.get(summaryKey) || staged.find(node=>ownerKey(node)===summaryKey)).id};
 }
 
-module.exports={collectOriginalReview,renderOriginalReview};
+module.exports={collectOriginalReview,captureOriginalReviewImages,renderOriginalReview};

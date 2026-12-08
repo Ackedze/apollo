@@ -1,6 +1,7 @@
 'use strict';
 const {id}=require('./transport');
 const {readComponentTimings}=require('./component-timings');
+const {readCaptureFailure,readImageDiagnostic}=require('./capture-failure');
 const VERSION='apollo.v3-audit-trace.v1',MAX_EVENTS=64,MAX_SESSIONS=4;
 const word=v=>typeof v==='string'&&/^[a-z][-a-z]{0,79}$/.test(v);
 const count=v=>Number.isSafeInteger(v)&&v>=0;
@@ -11,6 +12,8 @@ function event(value){
  for(const key of ['stage','reason','outcome','resource','callsite'])if(word(value[key]))out[key]=value[key];
  if(typeof value.code==='string'&&/^AUDIT_[A-Z_]{1,80}$/.test(value.code))out.code=value.code;
  for(const key of ['nodeId','dataRequestId'])if(typeof value[key]==='string')out[key]=value[key].slice(0,200);
+ const failure=readCaptureFailure(value);if(failure)Object.assign(out,failure);
+ if(value.event==='screen-image-unavailable'){const image=readImageDiagnostic(value);if(image)Object.assign(out,image);}
  if(value.event==='component-swap-selection'){
   const layerId=id=>typeof id==='string'&&id.length<=200&&/^(?:I)?\d+:\d+(?:;\d+:\d+)*$/.test(id);
   if(layerId(value.pageId))out.pageId=value.pageId;

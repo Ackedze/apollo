@@ -1,7 +1,7 @@
 const MAX_BYTES = 131072;
 const FEATURES = Object.freeze({
   'design-check': 'check', 'ux-writer-v2': 'check', landing: 'generation',
-  'layer-names': 'tool', reglyph: 'tool', 'task-passport': 'tool', ask: 'ask'
+  'layer-names': 'tool', reglyph: 'tool', 'task-passport': 'tool', 'text-reviewer': 'tool', ask: 'ask'
 });
 const EDITORIAL = Object.freeze(['ux-writer-v2', 'task-passport']);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;

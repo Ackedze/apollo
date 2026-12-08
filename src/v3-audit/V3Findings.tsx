@@ -6,7 +6,7 @@ import {ResultCard} from '../design-check/v3/ui-app/components/ResultCard';
 import {ResultSubCard} from '../design-check/v3/ui-app/components/ResultSubCard';
 import {SmallButton} from '../design-check/v3/ui-app/components/SmallButton';
 import assets from '../design-check/assets/finding-assets.json';
-const {comparisons}=require('./ui-model');
+const {comparisons,directCorporateAction}=require('./ui-model');
 const labels:Record<string,string>={violation:'Нарушение',unknown:'Требует проверки',allowed:'Допустимая настройка',expected:'Допустимая настройка',warning:'Замечание',compliant:'Соответствует','not-applicable':'Неприменимо',observation:'Отличие от эталона'};
 function DiffInfo({diff}:{diff:any}){
  return <section><h3>{labels[diff.assessment?.verdict]||'Не удалось проверить'}</h3>
@@ -25,6 +25,30 @@ function FindingActions({actions=[],disabled,onAction}:{actions?:any[];disabled:
  return <SmallButton label={actions[0].label} disabled={disabled} singleIcon={false} onPress={()=>onAction(actions[0].id)}/>;
 }
 function FocusIcon(){return <svg viewBox="0 0 16 16" width="16" height="16" fill="none" aria-hidden="true"><path d="m6 3.5 4.5 4.5L6 12.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/></svg>;}
+function FindingList({category,renderRow,disabled,staleActions,onReplaceAll}:{category:any;renderRow:(row:any)=>React.ReactNode;disabled:boolean;staleActions:Set<string>;onReplaceAll:()=>void}){
+ if(category.id!=='corporateComponents')return category.entries.map(renderRow);
+ const directRows=[],choiceRows=[],otherRows=[];
+ let canReplaceAll=false;
+ for(const row of category.entries){
+  const direct=directCorporateAction(row.item);
+  if(direct){
+   directRows.push(row);
+   if(row.item.nodeId&&!staleActions.has(direct.id))canReplaceAll=true;
+  }else if(row.actions.some((action:any)=>action.kind==='choose-component')){
+   choiceRows.push(row);
+  }else otherRows.push(row);
+ }
+ return <>
+  {directRows.length>0&&<div className="apollo-glyph26-banner apollo-corporate-replace-banner">
+   <span className="apollo-glyph26-banner-title">Есть прямая замена</span>
+   <button type="button" disabled={disabled||!canReplaceAll} onClick={onReplaceAll}>Заменить всё</button>
+  </div>}
+  {directRows.map(renderRow)}
+  {choiceRows.length>0&&<h3 className="apollo-corporate-choice-heading">Компоненты с несколькими заменами</h3>}
+  {choiceRows.map(renderRow)}
+  {otherRows.map(renderRow)}
+ </>;
+}
 export function V3Findings({category,client,runId,stale,busy,mutationAvailable,staleActionIds=[],onOpenGlyph26,onOpenLiquidGlass}:{category:any;client:any;runId:string|null;stale:boolean;busy:boolean;mutationAvailable:boolean;staleActionIds?:string[];onOpenGlyph26?:()=>void;onOpenLiquidGlass?:()=>void}){
  if(!category?.connected)return <p className="placeholder">Запусти проверку выбранной области.</p>;
  if(!category.entries.length)return <SkillStage idle success={!stale&&!busy&&!category.incomplete} message={stale?"Нужно повторить проверку":category.incomplete?"Проверка неполная":"Всё в порядке"} description="В этой категории замечаний нет."/>;
@@ -33,10 +57,7 @@ export function V3Findings({category,client,runId,stale,busy,mutationAvailable,s
  const deprecatedStyles=category.id==='deprecatedStyles';
  const pageSettings=category.id==='pageSettings';
  const occurrences=new Map<string,number>();
- return <div className="apollo-findings apollo-v3-findings">
-  {category.id==='glyph26'&&<div className="apollo-glyph26-banner"><span className="apollo-glyph26-banner-title">Для автозамены используй навык «Перевести на Glyph-26»</span><SmallButton label="Перейти" singleIcon={false} className="apollo-glyph26-banner-button" disabled={busy||!onOpenGlyph26} onPress={onOpenGlyph26}/></div>}
-  {category.id==='liquidGlass'&&onOpenLiquidGlass&&category.entries.some((row:any)=>row.item?.id)&&<div className="apollo-glyph26-banner apollo-liquid-glass-banner"><span className="apollo-glyph26-banner-title">Для автозамены используй навык «Заменить на Liquid Glass»</span><SmallButton label="Перейти" singleIcon={false} className="apollo-glyph26-banner-button" disabled={busy} onPress={onOpenLiquidGlass}/></div>}
-  {category.entries.map((row:any)=>{
+ const renderRow=(row:any)=>{
    // A layer can have several findings with the same report ID, such as multiple shadows.
    const occurrence=occurrences.get(row.id)??0;
    occurrences.set(row.id,occurrence+1);
@@ -66,6 +87,10 @@ export function V3Findings({category,client,runId,stale,busy,mutationAvailable,s
        })}
      </ResultSubCard>}
    </ResultCard>;
-  })}
+ };
+ return <div className="apollo-findings apollo-v3-findings">
+  {category.id==='glyph26'&&<div className="apollo-glyph26-banner"><span className="apollo-glyph26-banner-title">Для автозамены используй навык «Перевести на Glyph-26»</span><SmallButton label="Перейти" singleIcon={false} className="apollo-glyph26-banner-button" disabled={busy||!onOpenGlyph26} onPress={onOpenGlyph26}/></div>}
+  {category.id==='liquidGlass'&&onOpenLiquidGlass&&category.entries.some((row:any)=>row.item?.id)&&<div className="apollo-glyph26-banner apollo-liquid-glass-banner"><span className="apollo-glyph26-banner-title">Для автозамены используй навык «Заменить на Liquid Glass»</span><SmallButton label="Перейти" singleIcon={false} className="apollo-glyph26-banner-button" disabled={busy} onPress={onOpenLiquidGlass}/></div>}
+  <FindingList category={category} renderRow={renderRow} disabled={disabled} staleActions={staleActions} onReplaceAll={()=>void client.replaceAllCorporate(runId)}/>
  </div>;
 }

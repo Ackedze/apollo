@@ -4,6 +4,70 @@ function load(file){const r=esbuild.buildSync({entryPoints:[path.join(__dirname,
 const tick=()=>new Promise(setImmediate);
 async function until(fn){const end=Date.now()+3000;while(!fn()){if(Date.now()>end)throw Error('BATCH2_WAIT');await tick();}}
 function scene(){const page={id:'page',type:'PAGE',explicitVariableModes:{font:'sf'},children:[],selection:[]},root={id:'root',type:'FRAME',width:100,visible:true,parent:page,children:[]},node={id:'held-node',type:'RECTANGLE',width:24,visible:true,parent:root};root.children=[node];page.children=[root];page.selection=[root];return{page,root,node};}
+function corporateBatchFixture(){
+ const sent=[],client=createV3UiClient({send:message=>sent.push(message)});
+ const direct=(nodeId,revision)=>({kind:'corporateComponent',id:nodeId,nodeId,replacementComponentKey:'core-'+nodeId,actions:[{id:nodeId+'-'+revision,kind:'swap-component'}]});
+ const manual={kind:'corporateComponent',id:'manual',nodeId:'manual',actions:[{id:'manual-choice',kind:'choose-component'}]};
+ function accept(type,payload){client.accept(Object.assign({type:'v3-audit-'+type,schemaVersion:p.BRIDGE},payload));}
+ function capture(runId,themization,staleActionIds=[]){
+  accept('result',{kind:'components',requestId:runId,staleActionIds,result:{runId,dataId:'a'.repeat(64),mutationAvailable:true,visibleViews:{themization},textReport:{facts:{texts:[]}}}});
+ }
+ client.start({requestId:'initial',uiPreferences:{pickerLabel:'Desktop'}});
+ return {client,direct,manual,accept,capture,actions:()=>sent.filter(message=>message.type==='v3-audit-action')};
+}
+test('Corporate batch serializes four swaps using refreshed IDs and skips choices, stale and resolved nested findings',async()=>{
+ const {client,direct,manual,accept,capture,actions}=corporateBatchFixture();
+ const remaining=['button','nested','input','attach','amount'];
+ try{
+  capture('initial',[manual,...remaining.map(id=>direct(id,0)),direct('stale',0)],['stale-0']);
+  const result=client.replaceAllCorporate('initial');
+  assert.equal(await client.replaceAllCorporate('initial'),false);
+  assert.equal(await client.action('manual-choice'),false);
+  for(const [index,id] of ['button','input','attach','amount'].entries()){
+   await until(()=>actions().length===index+1);
+   const {requestId,runId,actionId}=actions().at(-1),nextRun='recheck-'+(index+1);
+   assert.equal(runId,index===0?'initial':'recheck-'+index);
+   assert.equal(actionId,id+'-'+index);
+   accept('operation-result',{requestId,runId,recheckRequestId:nextRun});
+   await tick();
+   assert.equal(actions().length,index+1,'must wait for the current recheck');
+   assert.equal(client.getState().operation.busy,true);
+   remaining.splice(0,index===0?2:1);
+   capture(nextRun,[manual,direct('new',index+1),...remaining.map(nodeId=>direct(nodeId,index+1)),direct('stale',index+1)],['stale-'+(index+1)]);
+  }
+  assert.equal(await result,true);
+  assert.equal(client.getState().operation.busy,false);
+  assert.equal(client.getState().operation.message,'Заменено 4 из 5.');
+  assert.equal(actions().length,4);
+ }finally{client.close();}
+});
+test('Corporate batch stops if rollback or source changes prevent fresh verification',async()=>{
+ for(const failure of ['restored','stale','missing recheck']){
+  const {client,direct,accept,capture,actions}=corporateBatchFixture();
+  try{
+   capture('initial',['button','input','attach'].map(id=>direct(id,0)));
+   const result=client.replaceAllCorporate('initial');
+   const first=actions()[0];
+   accept('operation-result',{requestId:first.requestId,runId:first.runId,recheckRequestId:'recheck-1'});
+   await tick();
+   capture('recheck-1',['input','attach'].map(id=>direct(id,1)));
+   await until(()=>actions().length===2);
+   const second=actions()[1];
+   if(failure==='restored'){
+    accept('operation-error',{requestId:second.requestId,runId:second.runId,recheckRequestId:'recheck-2',code:'AUDIT_COMPONENT_SWAP_RESTORED'});
+    await tick();capture('recheck-2',['input','attach'].map(id=>direct(id,2)));
+   }else if(failure==='stale'){
+    accept('operation-result',{requestId:second.requestId,runId:second.runId,recheckRequestId:'recheck-2'});
+    await tick();accept('error',{requestId:'recheck-2',code:'AUDIT_SOURCE_CHANGED'});
+   }else accept('operation-result',{requestId:second.requestId,runId:second.runId});
+   assert.equal(await result,false);
+   assert.equal(actions().length,2);
+   assert.deepEqual(client.getState().operation,{busy:false,status:'error',message:failure==='restored'
+    ?'Заменено 1 из 3. Замена отменена. Исходный компонент восстановлен.'
+    :'Заменено 2 из 3. Макет изменился. Повтори проверку.'});
+  }finally{client.close();}
+ }
+});
 const font=()=>({id:'font',status:'complete',classification:'violation',focusNodeId:'held-node',evidence:{property:'Font',collectionId:'font',collectionKey:'font-key',collectionIdentity:'published:font-key',expectedModeId:'alfa'}});
 test('verified Font action uses the held collection/mode; late identity, mode, page-mode and Stop changes cannot write',async()=>{
  const {createAuditSession}=load('remediation/session.ts');

@@ -6,13 +6,13 @@ const {createProductStatisticsClient}=require('../src/product-statistics/client'
 const p=require('../src/product-statistics/protocol');
 const {designOutcome}=require('../src/product-statistics/findings');
 const tick=()=>new Promise(resolve=>setTimeout(resolve,10));
-function harness(request,maxRecords=1024){
+function harness(request,maxRecords=1024,alfaRequest){
  const records=new Map(),calls=[];let client;
  const storage={keysAsync:async()=>[...records.keys()],getAsync:async k=>records.get(k),setAsync:async(k,v)=>records.set(k,v),deleteAsync:async k=>records.delete(k)};
  const api={fileKey:'synthetic',root:{name:'Synthetic'},currentPage:{id:'1:2'},currentUser:{id:'synthetic-user',name:'Fixture'}};
  const hash=e=>crypto.createHash('sha256').update(p.canonical(e)).digest('hex');
  const bridge=createProductStatisticsBridge({api,storage,hash,maxRecords,post:m=>client.accept(m)});
- client=createProductStatisticsClient({send:m=>bridge.accept(m),pluginVersion:'test',retryMs:100000,request:async(url,options)=>{calls.push(url);assert.equal(options.headers.Authorization,'Bearer '+automatic.token);return request(JSON.parse(options.body),hash);}});
+ client=createProductStatisticsClient({send:m=>bridge.accept(m),pluginVersion:'test',readProxyVersion:()=> '1.4.62',retryMs:100000,request:async(url,options)=>{calls.push(url);if(url!==ENDPOINT)return alfaRequest(url,options);assert.equal(options.headers.Authorization,'Bearer '+automatic.token);return request(JSON.parse(options.body),hash);}});
  return {client,records,api,calls};
 }
 test('direct delivery keeps operation identity/context and deletes only after durable matching receipt',async()=>{
@@ -63,4 +63,47 @@ test('Ask records accepted completion while a broken observer cannot break the a
  assert.equal(await controller.sendChat('Synthetic question'),true);assert.equal(outcomes[0].status,'completed');
  const broken=createDesignCheckController({dialogue:{send:async()=>({text:'Synthetic answer'})},onChatOperation:()=>{throw Error('observer');}});
  assert.equal(await broken.sendChat('Synthetic question'),true);
+});
+
+test('one completion preserves identity across Playground and both Alfa Hub environments',async()=>{
+ const playground=[],hub=[];
+ const h=harness(async(event,hash)=>{
+  playground.push(event);
+  return Response.json({accepted:true,state:'database-saved',event_id:event.payload.event_id,event_hash:hash(event)});
+ },1024,async(url,options)=>{
+  hub.push({url,auth:options.headers.Authorization,event:JSON.parse(options.body)});
+  return url.includes('dev.')?Response.json({success:false},{status:401}):Response.json({success:true});
+ });
+ try {
+  await h.client.saveAlfaKeys({dev:' fake-dev ',prod:'fake-prod'});
+  assert.deepEqual(await h.client.readAlfaKeys(),{dev:'fake-dev',prod:'fake-prod'});
+  await assert.rejects(h.client.saveAlfaKeys({dev:'broken token',prod:''}),/ALFA_KEYS_INVALID/);
+  const run=h.client.begin('ux-writer-v2','check');
+  h.api.currentPage.id='9:9';
+  run.finish('completed',{},[],'2.1.0');
+  run.finish('completed');
+  for(let i=0;i<10;i++)await tick();
+  assert.equal(hub.length,2);
+  assert.deepEqual(hub.map(row=>row.auth),['Bearer fake-dev','Bearer fake-prod']);
+  const final=playground.find(e=>e.payload.event_type==='operation.finished');
+  assert.equal(final.page_id,'1:2');
+  for(const row of hub){
+   assert.equal(row.event.payload.event_id,final.payload.event_id);
+   assert.equal(row.event.payload.skill_version,'2.1.0');
+   assert.equal(row.event.payload.proxy_version,'1.4.62');
+   assert.equal(row.event.page_id,'1:2');
+   assert.equal(Object.hasOwn(row.event.payload,'findings'),false);
+  }
+  assert.deepEqual(h.client.getState().alfaHub,{dev:'key-rejected',prod:'sent'});
+  await h.client.saveAlfaKeys({dev:'',prod:'fake-prod'});
+  h.client.begin('text-reviewer','create').finish('completed');
+  h.client.begin('task-passport','create').finish('completed');
+  h.client.begin('task-passport','create').finish('cancelled');
+  for(let i=0;i<10;i++)await tick();
+  assert.deepEqual(hub.slice(2).map(row=>row.event.payload.skill_id).sort(),['task-passport','text-reviewer']);
+  assert.ok(hub.slice(2).every(row=>row.auth==='Bearer fake-prod'));
+  const reviewer=hub.find(row=>row.event.payload.skill_id==='text-reviewer');
+  assert.ok(playground.some(event=>event.payload.feature_id==='text-reviewer' &&
+    event.payload.event_id===reviewer.event.payload.event_id));
+ } finally { h.client.close(); }
 });

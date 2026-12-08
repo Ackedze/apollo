@@ -3,10 +3,13 @@ import type { OfflineAuditIndex } from './embedded-data';
 import type { createAuditDataClient } from './data-client';
 import type { FindingActionRegistry } from './remediation/findingActionRegistry';
 import type { AuditSceneSnapshot } from './source-observation';
+const {captureFailureDetails}=require('./capture-failure');
 
 const SCHEMA='apollo.v3-audit-bridge.v1';
 /** Export only known code locations and exception classes, never raw error text or stacks. */
 export function auditFailureDetails(error:any) {
+  const captured=captureFailureDetails(error);
+  if(captured)return Object.assign({callsite:'text-collection'},captured);
   const locations=[['readVariantProperties','text-properties'],['collectComponentContexts','text-context'],['collectApolloTextFacts','text-facts'],['buildApolloTextAuditReport','text-report'],['prepareV3AuditReports','audit-report'],['runOfflineComponentAudit','component-audit']];
   const stack=typeof error?.stack==='string'?error.stack.split('\n').slice(1).join('\n'):'';
   const location=locations.find(([name])=>new RegExp('\\b'+name+'\\b').test(stack));
@@ -57,6 +60,7 @@ export function createV3AuditBridge(options:{
   finish?(guard:()=>void,publish:()=>void):Promise<void>;
   prepareResult?(result:any,context:{guard:()=>void;rootIds:string[];pageId:string;revision:unknown}):Promise<void>;
   retainTextScreenReader?:V3AuditRunOptions['retainTextScreenReader'];
+  onTextImageUnavailable?:V3AuditRunOptions['onTextImageUnavailable'];
 }) {
   let sequence=0,active:{requestId:string;ticket:number;cancelled:boolean;invalidated:boolean;terminal:boolean;reject:(error:Error)=>void}|null=null;
   async function run(message:any) {
@@ -85,7 +89,9 @@ export function createV3AuditBridge(options:{
       const runOptions:V3AuditRunOptions={runId:work.requestId,channel:message.channel,pageType:message.pageType,
         shellAuditEnabled:message.shellAuditEnabled,pluginVersion:options.pluginVersion,selection:roots,
         findingActions:options.findingActions,snapshot:options.snapshot,
+        perScreenCapture:message.perScreenCapture===true,
         retainTextScreenReader:options.retainTextScreenReader,
+        onTextImageUnavailable:options.onTextImageUnavailable,
         assertCurrent:guard,onProgress:progress=>{guard();options.post({type:'v3-audit-progress',schemaVersion:SCHEMA,requestId:work.requestId,progress});}};
       let offlineIndex;
       if(message.kind==='components'&&options.offlineIndex){

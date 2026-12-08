@@ -1,8 +1,8 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const {createHash} = require('node:crypto');
-const {ORIGINALS_REVISION:originalsRevision,originalScripts:originalsPins}=require('../src/skills/shared/editorial-profile');
-const {PASSPORT_V07_REVISION,passportV07Scripts}=require('../src/skills/shared/editorial-profile');
+const {ORIGINALS_REVISION:originalsRevision,originalScripts:originalsPins,PASSPORT_V07_REVISION,passportV07Scripts,
+  REVIEWER_CURRENT_REVISION,reviewerCurrentScripts}=require('../src/skills/shared/editorial-profile');
 
 const revision = '1d38b6b1113362206ca19d05015209a47d750136';
 const pins = {
@@ -28,28 +28,33 @@ function rendererBody(source, dataName) {
   return replaceBinding(source,new RegExp('^const '+dataName+' = \\{\\n[\\s\\S]*?^\\};\\n','gm'),'');
 }
 
-function originalsWrapper(directory) {
-  const read = name => readPinned(directory,name,originalsPins[name]);
-  const passportCollect=read('task-passport/scripts/collect_flow.js');
-  const passportRender=rendererBody(read('task-passport/scripts/render_passport.js'),'PASSPORT');
-  const reviewCollect=replaceBinding(replaceBinding(replaceBinding(read('text-reviewer/scripts/collect_review.js'),
+function reviewerWrapper(read,revision,exportName,methods,extra='') {
+  const reviewCollect=replaceBinding(replaceBinding(replaceBinding(read('collect_review.js'),
     /^const NODE_ID = null;/gm,'const NODE_ID = nodeId;'),
     /^const PASSPORT_ID = null;/gm,'const PASSPORT_ID = passportId;'),
     /^const TEXT_IDS = \[\];/gm,'const TEXT_IDS = textIds;');
-  const reviewRender=rendererBody(read('text-reviewer/scripts/render_review.js'),'REVIEW');
+  const reviewRender=rendererBody(read('render_review.js'),'REVIEW');
   const start=reviewRender.indexOf('async function pickFont(families, style)');
   if (start < 0) throw new Error('Editorial review renderer entry missing');
   return [
-    'exports.originals = (() => {',
+    'exports.'+exportName+' = (() => {',
     reviewRender.slice(0,start),
-    'return {revision:'+JSON.stringify(originalsRevision)+', reviewCsv, validateReview,',
-    'async passportCollect(figma) {',passportCollect,'},',
-    'async passportRender(figma, PASSPORT) {',passportRender,'},',
+    'return {revision:'+JSON.stringify(revision)+', reviewCsv, validateReview,',methods,extra,
     'async reviewCollect(figma, passportId, textIds=[], nodeId=null) {',reviewCollect,'},',
     'async reviewRender(figma, REVIEW) {',reviewRender.slice(start),'}',
     '};',
     '})();',
   ].join('\n');
+}
+
+function originalsWrapper(directory) {
+  const read = name => readPinned(directory,name,originalsPins[name]);
+  const passportCollect=read('task-passport/scripts/collect_flow.js');
+  const passportRender=rendererBody(read('task-passport/scripts/render_passport.js'),'PASSPORT');
+  return reviewerWrapper(name=>read('text-reviewer/scripts/'+name),originalsRevision,'originals',[
+    'async passportCollect(figma) {',passportCollect,'},',
+    'async passportRender(figma, PASSPORT) {',passportRender,'},',
+  ].join('\n'));
 }
 
 function taskPassportEditorial(root, useWorkspace = true) {
@@ -61,8 +66,10 @@ function taskPassportEditorial(root, useWorkspace = true) {
     (process.env.APOLLO_EDITORIAL_ORIGINALS_ROOT ||
       (Object.keys(originalsPins).every(name=>fs.existsSync(path.join(originalsWorkspace,name))) ? originalsWorkspace : null));
   const passportV07Root=useWorkspace && process.env.APOLLO_TASK_PASSPORT_V07_ROOT;
+  const reviewerCurrentRoot=useWorkspace && process.env.APOLLO_TEXT_REVIEWER_CURRENT_ROOT;
   if (originalsDirectory && !directory) throw new Error('Legacy Task Passport scripts are required alongside editorial originals');
   if (passportV07Root && !originalsDirectory) throw new Error('Editorial originals are required alongside Task Passport 0.7');
+  if (reviewerCurrentRoot && !originalsDirectory) throw new Error('Legacy editorial originals are required alongside the current Text Reviewer');
   if (!directory) return null;
   const read = name => readPinned(directory,name,pins[name]);
   const collector = read('collect_flow.js');
@@ -78,6 +85,8 @@ function taskPassportEditorial(root, useWorkspace = true) {
       replaceBinding(readV07('collect_flow.js'),/^const NODE_ID = null;/gm,'const NODE_ID = nodeId;'),'},',
       'async passportRender(figma, PASSPORT) {',rendererBody(readV07('render_passport.js'),'PASSPORT'),'}};',
     ].join('\n') : '',
+    reviewerCurrentRoot ? reviewerWrapper(name=>readPinned(reviewerCurrentRoot,name,reviewerCurrentScripts[name]),
+      REVIEWER_CURRENT_REVISION,'reviewerCurrent','','decideAndReconcile,') : '',
   ].join('\n');
   const plugin = {
     name:'task-passport-editorial',
@@ -88,6 +97,7 @@ function taskPassportEditorial(root, useWorkspace = true) {
   const inputs = {revision,sha256:pins};
   if (originalsDirectory) inputs.originals = {revision:originalsRevision,sha256:originalsPins};
   if (passportV07Root) inputs.passportV07 = {revision:PASSPORT_V07_REVISION,sha256:passportV07Scripts};
+  if (reviewerCurrentRoot) inputs.reviewerCurrent = {revision:REVIEWER_CURRENT_REVISION,sha256:reviewerCurrentScripts};
   return {plugin,inputs};
 }
 

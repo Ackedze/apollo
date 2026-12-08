@@ -37,6 +37,7 @@ type TopSectionProps = {
   proxyError?: string;
   settingsMessage?: string;
   onProxyRefresh?: () => Promise<void>;
+  onAlfaHubOpen?: () => void;
   onStatisticsOpen?: () => void;
   auditControlsVisible?: boolean;
   pageTypeInSettings?: boolean;
@@ -189,6 +190,7 @@ export function TopSection({
   settingsMessage,
   onProxyRefresh,
   onStatisticsOpen,
+  onAlfaHubOpen,
   auditControlsVisible = true,
   pageTypeInSettings = false,
   overlayScope,
@@ -462,6 +464,7 @@ export function TopSection({
             </span>
           </button>
           <div className={styles.settingsDivider} />
+          {onAlfaHubOpen&&<button type="button" className={styles.settingsAction} aria-haspopup="dialog" onClick={()=>{setSettingsOpen(false);onAlfaHubOpen();}}><span className={styles.settingsActionTitle}>Ключи Alfa Hub</span></button>}
           {onStatisticsOpen&&<button type="button" className={styles.settingsAction} aria-haspopup="dialog" onClick={()=>{setSettingsOpen(false);onStatisticsOpen();}}><span className={styles.settingsActionTitle}>Статистика</span><span className={styles.settingsActionCaption}>Очередь и отправка событий</span></button>}
           {readContractData && <button type="button" className={styles.settingsAction} aria-haspopup="dialog"
             onClick={() => { setSettingsOpen(false); setDataOpen(true); }}>

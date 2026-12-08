@@ -35,9 +35,11 @@ type ScreenStatus = 'checked-issues'|'checked-clean'|'checked-partial'|'not-chec
 type OriginalReview = {
   flowName:string;run:number;verdict:'fast-track'|'classic'|'stopped';reason:string;
   textOnlyReadiness:'text-only'|'mixed'|'requires-design/product';
+  practicalDecision?:{label:string;reason:string};
   coverage:{reviewed:number;total:number;label:'complete'|'partial'|'none';limitations:string[]};
   screens:{id:string;name:string;status:ScreenStatus;recs:ReviewObservation[]}[];
-  requirements:{requirement:string;status:string;screenId?:string|null;screenName?:string|null;evidence:string}[];
+  requirements:{requirement:string;status:string;screenId?:string|null;screenIds?:string[];screenName?:string|null;
+    evidence:string;gap?:string;nextStep?:string}[];
   flowRecs?:Array<ReviewObservation & {screenId?:string|null;screenName?:string|null}>;
   toFastTrack:string[];
   sinceLast:{asRecommended:number;ownWay:number;notFixed:number;newItems:number;notFixedList:string[]}|null;
@@ -45,7 +47,8 @@ type OriginalReview = {
 };
 type Context = {status:string;name?:string;screens?:number;missing?:string[];previous?:boolean;passportRevision?:string;
   passportCandidates?:{id:string;name:string}[];passportQuestion?:string|null;originals?:boolean};
-type OriginalResult = {review:OriginalReview;order:{id:string;name:string}[];transitions:{from:string;to:string;via?:string|null}[]};
+type OriginalResult = {review:OriginalReview;order:{id:string;name:string}[];transitions:{from:string;to:string;via?:string|null}[];
+  imageLimitations?:string[]};
 type State = {phase:string;checking:boolean;context:Context|null;result:Review|Stop|null;originalResult?:OriginalResult|null;clarifyOriginal?:boolean;
   originalStop?:string[]|null;
   stale:boolean;saved:boolean;passportSaved:boolean;available:boolean;error:string;pinned:boolean;inputChanged:boolean;hasDiagnostic:boolean};
@@ -110,22 +113,31 @@ function Observation({row,screen}:{row:ReviewObservation;screen?:string}) {
 function OriginalReviewResult({result,focus,stale}:{result:OriginalResult;focus:(id:string)=>void;stale:boolean}) {
   const {review,order,transitions}=result;
   const names=new Map(review.screens.map(screen=>[screen.id,screen.name]));
+  const limitations=[...new Set([...review.coverage.limitations,...(result.imageLimitations || [])])];
   return <>
     <section aria-label="Итоги ревью">
       <p className="apollo-review-secondary">{review.flowName} · Запуск {review.run}</p>
       <div className="apollo-review-assessments">
-        <section><h4>Готовность к правкам</h4><p>{originalReadiness[review.textOnlyReadiness]}</p></section>
+        {review.practicalDecision ? <section><h4>Что делать с замечаниями</h4>
+          <p>{review.practicalDecision.label}</p><p>{review.practicalDecision.reason}</p>
+        </section> : <section><h4>Готовность к правкам</h4><p>{originalReadiness[review.textOnlyReadiness]}</p></section>}
         <section><h4>Рекомендация по маршруту</h4><p>{originalVerdicts[review.verdict]}</p>
           <p>{review.reason}</p><p className="apollo-review-secondary">Решение принимает редактор.</p>
         </section>
       </div>
       <p>{originalCoverage[review.coverage.label]} · Проверено {review.coverage.reviewed} из {review.coverage.total} экранов</p>
-      {review.coverage.limitations.length > 0 && <ul>{review.coverage.limitations.map(reason=><li key={reason}>{reason}</li>)}</ul>}
+      {limitations.length > 0 && <ul>{limitations.map(reason=><li key={reason}>{reason}</li>)}</ul>}
     </section>
     {review.requirements.length>0 && <details><summary>Покрытие требований паспорта ({review.requirements.length})</summary>
       <dl>{review.requirements.map(item=><div key={item.requirement}>
         <dt>{item.requirement}</dt>
-        <dd>{[item.status,item.screenName || (item.screenId && names.get(item.screenId)),item.evidence].filter(Boolean).join(' · ')}</dd>
+        <dd>{[item.status,item.screenIds?.map(id=>names.get(id)).filter(Boolean).join(', ') ||
+          item.screenName || (item.screenId && names.get(item.screenId)),item.evidence].filter(Boolean).join(' · ')}
+          {review.practicalDecision && item.status!=='выполнено' && <>
+            {item.gap && <p>Не подтверждено · {item.gap}</p>}
+            {item.nextStep && <p>Чтобы проверить · {item.nextStep}</p>}
+          </>}
+        </dd>
       </div>)}</dl>
     </details>}
     <section aria-label="Проверка экранов"><h4>Проверка экранов</h4>

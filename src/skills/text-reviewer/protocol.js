@@ -1,6 +1,8 @@
 const WIRE = 'apollo.text-reviewer.v1';
 const WIRE_V2 = 'apollo.text-reviewer.v2';
 const WIRE_V3 = 'apollo.text-reviewer.v3';
+const WIRE_V4 = 'apollo.text-reviewer.v4';
+const ORIGINAL_NATIVE_TIMEOUT = 135_000;
 const NS = 'neuroredakciya';
 const LABELS = {
   task_type:'Тип задачи', origin:'Откуда приходит пользователь', goal:'Цель бизнеса', action:'Целевое действие',
@@ -232,6 +234,6 @@ function reviewCsv(result) {
   return '\ufeff'+rows.map(row => row.map(value => '"'+(/^[\t\r\n]|^\s*[=+\-@]/u.test(value)?"'"+value:value).replace(/"/g,'""')+'"').join(',')).join('\r\n');
 }
 
-module.exports = {WIRE,WIRE_V2,WIRE_V3,NS,TYPE,LABELS,REQUIRED,PASSPORT_TEXT_MAX,clarificationFields,clarificationText,VERDICTS,SIGNALS,HOW,CHANGES,COVERAGE,
+module.exports = {WIRE,WIRE_V2,WIRE_V3,WIRE_V4,ORIGINAL_NATIVE_TIMEOUT,NS,TYPE,LABELS,REQUIRED,PASSPORT_TEXT_MAX,clarificationFields,clarificationText,VERDICTS,SIGNALS,HOW,CHANGES,COVERAGE,
   RECOMMENDATIONS,DECISIONS,GATE_LABELS,clean,fieldForLabel,historyValid,historyEntry,historyLabel,historyExtends,resultValid,reviewCsv,
   readinessLabel,stopped,passedGate,scopeValid,reviewScope,uxWriterEvidence};

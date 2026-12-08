@@ -44,7 +44,7 @@ function assessCompatibility(health, requirements = REQUIREMENTS) {
   return result('compatible', 'Версии Apollo, Proxy и пакета данных совместимы.');
 }
 function createCompatibilityClient({ request, endpoint, onChange = () => {}, timeoutMs = 5000 }) {
-  let pending = null, editorialNativeReadVersion=null;
+  let proxyVersion = null, pending = null, editorialNativeReadVersion=null, editorialNativeReadKinds=[];
   function refresh() {
     if (pending) return pending;
     pending = (async () => {
@@ -54,8 +54,10 @@ function createCompatibilityClient({ request, endpoint, onChange = () => {}, tim
       catch {} finally { clearTimeout(timer); }
       editorialNativeReadVersion=health?.ok===true && health.editorialNativeReadVersion===EDITORIAL_NATIVE_READ ?
         EDITORIAL_NATIVE_READ : null;
+      editorialNativeReadKinds=editorialNativeReadVersion&&Array.isArray(health.editorialNativeReadKinds)?health.editorialNativeReadKinds.filter(kind=>typeof kind==='string'):[];
       const status = { available: health?.ok === true, version: typeof health?.proxy?.version === 'string' ? health.proxy.version : null,
         busy: proxyBusy(health || {}), ...(dialogueCancellation(health) ? { cancelScope: 'server-request' } : {}), compatibility: assessCompatibility(health) };
+      proxyVersion = status.available ? status.version : null;
       onChange(status); return status;
     })().finally(() => { pending = null; });
     return pending;
@@ -64,6 +66,12 @@ function createCompatibilityClient({ request, endpoint, onChange = () => {}, tim
     const status = await refresh();
     if (status.compatibility.state !== 'compatible') throw Object.assign(Error(status.compatibility.message), { code: 'APOLLO_COMPATIBILITY_REQUIRED' });
   }
-  return { refresh, ensure, editorialNativeReadVersion:()=>editorialNativeReadVersion };
+  async function ensureUxWriter(){
+    await ensure();
+    if(!editorialNativeReadVersion||!editorialNativeReadKinds.includes('ux-screen-texts'))throw Object.assign(
+      Error('Для поэкранной проверки текстов обнови Apollo Proxy до совместимой версии.'),{code:'APOLLO_COMPATIBILITY_REQUIRED'});
+  }
+  return { refresh, ensure, ensureUxWriter, proxyVersion:()=>proxyVersion, editorialNativeReadVersion:()=>editorialNativeReadVersion,
+    editorialNativeReadKinds:()=>editorialNativeReadKinds.slice() };
 }
 module.exports = { REQUIREMENTS, compare, assessCompatibility, createCompatibilityClient };

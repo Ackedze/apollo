@@ -1,5 +1,6 @@
 'use strict';
 const p = require('./protocol');
+const ALFA_KEYS = 'apollo.alfa-hub.keys';
 const PREFIX = 'apollo.product-statistics.v1:';
 const CONNECTION = require('./public-connection.json');
 const ENDPOINT = 'https://dwjnndpxzqizrcwpasrs.supabase.co/functions/v1/apollo-telemetry';
@@ -26,7 +27,17 @@ function createProductStatisticsBridge({ api, storage, post, hash, maxBytes = 4 
     return value;
   };
   async function execute(m) {
-    if (m.operation === 'context') return context();
+    if (m.operation === 'alfa-keys') return await storage.getAsync(ALFA_KEYS) || { dev: '', prod: '' };
+    if (m.operation === 'save-alfa-keys') {
+      const keys = {};
+      for (const name of ['dev', 'prod']) {
+        const key = m.keys?.[name];
+        if (typeof key !== 'string' || !/^[\x21-\x7e]{0,4096}$/.test(key.trim())) throw Error('ALFA_KEYS_INVALID');
+        keys[name] = key.trim();
+      }
+      await storage.setAsync(ALFA_KEYS, keys);
+      return true;
+    }
     if (m.operation === 'pending') {
       const rows = await read();
       return Object.assign(rows, { hashes: rows.events.map(hash), connection: validConnection(CONNECTION) ? CONNECTION : null });

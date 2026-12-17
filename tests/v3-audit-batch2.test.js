@@ -41,8 +41,15 @@ test('Corporate batch serializes four swaps using refreshed IDs and skips choice
   assert.equal(actions().length,4);
  }finally{client.close();}
 });
-test('Corporate batch stops if rollback or source changes prevent fresh verification',async()=>{
- for(const failure of ['restored','stale','missing recheck']){
+test('Corporate batch resumes only after verified rollback and a fresh recheck',async()=>{
+ const expectations={
+  restored:'Заменено 2 из 3. Пропущено после отката — 1.',
+  'restored but stale':'Заменено 1 из 3. Пропущено после отката — 1. Макет изменился. Повтори проверку.',
+  'unverified rollback':'Заменено 1 из 3. Не удалось подтвердить восстановление компонента. Проверь слой в Figma.',
+  'source changed before write':'Заменено 1 из 3. Свойства слоя изменились. Повтори проверку перед исправлением.',
+  'missing recheck':'Заменено 2 из 3. Макет изменился. Повтори проверку.',
+ };
+ for(const [failure,message] of Object.entries(expectations)){
   const {client,direct,accept,capture,actions}=corporateBatchFixture();
   try{
    capture('initial',['button','input','attach'].map(id=>direct(id,0)));
@@ -53,18 +60,27 @@ test('Corporate batch stops if rollback or source changes prevent fresh verifica
    capture('recheck-1',['input','attach'].map(id=>direct(id,1)));
    await until(()=>actions().length===2);
    const second=actions()[1];
-   if(failure==='restored'){
-    accept('operation-error',{requestId:second.requestId,runId:second.runId,recheckRequestId:'recheck-2',code:'AUDIT_COMPONENT_SWAP_RESTORED'});
-    await tick();capture('recheck-2',['input','attach'].map(id=>direct(id,2)));
-   }else if(failure==='stale'){
-    accept('operation-result',{requestId:second.requestId,runId:second.runId,recheckRequestId:'recheck-2'});
-    await tick();accept('error',{requestId:'recheck-2',code:'AUDIT_SOURCE_CHANGED'});
+   if(failure==='source changed before write'){
+    accept('operation-error',{requestId:second.requestId,runId:second.runId,code:'AUDIT_ACTION_SOURCE_CHANGED',mutationStarted:false});
+   }else if(failure!=='missing recheck'){
+    const code=failure==='unverified rollback'?'AUDIT_COMPONENT_SWAP_UNVERIFIED':'AUDIT_COMPONENT_SWAP_RESTORED';
+    accept('operation-error',{requestId:second.requestId,runId:second.runId,recheckRequestId:'recheck-2',code,mutationStarted:true});
+    await tick();
+    assert.equal(actions().length,2);
+    if(failure==='restored but stale')accept('error',{requestId:'recheck-2',code:'AUDIT_SOURCE_CHANGED'});
+    else capture('recheck-2',['input','attach'].map(id=>direct(id,2)));
+    if(failure==='restored'){
+     await until(()=>actions().length===3);
+     const third=actions()[2];
+     assert.equal(third.actionId,'attach-2');
+     assert.equal(third.runId,'recheck-2');
+     accept('operation-result',{requestId:third.requestId,runId:third.runId,recheckRequestId:'recheck-3'});
+     await tick();capture('recheck-3',[direct('input',3)]);
+    }
    }else accept('operation-result',{requestId:second.requestId,runId:second.runId});
    assert.equal(await result,false);
-   assert.equal(actions().length,2);
-   assert.deepEqual(client.getState().operation,{busy:false,status:'error',message:failure==='restored'
-    ?'Заменено 1 из 3. Замена отменена. Исходный компонент восстановлен.'
-    :'Заменено 2 из 3. Макет изменился. Повтори проверку.'});
+   assert.equal(actions().length,failure==='restored'?3:2);
+   assert.deepEqual(client.getState().operation,{busy:false,status:'error',message});
   }finally{client.close();}
  }
 });

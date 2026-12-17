@@ -1,4 +1,6 @@
 export type AnswerBlock = { kind: 'text'; text: string; questionHeading?: true } | { kind: 'guide'; family: 'hig' | 'material2' | 'material3'; text: string; question?: string };
+export type AnswerSource = { kind: 'markdown'; target: string; title: string; token: string };
+export type AskSourceDocument = { path: string; title: string; markdown: string; sha256: string };
 export type UISettings = {
   pageTypeId: 'form' | 'details' | 'data-list' | 'landing' | 'dashboard' | 'other' | null;
   channelId: string; pickerLabel: string; compact: boolean; shellAuditEnabled: boolean; connectCatalogs: boolean;
@@ -15,7 +17,8 @@ export type Preferences = { schemaVersion: 'apollo.design-check-ui-preferences.v
 export type CompatibilityStatus = { state: string; message: string };
 export type DialoguePort = { cancelScope: 'client-only';
   send(input: { requestId: string; source: string; question: string; dialogue: { role: string; text: string }[];
-    dialoguePlatform: 'Desktop' | 'MobileWeb' | 'iOS' | 'Android'; context: null; signal: AbortSignal }): Promise<{ text: string; source?: string; returnedSource?: string | null; provider?: 'codex' | 'claude' | 'alfagen' | null; dialogueLibrary?: 'ab' | 'abm'; knowledgeRelease?: unknown; answerBlocks?: AnswerBlock[] }>;
+    dialoguePlatform: 'Desktop' | 'MobileWeb' | 'iOS' | 'Android'; context: null; signal: AbortSignal }): Promise<{ text: string; source?: string; returnedSource?: string | null; provider?: 'codex' | 'claude' | 'alfagen' | null; dialogueLibrary?: 'ab' | 'abm'; knowledgeRelease?: unknown; answerBlocks?: AnswerBlock[]; answerSources?: AnswerSource[] }>;
+  readSource?(token: string, input?: { signal?: AbortSignal }): Promise<AskSourceDocument>;
   status?(input?: { signal?: AbortSignal }): Promise<{ available: boolean; version: string | null; busy?: boolean | null; compatibility?: CompatibilityStatus }>;
   resetSession?(): void;
 };
@@ -34,10 +37,11 @@ export type ControllerOptions = { auditEngine?: 'v3'; tabs?: Tab[]; preferenceSc
 };
 export type ControllerState = {
   v3Audit:any; settings: UISettings; selectedTab: string | null; view: string; mode: 'check' | 'generation' | 'skills'; settingsNotice: string;
+  generationAvailable: boolean;
   preferenceStatus: string; preferenceError: string; auditReady: boolean; auditBusy: boolean;auditStopping:boolean;auditCancelled:boolean;auditNotice:string;auditFailures:any[]; auditProgress: string; auditStale: boolean;
   documentPageAvailable: boolean;documentActions:any;documentAction:{busy:boolean;status:string;message:string;[key:string]:unknown}; documentAudit: DocumentAuditState; auditError: string; audit: Audit | null; contextKey: string | null; tabs: Record<string, TabData>;
   chat: { open: boolean; source: 'langflow' | 'codex'; busy: boolean; error: string; notice: string; unreadCount: number;
-    messages: { role: 'user' | 'assistant'; text: string; requestId: string; source: string; returnedSource?: string | null; provider?: 'codex' | 'claude' | 'alfagen' | null; dialogueLibrary?: 'ab' | 'abm'; knowledgeRelease?: unknown; answerBlocks?: AnswerBlock[] }[];
+    messages: { role: 'user' | 'assistant'; text: string; requestId: string; source: string; reaction?: 'up' | 'down'; returnedSource?: string | null; provider?: 'codex' | 'claude' | 'alfagen' | null; dialogueLibrary?: 'ab' | 'abm'; knowledgeRelease?: unknown; answerBlocks?: AnswerBlock[]; answerSources?: AnswerSource[] }[];
     transport: 'configured' | 'not-connected'; cancelScope: string | null;
     proxy: { available: boolean | null; version: string | null; busy: boolean | null; compatibility?: CompatibilityStatus | null } };
 };
@@ -46,6 +50,7 @@ export type DesignCheckController = {
   getVisibleTabs(): Tab[]; getTabItems(id: string | null): Evaluation[];
   restorePreferences(): Promise<void>; updateSetting(key: string, value: unknown): boolean;
   selectTab(id: string): boolean; setView(view: string): boolean; setMode(mode: string): boolean; setAudit(audit: Audit): void;
+  setGenerationAvailable(value: boolean): void;
   acceptAuditResult(requestId: string, audit: Audit): boolean; acceptAuditError(requestId: string, message: string): boolean;
   setDocumentPageAvailable(value: boolean): void; beginContractAudit(requestId: string): void; startDocumentAudit(): Promise<boolean>;stopAudit(reason?:'user'|'offline'):boolean;recordAuditFailure(value:unknown):void;acceptAuditCancelled(requestId:string):boolean; hasDocumentAuditPort(): boolean;
   actOnDocumentFinding(findingId:string,targetId:string,actionId:string):void;setDocumentActions(value:any):void;setDocumentAction(value:any):void;
@@ -54,6 +59,9 @@ export type DesignCheckController = {
   setTabData(id: string, value: TabData): void; setAuditReady(ready: boolean): void; startAudit(kind?:'components'|'texts'): Promise<boolean>;
   invalidateAudit(): void; openChat(): void; closeChat(): void; setAgentSource(source: string): boolean;
   sendChat(question: string): Promise<boolean>; cancelChat(): boolean; setContext(key: string | null): void;
+  readChatSource(token: string, input?: { signal?: AbortSignal }): Promise<AskSourceDocument>;
+  rateAnswer(requestId: string, reaction: 'up' | 'down'): boolean;
+  recordAnswerAction(requestId: string, kind: 'copy' | 'source' | 'help', url?: string | null): boolean;
   refreshProxyStatus(): Promise<void>; setProxyStatus(value: { available: boolean | null; version: string | null; busy?: boolean | null; compatibility?: CompatibilityStatus | null }): void;
   flushPreferences(): Promise<void>; getSettingCapabilities(): Partial<Record<keyof UISettings, boolean>>;
   hasAuditPort(): boolean; hasCapturePort(): boolean; captureExample(value: unknown): void; destroy(): void;

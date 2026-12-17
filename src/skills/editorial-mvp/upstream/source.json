@@ -1,0 +1,20 @@
+{
+  "repository": "nkichigin/figma-reviewer-mvp",
+  "revision": "2e91eb6f3299ac3c8d2de4584cda04ae6085603d",
+  "localSource": {
+    "branch": "apollo-editorial-ui",
+    "sourceSha256": "5afd65ea66f3f351f0b6724fb23b03d94550ae0e0b6f9f94eb3f76a5c9236192"
+  },
+  "main": {
+    "upstreamPath": "dist/code.js",
+    "bytes": 156139,
+    "sha256": "4dba08b89c75a2e9b9423aa57b8209220b1e3730b6420a97bf2ba61ba7e15d66"
+  },
+  "ui": {
+    "upstreamPath": "dist/ui.html",
+    "bytes": 9536655,
+    "sha256": "f86d5ea19e227c6503bbd7a2707f3d5443089cce6f391caa6942cb5de73fcda6",
+    "gzipBytes": 6857884,
+    "gzipSha256": "91c682fd3bfdc7fc887d1c65bccc3db97b929817046688c198113c27c607bd2c"
+  }
+}

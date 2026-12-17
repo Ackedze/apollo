@@ -56,7 +56,7 @@ test('standalone Glassur uses Proxy or the explicitly selected Pages registry wi
  const olderId='1'.repeat(64),olderRegistry=Object.assign({},base,{sourceIndexDataId:olderId});
  const pages={schemaVersion:'apollo.liquid-glass-pages.v1',migrationIndexDataId:data.dataId,registries:{[olderId]:olderRegistry,[data.dataId]:registry}};
  const proxyUrl='http://localhost:3001/v1/audit-data/legacy-components';
- const pagesUrl='https://ackedze.github.io/design-system_ab/JSONS/apollo/indexes/liquid-glass-registry.json';
+ const pagesUrl=require('../src/v3-audit/static-data.json').files['liquid-glass-registry.json'].url;
  let port,ui,proxy='current',snapshot=pages;const urls=[];
  port=runtime.exports.createV3NativePort({pluginVersion:'fixture',readRevision:()=>0,isUnavailable:()=>false,canMutate:()=>true,onBusy(){},onMutation(){},post(message){
   if(message.type==='v3-audit-data-request'){
@@ -76,7 +76,7 @@ test('standalone Glassur uses Proxy or the explicitly selected Pages registry wi
   assert.equal(url,pagesUrl);
   assert.equal(options.credentials,'omit');
   assert.equal(options.redirect,'error');
-  return Response.json(snapshot);
+  return new Response(Response.json(snapshot).body.pipeThrough(new CompressionStream('gzip')));
  }});
  async function read(mode){
   proxy=mode;urls.length=0;

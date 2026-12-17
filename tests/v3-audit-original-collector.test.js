@@ -76,6 +76,7 @@ test('per-screen native discovery reads no text/component/PNG; final targets ret
  assert.deepEqual(c.reply.result.textReport.facts.texts,[]);assert.deepEqual(reads,[]);assert.deepEqual(images,[]);assert.equal(mainReads,0);
  c.send('v3-audit-read-texts','screen-one',{runId:'capture',scopeIds:[f.root.id]});
  const first=await c.until(m=>m.requestId==='screen-one');assert.equal(first.type,'v3-audit-operation-result',first.code);
+ assert.equal(first.textReadDiagnostic.scopeNodeId,f.root.id);assert(first.textReadDiagnostic.nativeOperationMs>=0);assert(first.textReadDiagnostic.timings.originalCollectionMs>=0);assert(first.textReadDiagnostic.timings.componentContextMs>=0);
  assert.equal(first.textCapture.status,'available');assert(first.textCapture.report.facts.texts.length);assert(!reads.includes(f.plain.id));assert.deepEqual(images,[f.root.id]);
  assert.deepEqual(first.capture.textTargets,[]);
  c.send('v3-audit-read-texts','screen-replay',{runId:'capture',scopeIds:[f.root.id]});assert.equal((await c.until(m=>m.requestId==='screen-replay')).code,'AUDIT_SCOPE_UNAVAILABLE');
@@ -96,7 +97,7 @@ test('unreadable first screen discards unfinished read caches; next original cap
  const f=sectionScene(t);Object.defineProperty(f.early,'characters',{get(){throw TypeError('unreadable');}});
  const c=await capture(t,f,undefined,{nativeScreenRead:true,perScreenCapture:true});assert.equal(c.reply.type,'v3-audit-result',c.reply.code);
  c.send('v3-audit-read-texts','unreadable',{runId:'capture',scopeIds:[f.root.id]});const first=await c.until(m=>m.requestId==='unreadable');
- assert.equal(first.type,'v3-audit-operation-result',first.code);assert.equal(first.textCapture.status,'unavailable');assert.match(first.textCapture.reason,/read-characters/);
+ assert.equal(first.type,'v3-audit-operation-result',first.code);assert.equal(first.textReadDiagnostic.failure.operation,'read-characters');assert.equal(first.textReadDiagnostic.failure.nodeId,f.early.id);assert.equal(first.textCapture.status,'unavailable');assert.match(first.textCapture.reason,/read-characters/);
  c.send('v3-audit-read-texts','readable',{runId:'capture',scopeIds:[f.plain.id]});const next=await c.until(m=>m.requestId==='readable');
  assert.equal(next.type,'v3-audit-operation-result',next.code);assert.equal(next.textCapture.status,'available');assert.deepEqual(next.capture.textReport.facts.texts.map(t=>t.node.id),[f.plainText.id]);
  c.send('v3-audit-verify','readable-verify',{runId:'capture'});assert.equal((await c.until(m=>m.requestId==='readable-verify')).type,'v3-audit-operation-result');

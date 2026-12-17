@@ -1,3 +1,4 @@
+const { openPersonalGeneration } = require('../generation-navigation.fixture.cjs');
 // Built Apollo UI → actual /analyze → owned synthetic providers. No live Figma or model.
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os');
@@ -144,8 +145,8 @@ async function run() {
       const downloadPromise = page.waitForEvent('download'); await page.locator('#export').click(); const download = await downloadPromise;
       assert.match(download.suggestedFilename(), /^apollo-summary-/); const saved = path.join(output, 'summary-' + width + '.json'); await download.saveAs(saved);
       assert.equal(JSON.parse(fs.readFileSync(saved, 'utf8')).auditId, audit.auditId); checks.push('correlated focus and export ' + width);
-      await page.getByRole('button', { name: 'Генерация', exact: true }).click(); await page.getByRole('textbox', { name: 'Описание экрана', exact: true }).waitFor();
-      assert.equal(await page.getByRole('button', { name: 'Генерация', exact: true }).getAttribute('aria-pressed'), 'true');
+      await openPersonalGeneration(page); await page.getByRole('textbox', { name: 'Описание экрана', exact: true }).waitFor();
+      assert.equal(await page.getByRole('region', { name: 'Генерация интерфейса' }).isVisible(), true);
       await page.getByRole('button', { name: 'Проверка', exact: true }).click();
       await page.getByRole('button', { name: /^Компоненты:/ }).click();
       await page.getByRole('navigation', { name: 'Категории проверки' }).getByRole('button', { name: /^Кастомы/ }).click();
@@ -173,9 +174,9 @@ async function run() {
       const backgroundAudit = await page.evaluate(() => window.bridgeMessages.filter(message => message.type === 'audit').at(-1)); await acceptAudit(backgroundAudit);
       fs.writeFileSync(releasePrefix + width, 'release'); await page.locator('.design-check-chat-unread').waitFor();
       assert.equal(await page.locator('.design-check-chat-unread').innerText(), '1'); assert.equal(await page.getByRole('region', { name: 'Чат с Apollo', exact: true }).count(), 0);
-      await page.getByRole('button', { name: 'Генерация', exact: true }).click(); assert.equal(await page.locator('.design-check-chat-unread').isVisible(), true);
+      await openPersonalGeneration(page); assert.equal(await page.locator('.design-check-chat-unread').isVisible(), true);
       await openChat(); assert.equal(await page.locator('.design-check-chat-unread').count(), 0); assert.equal(await page.locator('.assistant-copy').count(), 4);
-      await page.keyboard.press('Escape'); assert.equal(await page.getByRole('button', { name: 'Генерация', exact: true }).getAttribute('aria-pressed'), 'true');
+      await page.keyboard.press('Escape'); assert.equal(await page.getByRole('region', { name: 'Генерация интерфейса' }).isVisible(), true);
       checks.push('background answer, unread count and navigation ' + width);
       await page.getByRole('button', { name: 'Проверка', exact: true }).click(); await page.getByRole('button', { name: /^Компоненты:/ }).click();
       await selection('', false); await acceptAudit(requests[0]); assert.equal(await page.getByRole('button', { name: 'Проверить', exact: true }).isDisabled(), true);

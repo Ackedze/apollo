@@ -11,12 +11,16 @@ test('workspace navigation preserves audit, selected category, subview and prefe
   controller.updateSetting('pageTypeId', 'form'); await controller.flushPreferences();
   const previous = controller.getState();
   assert.equal(previous.mode, 'check');
+  assert.equal(controller.setMode('generation'), false);
+  controller.setGenerationAvailable(true);
   assert.equal(controller.setMode('generation'), true);
   assert.equal(controller.getState().audit, previous.audit);
   assert.equal(controller.getState().settings, previous.settings);
   assert.equal(controller.getState().view, 'report');
   assert.equal(controller.getState().selectedTab, 'changes');
-  assert.equal(controller.setMode('check'), true);
+  controller.setGenerationAvailable(false);
+  assert.equal(controller.getState().mode, 'check');
+  assert.equal(controller.setMode('generation'), false);
   assert.equal(controller.getState().audit, previous.audit);
   assert.equal(controller.setMode('unsupported'), false);
   await controller.flushPreferences(); assert.equal(saved.length, 1);
@@ -31,6 +35,7 @@ test('pending chat and audit finish while generation stays open; unread reply be
   controller.setAuditReady(true); await controller.startAudit(); controller.openChat();
   const pending = controller.sendChat('Synthetic question'); controller.closeChat();
   const request = controller.getState().chat.messages[0].requestId;
+  controller.setGenerationAvailable(true);
   controller.setMode('generation');
   assert.equal(controller.acceptAuditResult(auditRequest.requestId, audit), true);
   assert.equal(controller.getState().mode, 'generation');

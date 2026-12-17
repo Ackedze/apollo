@@ -3,6 +3,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const esbuild = require('esbuild');
 const {taskPassportEditorial} = require('./scripts/task-passport-editorial.cjs');
+const {editorialMvp} = require('./scripts/editorial-mvp.cjs');
 const runNode = require('node:util').promisify(require('node:child_process').execFile);
 
 const root = __dirname;
@@ -50,6 +51,7 @@ async function build() {
   const glassur = process.argv.includes('--glassur');
   const passport = taskPassportEditorial(root,!glassur);
   const profile=require('./scripts/glassur-build-profile.cjs').glassurBuildProfile(root,glassur);
+  const mvp = glassur ? null : editorialMvp(root, profile.endpoint);
   await Promise.all(['component-contract-core/build.js', 'generation-core/build.js', 'pattern-core/build.cjs'].map(script =>
     runNode(process.execPath, [path.join(root, 'packages', script)], { cwd: root })));
   for (const file of [runtimePath, enginePath, registryPath]) {
@@ -73,19 +75,22 @@ async function build() {
     absWorkingDir: root, entryPoints: ['src/code.ts'], outfile: path.join(dist, 'code.js'),
     bundle: true, platform: 'browser', format: 'iife', target: ['es2017'],
     supported: { 'object-rest-spread': false }, alias: aliases, metafile: true,
-    plugins:passport ? profile.plugins.concat(passport.plugin) : profile.plugins,
-    define: { __APOLLO_PROGRESSBAR_PILOT__: 'true', __APOLLO_AGENT_NATIVE_SCOPE__: JSON.stringify(agentScope), __APOLLO_NATIVE_DIAGNOSTIC_INPUTS__: JSON.stringify(diagnosticInputs), __APOLLO_NATIVE_BUILD_INPUTS_SHA__: '"pending"' },
+    plugins: profile.plugins.concat(passport ? [passport.plugin] : [], mvp ? [mvp.plugin] : []),
+    ...(mvp ? { charset: 'utf8', minifyWhitespace: true, minifySyntax: true } : {}),
+    define: { __APOLLO_EDITORIAL_MVP__: String(!!mvp), __APOLLO_AGENT_NATIVE_SCOPE__: JSON.stringify(agentScope), __APOLLO_NATIVE_DIAGNOSTIC_INPUTS__: JSON.stringify(diagnosticInputs), __APOLLO_NATIVE_BUILD_INPUTS_SHA__: '"pending"' },
   };
   const main = await esbuild.build(Object.assign({}, mainOptions, { write: false }));
   // Collect actual UI dependencies before sealing the build hash; the UI build uses that seal later.
-  const uiOptions = {absWorkingDir: root, entryPoints: ['src/ui.js'], outfile: path.join(dist, 'ui.js'), loader: { '.module.css': 'local-css' }, bundle: true, platform: 'browser', format: 'iife', target: ['es2020'], write: false, alias: aliases, metafile: true, plugins:profile.plugins, define: {'process.env.NODE_ENV': '"production"', __APOLLO_PLUGIN_VERSION__: JSON.stringify(require('./package.json').version), __APOLLO_STATIC_REVIEW_BUILD_INPUTS_SHA__: '"pending"', __APOLLO_PROGRESSBAR_PILOT__: 'true', __APOLLO_PROGRESSBAR_PILOT_ENDPOINT__: JSON.stringify(profile.endpoint+'/v1/analyze/codex/runs')}};
+  const uiOptions = {absWorkingDir: root, entryPoints: ['src/ui.js'], outfile: path.join(dist, 'ui.js'), loader: { '.module.css': 'local-css', '.svg': 'dataurl' }, bundle: true, platform: 'browser', format: 'iife', target: ['es2020'], write: false, alias: aliases, metafile: true, plugins:profile.plugins, define: {'process.env.NODE_ENV': '"production"', __APOLLO_EDITORIAL_MVP__: String(!!mvp), __APOLLO_PLUGIN_VERSION__: JSON.stringify(require('./package.json').version), __APOLLO_STATIC_REVIEW_BUILD_INPUTS_SHA__: '"pending"'}};
   const uiInputs = await esbuild.build(uiOptions);
   const readPortInputs = ['build.js','scripts/task-passport-editorial.cjs','scripts/glassur-build-profile.cjs','manifest.json','src/ui.html','src/design-check/tsconfig.json','tsconfig.json','package.json','instructions/landing/figma-workflow.md','instructions/agent-generation/figma-owned-mapping.json','node_modules/react/package.json','node_modules/react-dom/package.json','node_modules/scheduler/package.json'];
+  if (mvp) readPortInputs.push('scripts/editorial-mvp.cjs', 'package-lock.json', 'node_modules/pako/package.json', ...mvp.files);
+  readPortInputs.push('src/skills/shared/assets.json');
   const inlinedInputs = new Set(['<define:__APOLLO_NATIVE_DIAGNOSTIC_INPUTS__>', '<define:__APOLLO_AGENT_NATIVE_SCOPE__>']);
   if (Object.keys(main.metafile.inputs).concat(Object.keys(uiInputs.metafile.inputs)).some(file => path.basename(file) === 'athena-audit.json')) {
     throw new Error('The Athena index must be delivered separately from the Figma plugin.');
   }
-  const inputs = Array.from(new Set(Object.keys(result.metafile.inputs).concat(Object.keys(main.metafile.inputs), Object.keys(uiInputs.metafile.inputs),Object.keys(auditPreparation.metafile.inputs),Object.keys(agentProtocol.metafile.inputs),Object.keys(agentFigmaProtocol.metafile.inputs),Object.keys(agentFigmaPostconditions.metafile.inputs),readPortInputs))).filter(input => !inlinedInputs.has(input)).sort().map((input) => {
+  const inputs = Array.from(new Set(Object.keys(result.metafile.inputs).concat(Object.keys(main.metafile.inputs), Object.keys(uiInputs.metafile.inputs),Object.keys(auditPreparation.metafile.inputs),Object.keys(agentProtocol.metafile.inputs),Object.keys(agentFigmaProtocol.metafile.inputs),Object.keys(agentFigmaPostconditions.metafile.inputs),readPortInputs))).filter(input => !inlinedInputs.has(input) && !input.startsWith('editorial-mvp:')).sort().map((input) => {
     const absolutePath = path.resolve(root, input);
     if (path.relative(repository, absolutePath).startsWith('..')) {
       throw new Error(`Build reads code outside the Apollo repository: ${input}`);
@@ -99,6 +104,7 @@ async function build() {
   const buildInputs = JSON.stringify({
     documentType: 'apollo-v4-local-build-inputs',
     taskPassportEditorial:passport?.inputs || null,
+    ...(mvp ? { editorialMvp: mvp.pins } : {}),
     localProfile:profile.manifest?{name:profile.manifest.name,endpoint:profile.endpoint}:null,
     runtimeVersion: JSON.parse(fs.readFileSync(path.join(coreRoot, "./package.json"))).version,
     profileVersion: require(path.join(dist, 'runtime.cjs')).RUNTIME_VERSION,
@@ -108,12 +114,21 @@ async function build() {
   }, null, 2) + '\n';
   const buildInputsHash = crypto.createHash('sha256').update(buildInputs).digest('hex');
   mainOptions.define.__APOLLO_NATIVE_BUILD_INPUTS_SHA__ = JSON.stringify(buildInputsHash);
-  const code = (await esbuild.build(Object.assign({}, mainOptions, { write: false }))).outputFiles[0].contents;
+  const mainFile = (await esbuild.build(Object.assign({}, mainOptions, { write: false }))).outputFiles[0];
+  // Repository VM checks insert probes before this outer IIFE terminator.
+  const code = mvp ? Buffer.from(mainFile.text.replace(/\}\)\(\);\s*$/, '\n})();\n')) : mainFile.contents;
   uiOptions.define.__APOLLO_STATIC_REVIEW_BUILD_INPUTS_SHA__ = JSON.stringify(buildInputsHash);
   const ui = await esbuild.build(uiOptions);
+  const bundledUiScript = ui.outputFiles.find(file => file.path.endsWith('.js')).text;
+  // Apollo's host stylesheet matches shared controls by their generated CSS module class names.
+  const uiScript = mvp ? (await esbuild.transform(bundledUiScript, {
+    loader: 'js', target: uiOptions.target, charset: 'utf8', minify: true, keepNames: true,
+  })).code : bundledUiScript;
   const html = fs.readFileSync(path.join(root, "./src/ui.html"), 'utf8')
     .replace('__APOLLO_UI_CSS__', () => ui.outputFiles.find(file => file.path.endsWith('.css')).text.replace(/<\/style/gi, '<\\/style'))
-    .replace('__APOLLO_UI__', () => ui.outputFiles.find(file => file.path.endsWith('.js')).text.replace(/<\/script/gi, '<\\/script'));
+    .replace('__APOLLO_LOADING_MASCOT__', () => require('./src/skills/shared/assets.json')['mascot-neutral'])
+    .replace('__APOLLO_UI__', () => uiScript.replace(/<\/script/gi, '<\\/script'))
+    .replace('</body>', () => (mvp?.asset || '') + '</body>');
   const pluginBytes = code.length + Buffer.byteLength(html);
   if (pluginBytes > 15_000_000) throw new Error(`Figma plugin is ${pluginBytes} bytes. The size limit is 15 MB.`);
   fs.writeFileSync(path.join(dist, 'code.js'), code);

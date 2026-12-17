@@ -1,8 +1,20 @@
 <!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>__APOLLO_UI_CSS__</style></head><body><div id="design-check-root"></div><div id="legacy-staging" hidden><div id="legacy-setup" class="v4-legacy">
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>__APOLLO_UI_CSS__</style></head><body><section id="apollo-resource-loading" class="apollo-resource-loading" aria-labelledby="apollo-resource-title" tabindex="-1"><div class="apollo-resource-panel"><div class="apollo-resource-body"><div class="apollo-resource-stage"><img id="apollo-resource-mascot" src="__APOLLO_LOADING_MASCOT__" width="162" height="166" alt=""><div class="apollo-resource-copy"><h1 id="apollo-resource-title">Загружаю файлы</h1><p id="apollo-resource-detail" role="status" aria-live="polite">ui.html</p></div></div></div><div class="apollo-resource-loading-actions"><button id="apollo-resource-indicator" class="apollo-resource-indicator" type="button" disabled aria-label="Загружаю файлы"><span id="apollo-resource-spinner" class="chrome-inline-loader" aria-hidden="true"></span></button><button id="apollo-resource-retry" type="button" hidden>Повторить</button><button id="apollo-resource-close" type="button" hidden>Закрыть Apollo</button></div></div></section><div id="design-check-root" inert aria-busy="true"></div><div id="legacy-staging" hidden><div id="legacy-setup" class="v4-legacy">
 <section class="card" aria-labelledby="contract-heading"><h2 id="contract-heading">Контракты компонентов</h2><div id="contract-name" class="muted">Прокси подберёт контракты по ключам компонентов</div><div class="controls"><button id="proxy">Использовать прокси</button><button id="file">Из файлов / ZIP</button></div><input id="contract-file" type="file" accept=".json,.zip,application/json,application/zip" multiple><p class="muted">Контракты из прокси загружаются автоматически. Для локального пакета выберите manual с фактами или authoring ZIP Editor.</p></section>
 <section class="card" aria-labelledby="selection-heading"><h2 id="selection-heading">Выделение в Figma</h2><div id="selection" class="muted">Выделите область или слои с компонентами</div><button class="primary" id="audit" hidden disabled>Проверить выделение</button></section>
 <div id="status" class="status" role="status" aria-live="polite"></div>
 </div><section class="v4-legacy" id="generation-panel" aria-label="Генерация лендинга"></section>
 <section class="v4-legacy" id="result" aria-label="Результат проверки" hidden><div class="v4-legacy" id="audit-diagnostics"><div class="row"><h2 id="result-heading">Результат проверки</h2><button id="export">Сохранить сводку</button><button id="export-full">Полная диагностика</button></div><div id="stats" class="stats"></div><p id="coverage"></p><div id="warnings"></div><div id="gaps"></div></div><div id="findings"></div><section class="card" id="codex-explanation" hidden><h2>Объяснение Codex</h2><p class="muted">Выберите проверенный компонент и передайте его снимок локальному агенту.</p><select id="explain-scope" aria-label="Компонент для объяснения"></select><button id="explain">Объяснить результат</button><pre id="explanation" aria-live="polite"></pre></section></section>
-</div><script>__APOLLO_UI__</script></body></html>
+</div><script>
+document.getElementById('apollo-resource-close').onclick=function(){parent.postMessage({pluginMessage:{type:'apollo-resource-close'}},'*');};
+requestAnimationFrame(function(){requestAnimationFrame(function(){
+ document.getElementById('apollo-resource-loading').dataset.shownAt=String(performance.now());
+ try { __APOLLO_UI__ }
+ catch (_) {
+  document.getElementById('apollo-resource-title').textContent='Не удалось загрузить файлы';
+  document.getElementById('apollo-resource-indicator').hidden=true;document.getElementById('apollo-resource-close').hidden=false;
+  var detail=document.getElementById('apollo-resource-detail');detail.textContent='Повторите загрузку или закройте плагин.';detail.setAttribute('role','alert');
+  var retry=document.getElementById('apollo-resource-retry');retry.hidden=false;retry.onclick=function(){location.reload();};retry.focus();
+ }
+});});
+</script></body></html>

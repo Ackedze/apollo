@@ -1,3 +1,4 @@
+const { openPersonalGeneration } = require('../generation-navigation.fixture.cjs');
 // Built plugin, synthetic preferences bridge, all HTTP blocked. No Figma or model calls.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -104,7 +105,8 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
     assert.equal(await resize.evaluate(node => node === document.activeElement), true);
 
     for (const name of ['Генерация', 'Открыть чат с Apollo', 'Тулзы', 'Проверка']) {
-      await page.getByRole('navigation', { name: 'Разделы Apollo' }).getByRole('button', { name, exact: true }).click();
+      if (name === 'Генерация') await openPersonalGeneration(page);
+      else await page.getByRole('navigation', { name: 'Разделы Apollo' }).getByRole('button', { name, exact: true }).click();
       assert.equal(await picker.isVisible(), true); assert.equal(await picker.innerText(), 'Android');
       await geometry(800);
       if (name === 'Тулзы') {

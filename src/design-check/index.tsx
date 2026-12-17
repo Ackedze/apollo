@@ -17,6 +17,8 @@ import { createDesignCheckController } from "./controller";
 import { createExistingDialoguePort } from "./dialogue-port";
 import { MarkdownMessage } from "./MarkdownMessage";
 import { AssistantAnswer } from "./AssistantAnswer";
+import { AskAnswerActions } from './AskAnswerActions';
+import { AskSourceModal } from './AskSourceModal';
 import "./v3/shell.css";
 import "./integration.css";
 import "./new-shell.css";
@@ -29,14 +31,11 @@ import {SkillStage} from '../skills/shared/SkillStage';
 import {SkillDialog,Presence} from '../skills/shared/SkillDialog';
 import {GlassurSkill} from '../skills/glassur/GlassurSkill';
 import {ReglyphSkill} from "../skills/reglyph/ReglyphSkill";
-import { ProgressBarPilot } from './ProgressBarPilot';
-const { createProgressBarClient } = require('./progressbar-client');
-declare const __APOLLO_PROGRESSBAR_PILOT__: boolean;
-declare const __APOLLO_PROGRESSBAR_PILOT_ENDPOINT__: string;
 const skillIcons = require("../skills/layer-names/assets");
 const textToolTitle = 'Проверка текстов';
 type Controller = ReturnType<typeof createDesignCheckController>;
-type DataOptions = { productStatisticsClient?: any; resizeWindow?: (compact: boolean) => Promise<void>; v3Client?:any; patternAuditClient?: any; taskPassportClient?: any; textReviewerClient?: React.ComponentProps<typeof TextReviewerSkill>['client']; figmaAuditClient?: any; skillsClient?: any; reglyphClient?: any; glassurClient?:any; statisticsClient?: any; auditStatisticsClient?: any; readContractData?: () => Promise<import('./ContractDataModal').ContractData> };
+type EditorialMvp = { open: (skill: 'ux-writer' | 'task-passport' | 'text-reviewer', opener: HTMLButtonElement) => Promise<void> };
+type DataOptions = { productStatisticsClient?: any; resizeWindow?: (compact: boolean) => Promise<void>; v3Client?:any; patternAuditClient?: any; taskPassportClient?: any; textReviewerClient?: React.ComponentProps<typeof TextReviewerSkill>['client']; editorialMvp?: EditorialMvp; figmaAuditClient?: any; skillsClient?: any; reglyphClient?: any; glassurClient?:any; statisticsClient?: any; auditStatisticsClient?: any; readContractData?: () => Promise<import('./ContractDataModal').ContractData> };
 type Slots = { setup?: HTMLElement; audit?: HTMLElement; auditDiagnostics?: HTMLElement; generation?: HTMLElement; patterns?: HTMLElement; texts?: HTMLElement };
 const readReasonLabels:Record<string,string>={'access-denied':'нет доступа','not-found-or-unpublished':'не найден или не опубликован',network:'ошибка соединения',timeout:'таймаут','invalid-response':'некорректный ответ',unavailable:'источник недоступен',cancelled:'чтение отменено',unknown:'причина не определена'};
 
@@ -61,6 +60,7 @@ function Chat({ controller, restoreFocus }: { controller: Controller; restoreFoc
   const panel = useRef<HTMLDivElement>(null), input = useRef<HTMLTextAreaElement>(null);
   const conversation = useRef<HTMLDivElement>(null);
   const [draft, setDraft] = useState('');
+  const [askSource, setAskSource] = useState<{ token: string; label: string; opener: HTMLButtonElement } | null>(null);
   const draftRevision = useRef(0);
   useLayoutEffect(() => {
     if (!chat.open || !input.current) return;
@@ -113,12 +113,18 @@ function Chat({ controller, restoreFocus }: { controller: Controller; restoreFoc
       <section className="agent-conversation" ref={conversation} aria-label="История диалога" aria-live="polite">
         <div className="agent-conversation-inner">
           {!chat.messages.length && <div className="design-check-chat-empty">
-            <h2>Чат с Apollo</h2><p>{connected ? 'Задайте вопрос о компонентах и паттернах.' : 'Чат ещё не подключён к плагину.'}</p>
-            <p className="design-check-muted">Вопрос по базе знаний. Снимок макета и результат проверки сюда не передаются.</p>
+            <h2>{connected ? <>Задайте вопрос<br />о компонентах и паттернах</> : 'Чат ещё не подключён к плагину.'}</h2>
+            <p className="design-check-muted">Вопрос по базе знаний. Снимок макета и результат проверки сюда не передаются</p>
           </div>}
           {chat.messages.map((message, index) => <article key={`${message.requestId}-${message.role}-${index}`} className={`message-card ${message.role}`}>
             {message.role === 'user' ? <div className="user-msg"><div className="user-msg__stack"><div className="user-msg__line"><div className="user-msg__container"><MarkdownMessage text={message.text} /></div></div></div></div>
-              : <div className="assistant-msg"><div className="assistant-msg__container"><div className="assistant-copy"><AssistantAnswer text={message.text} blocks={message.answerBlocks} provenance={message.dialogueLibrary === 'abm' ? null : <p className="design-check-provenance">Агент: {message.provider === 'alfagen' ? 'AlfaGen' : message.provider === 'claude' ? 'Claude' : message.provider === 'codex' ? 'Codex' : 'не указан прокси'} · база знаний: {message.knowledgeRelease == null ? 'версия не возвращена' : typeof message.knowledgeRelease === 'string' ? message.knowledgeRelease : JSON.stringify(message.knowledgeRelease)}. Ответ не меняет результат проверки по контракту.</p>} /></div></div></div>}
+              : <div className="assistant-msg"><div className="assistant-msg__container"><div className="assistant-copy"><AskAnswerActions text={message.text} reaction={message.reaction}
+                sourceTargets={message.answerSources?.map(source => source.target)} onRate={value => controller.rateAnswer(message.requestId, value)}
+                onAction={(kind, url) => controller.recordAnswerAction(message.requestId, kind, url)}
+                onOpenSource={message.dialogueLibrary === 'abm' ? undefined : (target, label, opener) => {
+                  const source = message.answerSources?.find(item => item.target === target);
+                  if (source) setAskSource({ token: source.token, label: label || source.title, opener });
+                }}><AssistantAnswer text={message.text} blocks={message.answerBlocks} /></AskAnswerActions></div></div></div>}
           </article>)}
           {chat.busy && <div className="assistant-actions loading" role="status"><span className="spinner" aria-hidden="true" /><span>Apollo думает</span></div>}
           {!chat.busy && (chat.proxy.busy === true || chat.notice) && <p className="apollo-chat-waiting" role="status">{chat.notice || 'Apollo ещё обрабатывает запрос. Новый вопрос можно отправить, когда агент освободится.'}</p>}
@@ -137,6 +143,8 @@ function Chat({ controller, restoreFocus }: { controller: Controller; restoreFoc
         </div>
       </form>
     </div>
+    {askSource && <AskSourceModal token={askSource.token} label={askSource.label} returnFocus={askSource.opener}
+      readSource={controller.readChatSource} onClose={() => setAskSource(null)} />}
   </section>;
 }
 
@@ -199,24 +207,9 @@ function WindowSizeButton({resizeWindow}: {resizeWindow: (compact: boolean) => P
 }
 
 function DesignCheckShell({ controller, slots, dataOptions }: { controller: Controller; slots: Slots; dataOptions: DataOptions }) {
-  const [progressBarClient] = useState(() => typeof __APOLLO_PROGRESSBAR_PILOT__ !== 'undefined' && __APOLLO_PROGRESSBAR_PILOT__
-    ? createProgressBarClient({ send: (value: any) => window.parent.postMessage({ pluginMessage: value }, '*'), request: (url: string, options: RequestInit) => fetch(url, options),
-      getContext:()=>{const s=controller.getState().settings;return {basis:'audit-settings',channel:s.channelId==='b2b'?'ab':s.channelId?'other':null,platform:({Desktop:'desktop',MobileWeb:'mobile-web',iOS:'ios',Android:'android'} as Record<string,string>)[s.pickerLabel]||null};},
-      onOperation:(kind:string)=>dataOptions.statisticsClient?.begin(kind),onOutcome:(value:any)=>dataOptions.auditStatisticsClient?.record(value),endpoint: __APOLLO_PROGRESSBAR_PILOT_ENDPOINT__ }) : null);
-  useEffect(() => {
-    if (!progressBarClient) return;
-    const receive = (event: MessageEvent) => {
-      // Figma can deliver replies from an outer editor frame, as in the main UI bridge.
-      let ancestor = window.parent;
-      while (event.source !== ancestor && ancestor !== ancestor.parent) ancestor = ancestor.parent;
-      if (event.source === ancestor) progressBarClient.accept(event.data?.pluginMessage);
-    };
-    window.addEventListener('message', receive);
-    const unsubscribeContext = controller.subscribe(()=>progressBarClient.invalidateContext());
-    return () => { unsubscribeContext(); window.removeEventListener('message', receive); progressBarClient.close(); };
-  }, [progressBarClient, controller]);
   const state = useSyncExternalStore(controller.subscribe, controller.getState), settings = state.settings;
   const launcher = useRef<HTMLButtonElement>(null);
+  const generationScreen = useRef<HTMLElement>(null);
   const [textToolOpen, setTextToolOpen] = useState(false);
   const [textCloseConfirmation,setTextCloseConfirmation] = useState(false);
   const textStayButton = useRef<HTMLButtonElement>(null);
@@ -329,6 +322,10 @@ function DesignCheckShell({ controller, slots, dataOptions }: { controller: Cont
     controller.setView('audit');
   }
   function showDesign() { controller.setMode('check'); closeResults(); }
+  function showGeneration() {
+    flushSync(() => controller.setMode('generation'));
+    if (controller.getState().mode === 'generation') generationScreen.current?.focus({ preventScroll: true });
+  }
   function categoryButtons(list: any[]) {
     return list.map(category => <button key={category.id} type="button" aria-pressed={activeCategoryId === category.id}
       aria-label={category.count > 0 ? `${category.title} · ${category.count}` : category.title}
@@ -390,7 +387,7 @@ function DesignCheckShell({ controller, slots, dataOptions }: { controller: Cont
       onShowExpectedToggle={() => apply('showExpectedCustomizations', !settings.showExpectedCustomizations)}
       onHideCustomizationsToggle={() => apply('hideCustomizations', !settings.hideCustomizations)}
       onExperimentalContractV2Toggle={() => apply('experimentalContractV2Enabled', !settings.experimentalContractV2Enabled)}
-      onExampleCapture={controller.captureExample} />
+      onExampleCapture={controller.captureExample} onGenerationOpen={state.generationAvailable && slots.generation ? showGeneration : undefined} />
   </footer>;
   const v3Findings = v3 && (emptyStatus
     ? <SkillStage idle success={!actionBusy&&(emptyStatus==='clear'||emptyStatus==='resolved')}
@@ -411,8 +408,6 @@ function DesignCheckShell({ controller, slots, dataOptions }: { controller: Cont
         <button type="button" aria-label="Проверка" title="Дизайн" aria-pressed={activeScreen === 'check'} onClick={showDesign}>
           <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="m10 2.7 2.9 2.9L10 8.5 7.1 5.6 10 2.7Zm4.4 4.4 2.9 2.9-2.9 2.9-2.9-2.9 2.9-2.9Zm-8.8 0L8.5 10l-2.9 2.9L2.7 10l2.9-2.9Zm4.4 4.4 2.9 2.9-2.9 2.9-2.9-2.9 2.9-2.9Z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round"/></svg><span className="apollo-nav-label" aria-hidden="true">Дизайн</span>
         </button>
-        <button type="button" aria-label="Генерация" title="Генерация" aria-pressed={activeScreen === 'generation'}
-          onClick={() => controller.setMode('generation')}><span className="apollo-nav-icon" aria-hidden="true" style={{maskImage: `url(${assets.generation})`, WebkitMaskImage: `url(${assets.generation})`}} /><span className="apollo-nav-label" aria-hidden="true">Генерация</span></button>
         <button ref={launcher} type="button" className="apollo-chat-launcher" aria-label="Открыть чат с Apollo" title="Спросить Apollo" aria-pressed={state.chat.open} aria-controls="apollo-chat-screen"
           onClick={() => controller.openChat()}><span className="apollo-nav-icon" aria-hidden="true" style={{maskImage: `url(${assets.chat})`, WebkitMaskImage: `url(${assets.chat})`}} /><span className="apollo-nav-label" aria-hidden="true">Спросить</span>
           {state.chat.unreadCount > 0 && <span className="design-check-chat-unread" role="status" aria-label={`Непрочитанных ответов: ${state.chat.unreadCount}`}>{state.chat.unreadCount > 9 ? '9+' : state.chat.unreadCount}</span>}
@@ -464,7 +459,7 @@ function DesignCheckShell({ controller, slots, dataOptions }: { controller: Cont
                 <article className="design-check-preview-finding" key={entry.evaluationId || index}><strong>{entry.ruleId}</strong><p>{entry.classification}</p></article>)}
             </>}
             <section hidden={state.view !== 'report'} aria-label="Паттерны">
-              <ExistingSlot node={slots.patterns} />{!slots.patterns && (progressBarClient ? <ProgressBarPilot client={progressBarClient} blocked={actionBusy} /> : <p className="placeholder">Проверка паттернов ещё не подключена. Draft-правила не считаются проверенными.</p>)}
+              <ExistingSlot node={slots.patterns} />{!slots.patterns && <p className="placeholder">Проверка паттернов ещё не подключена. Draft-правила не считаются проверенными.</p>}
             </section>
           </main>}
           <details className="apollo-sources" hidden={!groupId || activeScreen !== 'check' || !!v3}><summary>Источники проверки</summary><ExistingSlot node={slots.auditDiagnostics} /><ExistingSlot node={slots.setup} /></details>
@@ -476,7 +471,10 @@ function DesignCheckShell({ controller, slots, dataOptions }: { controller: Cont
             {dataOptions.reglyphClient && settings.pickerLabel!=='MobileWeb' && <ReglyphSkill client={dataOptions.reglyphClient} openRequest={reglyphOpenRequest} />}
             <button className="apollo-skill-card" type="button" aria-labelledby="apollo-text-tool-card-title"
                 aria-describedby="apollo-text-tool-agent apollo-text-tool-description" aria-haspopup="dialog"
-                onClick={event => { textToolCard.current = event.currentTarget; setTextToolOpen(true); }}>
+                onClick={event => {
+                  if (dataOptions.editorialMvp) void dataOptions.editorialMvp.open('ux-writer', event.currentTarget);
+                  else { textToolCard.current = event.currentTarget; setTextToolOpen(true); }
+                }}>
                 <span className="apollo-skill-copy">
                   <span className="apollo-skill-title">
                     <strong id="apollo-text-tool-card-title">{textToolTitle}</strong>
@@ -486,8 +484,10 @@ function DesignCheckShell({ controller, slots, dataOptions }: { controller: Cont
                 </span>
                 <img className="apollo-skill-chevron" src={skillIcons['chevron-right']} alt="" />
               </button>
-            {dataOptions.taskPassportClient && <TaskPassportSkill client={dataOptions.taskPassportClient} />}
-            {dataOptions.textReviewerClient && <TextReviewerSkill client={dataOptions.textReviewerClient} />}
+            {dataOptions.taskPassportClient && <TaskPassportSkill client={dataOptions.taskPassportClient}
+              onOpen={dataOptions.editorialMvp ? button => void dataOptions.editorialMvp?.open('task-passport', button) : undefined} />}
+            {dataOptions.textReviewerClient && <TextReviewerSkill client={dataOptions.textReviewerClient}
+              onOpen={dataOptions.editorialMvp ? button => void dataOptions.editorialMvp?.open('text-reviewer', button) : undefined} />}
           </SkillsPanel></SkillCheckGate>
           {v3 && <details className="apollo-sources apollo-text-diagnostics">
             <summary>Диагностика проверки текстов</summary>
@@ -501,11 +501,12 @@ function DesignCheckShell({ controller, slots, dataOptions }: { controller: Cont
             {v3.agentInput?.error&&<div role="status">{v3.agentInput.error}</div>}
           </details>}
         </section>
-        <section className="design-check-generation-screen" hidden={activeScreen !== 'generation'} aria-label="Генерация интерфейса">
+        {state.generationAvailable && <section ref={generationScreen} className="design-check-generation-screen"
+          hidden={activeScreen !== 'generation'} aria-label="Генерация интерфейса" tabIndex={-1}>
           <div className="design-check-generation"><ExistingSlot node={slots.generation} expand />
             {!slots.generation && <p className="placeholder">Генерация недоступна в этом режиме просмотра.</p>}
           </div>
-        </section>
+        </section>}
         {redesignedDesign && (summary.total !== null || v3.attempts?.components || failures.length > 0) && <div className="apollo-design-download">
           <Button label="Скачать" title="Скачать JSON" type="secondary" singleIcon
             icon={<img src={skillSharedAssets.download} width={24} height={24} alt="" />}

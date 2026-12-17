@@ -5,6 +5,18 @@ function bundled(f,Clock=Date){
  f.api.ui.postMessage=m=>{original(m);if(m.type==='resolve-contracts')queueMicrotask(()=>f.api.ui.onmessage({type:'contracts-resolved',requestId:m.requestId,error:'Proxy offline'}));};
  vm.runInNewContext(fs.readFileSync(path.join(__dirname,"../dist/code.js"),'utf8'),{figma:f.api,__html__:'',TextEncoder,setTimeout,clearTimeout,Date:Clock});return f;
 }
+test('actual main ignores the retired Pilot protocol while keeping the selection bridge available',async()=>{
+ const f=bundled(fixture());
+ try{
+  await f.api.ui.onmessage({type:'progressbar-native-request',requestId:'retired-pilot',operation:'capture',captureId:null,nodeId:null});
+  await new Promise(resolve=>setTimeout(resolve,0));
+  assert.equal(f.messages.some(m=>m.type==='progressbar-native-result'),false);
+  await f.api.ui.onmessage({type:'ready'});
+  assert.equal(f.messages.findLast(m=>m.type==='selection').pageId,'page');
+  assert.equal(f.writes.length,0);
+ }finally{f.emit('close');}
+});
+
 test('actual main publishes document results despite a failing independent contract audit',async()=>{
  const f=fixture(),main=f.component('old',true,'key');f.component('latest-key',true,'key');f.theme('base');f.page.selection=[f.instance('instance',main)];bundled(f);
  const contract=f.api.ui.onmessage({type:'audit',requestId:'contract'});await f.api.ui.onmessage(request(f,'native'));await contract;

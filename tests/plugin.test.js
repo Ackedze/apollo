@@ -89,6 +89,18 @@ function plugin(options = {}) {
   return { send, messages, transportMessages, actual, created, pages, figma, handlers, instance, frame };
 }
 
+test('native UI startup grants personal generation by Figma user ID', async () => {
+  const p = plugin();
+  try {
+    for (const [user, available] of [[null, false], [{ id: 'another-user', name: 'Alexey Kukhta' }, false],
+      [{ id: '1096330610570928879', name: 'Changed display name' }, true]]) {
+      p.figma.currentUser = user;
+      await p.send({ type: 'ready' });
+      assert.deepEqual(p.messages.filter(message => message.type === 'generation-access').at(-1), { type: 'generation-access', available });
+    }
+  } finally { p.handlers.close?.(); }
+});
+
 test('main source and bundle contain no object spread and build needs only repository sources', () => {
   for (const [filename, kind] of [['src/code.ts', ts.ScriptKind.TS], ['dist/code.js', ts.ScriptKind.JS]]) {
     const source = ts.createSourceFile(filename, fs.readFileSync(path.join(__dirname, "..", filename), 'utf8'), ts.ScriptTarget.Latest, true, kind);
@@ -599,7 +611,7 @@ test('stage timings account for native reads without changing canonical audit or
   assert.equal(timing.scope, 'contract-area-audit-before-delivery');
   assert.equal(timing.clock, 'Date.now');
   assert.equal(timing.totalMs, 42);
-  assert.deepEqual(timing.stages.filter(s=>!s.stage.startsWith('capture.')).map(s => s.stage), ['scan','capture','evaluate','contract-hash','index-component','display-metadata','verify-final-capture','verify-final-captures','final-scan','aggregate','shared-area-snapshot','focus-targets']);
+  assert.deepEqual(timing.stages.filter(s=>!s.stage.startsWith('capture.')).map(s => s.stage), ['scan','capture','evaluate','contract-hash','index-component','display-metadata','verify-final-capture','verify-final-captures','final-scan','aggregate','focus-targets']);
   assert.equal(timing.stages.find(s => s.stage === 'capture').durationMs, 21);
   assert.equal(timing.stages.find(s => s.stage === 'capture').scopeId, 'actual');
   assert.equal(timing.stages.filter(s=>!s.stage.startsWith('capture.')&&s.stage!=='verify-final-capture').reduce((sum,s) => sum + s.durationMs, 0), timing.totalMs);

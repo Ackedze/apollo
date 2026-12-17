@@ -9,6 +9,7 @@ type Observation={node:BaseNode;value:string|null;fields:Set<string>;identity:st
 type Impact=Map<string,ReadonlySet<string>|null>;
 const contextFields=['id','type','removed','parent','visible','explicitVariableModes','resolvedVariableModes','componentProperties','variantProperties','key','remote','detachedInfo','mainComponent'];
 type ObservationChange={reason:string;nodeId:string;fields:string[]};
+type ModeReport=(details:{nodeId:string;reason:string;outcome:'kept'|'blocked';total:number;checked:number})=>void;
 const explicitModeContext=contextFields.filter(field=>field!=='resolvedVariableModes');
 const typographyFields=explicitModeContext.concat([
  'textStyleId','characters','fontName','fontSize','fontWeight','lineHeight','letterSpacing','openTypeFeatures',
@@ -24,6 +25,11 @@ const nonTypographyBindings=new Set([
  'cornerRadius','topLeftRadius','topRightRadius','bottomLeftRadius','bottomRightRadius',
  'strokeWeight','strokeTopWeight','strokeRightWeight','strokeBottomWeight','strokeLeftWeight',
 ]);
+function notificationField(field:string){
+ // Figma's NodeChangeProperty spells the top stroke without the first "r".
+ // The snapshot and all value comparisons use the actual node property.
+ return field==='stokeTopWeight'?'strokeTopWeight':field;
+}
 function observedFieldName(field:string){
  if(field==='typographyBindings')return 'boundVariables';
  if(field==='typographySegments')return 'textSegments';
@@ -365,7 +371,7 @@ export function createV3SourceObservation(kind:'components'|'texts'='components'
    const record=nodes.get(change.id);
    if(change.type!=='PROPERTY_CHANGE'){refuse('topology-notification',change.id);return null;}
    if(!record){refuse('outside-observation',change.id);return null;}
-   if(!Array.isArray(change.properties)||!change.properties.length||!textOnly&&!change.properties.every(field=>record.fields.has(field))){refuse('unobserved-property',change.id,Array.isArray(change.properties)?change.properties:[]);return null;}
+   if(!Array.isArray(change.properties)||!change.properties.length||!textOnly&&!change.properties.every(field=>record.fields.has(notificationField(field)))){refuse('unobserved-property',change.id,Array.isArray(change.properties)?change.properties:[]);return null;}
    const ownFields=ownPaintChanges.get(change.id);
    const ownPaint=Boolean(ownFields&&change.properties.every(field=>ownFields.has(field)));
    let node:BaseNode|null=record.node;const seen=new Set<string>();
@@ -413,6 +419,24 @@ export function createV3SourceObservation(kind:'components'|'texts'='components'
   const root=componentSwap&&nodes.get(componentSwap.rootId);
   return root?.node.type==='INSTANCE'&&root.identity&&root.main?.key===componentSwap?.targetKey?root:undefined;
  }
+ // A nested instance can be addressed through its containing frame in a
+ // notification. Confirm that path on a child of the verified swap, both
+ // in the swap snapshot and under the current instance in this recheck.
+ function renderedSwapPath(root:Observation,id:string,fields:readonly string[]){
+  if(!componentSwap||componentSwap.restored||nodes.has(id)||hidden.has(id)||excluded.has(id)||
+   !fields.includes('mainComponent')||!fields.every(f=>['mainComponent','width','height','effectStyleId'].includes(f)))return false;
+  const rootId=root.node.id,separator=rootId.lastIndexOf(';');
+  if(separator<0||!id.startsWith(rootId.slice(0,separator+1))||!/^I\d+:\d+(;\d+:\d+){2,}$/.test(id))return false;
+  for(const childId of componentSwap.descendantIds){
+   if(!childId.startsWith(id+';'))continue;
+   const child=nodes.get(childId);
+   if(!child?.value||child.node.removed)continue;
+   for(let parent=child.node.parent;parent;parent=parent.parent){
+    if(parent.id===rootId)return true;
+   }
+  }
+  return false;
+ }
  function observedSwapRoot(change:NodeChange,changes:readonly NodeChange[]):Observation|undefined{
   if(!componentSwap||change.type!=='PROPERTY_CHANGE'||!change.properties?.length)return undefined;
   const root=verifiedSwapRoot();
@@ -425,16 +449,21 @@ export function createV3SourceObservation(kind:'components'|'texts'='components'
   });
   // A paired notification can be scoped to the verified branch even when Figma emits new property names.
   const contentOnly=fields.length===1&&['componentProperties','textStyleId'].includes(fields[0]);
-  if(!contentOnly&&(fields.some(field=>swapTopologyFields.has(field))||!paired()))return undefined;
+  const ownedBeforeUndo=componentSwap.restored&&!nodes.has(change.id)&&componentSwap.beforeUndoDescendantIds?.has(change.id);
+  if(fields.some(field=>swapTopologyFields.has(field)))return undefined;
+  const needsProof=!contentOnly&&!ownedBeforeUndo&&!paired();
+  if(needsProof&&!renderedSwapPath(root,change.id,fields))return undefined;
   const liveNode=change.node??nodes.get(change.id)?.node;
   const liveParent=liveNode&&!liveNode.removed?liveNode.parent:null;
   if(liveParent){
+   if(needsProof&&liveNode?.id===root.node.id)return root;
    for(let parent:BaseNode|null=liveParent;parent;parent=parent.parent){
     if(parent.id===root.node.id)return root;
    }
    return undefined;
   }
-  if(componentSwap.descendantIds.has(change.id))return root;
+  if(needsProof)return !liveNode||liveNode.removed?root:undefined;
+  if(ownedBeforeUndo||componentSwap.descendantIds.has(change.id))return root;
   // Temporary rendered children can disappear during the swap or its verified undo.
   const prefix=(root.node.id.startsWith('I')?root.node.id:'I'+root.node.id)+';';
   if(change.id.startsWith(prefix)&&/^\d+:\d+(;\d+:\d+)*$/.test(change.id.slice(prefix.length))&&paired())return root;
@@ -485,7 +514,7 @@ export function createV3SourceObservation(kind:'components'|'texts'='components'
      const instance=record.node.type==='INSTANCE'?record.node:null;
      const verifyIdentity=instance&&properties?.includes('mainComponent');
      const observedFields=record.fields;
-     if(!properties?.length||!properties.every(field=>observedFields.has(field)||verifyIdentity&&field==='mainComponent')){
+     if(!properties?.length||!properties.every(field=>observedFields.has(notificationField(field))||verifyIdentity&&field==='mainComponent')){
       const descendantOwner=observedSwapRoot(change,event.nodeChanges);
       const root=descendantOwner??swapStyleOwner(record,properties,event.nodeChanges);
       if(root?.node.type!=='INSTANCE'){refuse('unobserved-property',change.id,Array.from(properties??[]));return null;}
@@ -577,7 +606,7 @@ export function createV3SourceObservation(kind:'components'|'texts'='components'
    if(change.type!=='PROPERTY_CHANGE'||!record.value){result.set(change.id,null);continue;}
    const fields=readChangedFields(record);
    if(!fields){result.set(change.id,null);continue;}
-   for(const field of change.properties||[])if(!record.fields.has(field))fields.add(field);
+   for(const field of change.properties||[])if(!record.fields.has(notificationField(field)))fields.add(field);
    if(record.node.type==='INSTANCE'&&record.mainCaptured&&record.identity!==(await readInstance(record.node))?.identity)fields.add('mainComponent');
    if(fields.size&&result.get(change.id)!==null){
     for(const field of result.get(change.id)||[])fields.add(field);
@@ -586,7 +615,7 @@ export function createV3SourceObservation(kind:'components'|'texts'='components'
   }
   return result;
  }
- function dependencies(targets:readonly string[],bindingField?:'fill'|'stroke'|'text',page?:PageNode){
+ function dependencies(targets:readonly string[],bindingField?:'fill'|'stroke'|'text'|'component',page?:PageNode){
   const records=new Map<Observation,readonly string[]|null>();
   if(page){
    const record=nodes.get(page.id);
@@ -616,9 +645,41 @@ export function createV3SourceObservation(kind:'components'|'texts'='components'
     }
    }
   }
-   function assertCurrent(){
+  // A shared frame can expose collections absent from this instance. Only
+  // compare its effective modes after confirming the full instance snapshot.
+  const component=bindingField==='component'&&targets.length===1?nodes.get(targets[0]):undefined;
+  function relevant(record:Observation,change:ObservationChange|null,report?:ModeReport){
+   if(!component||record===component||record.node.type!=='FRAME'||!record.value||
+    change?.fields.length!==1||change.fields[0]!=='resolvedVariableModes')return change;
+   const nodeId=component.node.id;
+   function decision(result:ObservationChange|null,reason:string,total=0,checked=0){
+    report?.({nodeId,reason,outcome:result?'blocked':'kept',total,checked});
+    return result;
+   }
+   const targetChange=observationChange(component);
+   if(targetChange||!component.value)return decision(targetChange||change,'instance-changed');
+   const before=JSON.parse(record.value),current=readObservation(record).value;
+   if(!current)return decision(change,'frame-unreadable');
+   const after=JSON.parse(current),modes=JSON.parse(component.value).resolvedVariableModes;
+   const old=before.resolvedVariableModes,next=after.resolvedVariableModes;
+   if(!isModeMap(old)||!isModeMap(next)||!isModeMap(modes)||!isModeMap(before.explicitVariableModes))
+    return decision(change,'mode-map-unavailable');
+   if(JSON.stringify(before.explicitVariableModes)!==JSON.stringify(after.explicitVariableModes))
+    return decision(change,'explicit-mode-changed');
+   const diff=Array.from(new Set([...Object.keys(old),...Object.keys(next)])).filter(id=>old[id]!==next[id]);
+   if(!diff.length)return decision(change,'mode-delta-unavailable');
+   const shared=diff.filter(id=>Object.prototype.hasOwnProperty.call(modes,id));
+   const conflict=shared.find(id=>Object.prototype.hasOwnProperty.call(old,id)||next[id]!==modes[id]);
+   if(conflict){
+    const reason=!Object.prototype.hasOwnProperty.call(next,conflict)?'mode-removed':
+     Object.prototype.hasOwnProperty.call(old,conflict)?'mode-changed':'mode-conflict';
+    return decision(change,reason,diff.length,shared.length);
+   }
+   return decision(null,shared.length?'matching-modes':'unrelated-modes',diff.length,shared.length);
+  }
+  function assertCurrent(){
    for(const [record,fields] of records){
-    const change=observationChange(record,fields);
+    const change=relevant(record,observationChange(record,fields));
     if(change)throw actionSourceChanged(change);
    }
   }
@@ -636,13 +697,16 @@ export function createV3SourceObservation(kind:'components'|'texts'='components'
     });
     guard();assertCurrent();
    },
-   affectedBy(changes:Impact):ObservationChange|null{
+   affectedBy(changes:Impact,report?:ModeReport):ObservationChange|null{
     for(const [record,fields] of records){
      const nodeId=record.node.id,impact=changes.get(nodeId);
      if(impact===null)return {reason:'node-unreadable',nodeId,fields:[]};
      if(!impact)continue;
      const changed=fields?fields.filter(field=>impact.has(field)):Array.from(impact);
-     if(changed.length)return {reason:'observed-facts-changed',nodeId,fields:Array.from(new Set(changed.map(observedFieldName)))};
+     if(changed.length){
+      const change=relevant(record,{reason:'observed-facts-changed',nodeId,fields:Array.from(new Set(changed.map(observedFieldName)))},report);
+      if(change)return change;
+     }
     }
     return null;
    },

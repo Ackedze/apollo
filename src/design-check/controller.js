@@ -1,12 +1,36 @@
 const { DEFAULT_SETTINGS, PREFERENCE_VERSION, CONTEXT_FIELDS, validSetting } = require("./definitions");
+const { parseMarkdownBlocks, normalizeMarkdownSource } = require('./markdown');
+const { parseInlineTokens } = require('./markdown-inline');
 const clone = value => JSON.parse(JSON.stringify(value));
 const finalClassifications = new Set(['compliant', 'allowed', 'not-applicable']);
+function askSources(text) {
+  const links = new Map();
+  function inline(value, depth = 0) {
+    if (depth >= 16) return;
+    for (const token of parseInlineTokens(value)) {
+      if (token.type === 'link' && token.href && token.href.length <= 2048 && !new URL(token.href).username && !new URL(token.href).password) {
+        const title = token.text.slice(0, 240) || token.href.slice(0, 240);
+        const help = token.href.startsWith('https://xlink.achat.best/join/chat/') && title.replace(/[«»]/g, '') === 'DS ABM :: Скорая помощь по дизайну';
+        if (!links.has(token.href)) links.set(token.href, { url: token.href, title, kind: help ? 'help' : 'source' });
+      } else if (token.type === 'strong' || token.type === 'em') inline(token.text, depth + 1);
+    }
+  }
+  for (const block of parseMarkdownBlocks(normalizeMarkdownSource(text))) {
+    if (block.type === 'code') continue;
+    if (block.text) inline(block.text);
+    for (const item of block.items || []) inline(item);
+    for (const cell of block.headers || []) inline(cell);
+    for (const row of block.rows || []) for (const cell of row) inline(cell);
+  }
+  return { sources: [...links.values()].slice(0, 32), sources_complete: links.size <= 32 };
+}
 
 /** Callback port, not a replacement Figma message router or audit engine. */
 function createDesignCheckController(options = {}) {
   const definitions = options.tabs || [];
   const sourceOnly = options.preferenceScope === 'agent-source';
   const listeners = new Set(), revisions = {}, settingCapabilities = options.settingCapabilities || {};
+  const chatOperations = new Map();
   let destroyed = false, sequence = 0, loadSequence = 0, saveQueue = Promise.resolve();
   let activeChat = null, activeAudit = null, proxySequence = 0, pendingCheck=null, preflightPending=false;
   async function prepareOperation(before = options.beforeOperation) {
@@ -16,7 +40,7 @@ function createDesignCheckController(options = {}) {
     catch { return false; }
     finally { preflightPending=false; }
   }
-  let state = { settings: clone(DEFAULT_SETTINGS), selectedTab: 'current', view: 'audit', mode: 'check',
+  let state = { settings: clone(DEFAULT_SETTINGS), selectedTab: 'current', view: 'audit', mode: 'check', generationAvailable: false,
     settingsNotice: '', preferenceStatus: 'session-only', preferenceError: '',
     auditReady: false, auditBusy: false, auditStopping:false, auditCancelled:false,auditNotice:'',auditFailures:[], auditProgress: '', auditStale: false, auditError: '', audit: null, contextKey: null,
     v3Audit: options.auditEngine === 'v3' ? {result:null,runId:null,stale:false,texts:{result:null,capture:null,runId:null,stale:false},busy:false,kind:null,progress:'',error:'',notice:''} : null,
@@ -113,7 +137,13 @@ function createDesignCheckController(options = {}) {
   }
   function setMode(mode) {
     if (destroyed || !['check', 'generation', 'skills'].includes(mode)) return false;
+    if (mode === 'generation' && !state.generationAvailable) return false;
     emit({ mode, chat: Object.assign({}, state.chat, { open: false }) }); return true;
+  }
+  function setGenerationAvailable(value) {
+    const generationAvailable = value === true;
+    if (generationAvailable === state.generationAvailable) return;
+    emit({ generationAvailable, mode: !generationAvailable && state.mode === 'generation' ? 'check' : state.mode });
   }
   function setView(view) {
     if (!['audit', 'report'].includes(view)) return false;
@@ -262,6 +292,8 @@ function createDesignCheckController(options = {}) {
     const history = state.chat.messages.filter(entry => ['user', 'assistant'].includes(entry.role)&& (dialogueLibrary!=='abm'||entry.dialogueLibrary!=='ab')).slice(dialogueLibrary==='abm'?-30:-12)
       .map(entry => ({ role: entry.role, text: entry.text.trim().slice(0, 8000) }));
     let dispatched = false, tracked = null, trackedStatus = 'failed';
+    let facts = { outcome: 'error', answer_id: null, unanswered: [], sources: [], sources_complete: true };
+    try { tracked = options.onChatOperation?.(state.settings.pickerLabel, text); } catch (_) {}
     setChat({ busy: true, error: '', notice: '' });
     try {
       if (options.beforeOperation) {
@@ -276,7 +308,6 @@ function createDesignCheckController(options = {}) {
         if (proxy.busy === true) throw Object.assign(new Error('Apollo ещё обрабатывает предыдущий запрос. Вопрос сохранён — отправь его, когда агент освободится.'), { code: 'APOLLO_AGENT_BUSY' });
         if (proxy.available === false) throw new Error('Нет связи с Apollo Proxy. Проверь подключение и повтори отправку.');
       }
-      try { tracked=options.onChatOperation?.(state.settings.pickerLabel); } catch (_) {}
       dispatched = true;
       setChat({ messages: state.chat.messages.concat({ role: 'user', text, requestId, source, dialogueLibrary }) });
       const response = await options.dialogue.send({ requestId, source, question: text, dialogue: history,
@@ -284,10 +315,14 @@ function createDesignCheckController(options = {}) {
         context: null, signal: abort.signal });
       if (destroyed || activeChat?.requestId !== requestId || activeChat.contextKey !== state.contextKey) { trackedStatus='cancelled';return true; }
       if (response?.source !== undefined && response.source !== source) throw new Error('Источник ответа агента не совпал с запросом.');
-      if (typeof response?.text !== 'string' || !response.text.trim()) throw new TypeError('Агент вернул пустой ответ.');
+      if (typeof response?.text !== 'string' || !response.text.trim()) throw Object.assign(new TypeError('Агент вернул пустой ответ.'), { code: 'APOLLO_EMPTY_ANSWER' });
       trackedStatus='completed';activeChat = null;
-      setChat({ busy: false, unreadCount: state.chat.open ? 0 : state.chat.unreadCount + 1, messages: state.chat.messages.concat({ role: 'assistant', text: response.text, requestId, source: response.source || source, returnedSource: response.returnedSource === undefined ? response.source ?? null : response.returnedSource, provider: response.provider ?? null, dialogueLibrary: response.dialogueLibrary || dialogueLibrary, knowledgeRelease: response.knowledgeRelease ?? null, answerBlocks: response.answerBlocks }) });
+      // A returned text is an answer, but does not prove a structured search outcome.
+      facts = Object.assign({}, facts, askSources(response.text), { outcome: 'unknown', answer_id: tracked?.id || null, answer_text: response.text });
+      if (tracked) chatOperations.set(requestId, tracked);
+      setChat({ busy: false, unreadCount: state.chat.open ? 0 : state.chat.unreadCount + 1, messages: state.chat.messages.concat({ role: 'assistant', text: response.text, requestId, source: response.source || source, returnedSource: response.returnedSource === undefined ? response.source ?? null : response.returnedSource, provider: response.provider ?? null, dialogueLibrary: response.dialogueLibrary || dialogueLibrary, knowledgeRelease: response.knowledgeRelease ?? null, answerBlocks: response.answerBlocks, answerSources: response.answerSources }) });
     } catch (error) {
+      facts.outcome = error.code === 'APOLLO_AGENT_BUSY' ? 'busy' : error.code === 'APOLLO_EMPTY_ANSWER' ? 'empty' : error.name === 'TimeoutError' || error.code === 'ETIMEDOUT' ? 'timeout' : 'error';
       if (!destroyed && activeChat?.requestId === requestId) {
         activeChat = null;
         if (error.code === 'APOLLO_AGENT_BUSY') {
@@ -299,7 +334,7 @@ function createDesignCheckController(options = {}) {
         setChat({ busy: false, error: error.message || 'Агент недоступен.' });
         if (!dispatched) return false;
       }
-    } finally { try { tracked?.finish(abort.signal.aborted?'cancelled':trackedStatus); } catch (_) {} }
+    } finally { if (abort.signal.aborted) facts.outcome = 'cancelled'; try { tracked?.finish(abort.signal.aborted?'cancelled':trackedStatus, facts); } catch (_) {} }
     return dispatched;
   }
   function cancelChat() {
@@ -311,17 +346,34 @@ function createDesignCheckController(options = {}) {
   function setContext(key) {
     if (key === state.contextKey) return;
     if (activeChat) { activeChat.abort.abort(); activeChat = null; }
-    options.dialogue?.resetSession?.();
+    options.dialogue?.resetSession?.(); chatOperations.clear();
     emit({ contextKey: key, chat: Object.assign({}, state.chat, { busy: false, messages: [], error: '', notice: '', unreadCount: 0 }) });
   }
+  async function readChatSource(token, input) {
+    if (!options.dialogue?.readSource) throw new Error('Для чтения источника обнови Apollo и Proxy.');
+    return options.dialogue.readSource(token, input);
+  }
   return { getState: () => state, subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
-    getVisibleTabs, getTabItems, setV3AuditState, restorePreferences, updateSetting, selectTab, setView, setMode, setAudit, setTabData, setDocumentAudit, setDocumentPageAvailable, beginContractAudit, startDocumentAudit, stopAudit,acceptAuditCancelled,recordAuditFailure, setDocumentActions:value=>emit({documentActions:value}),setDocumentAction:value=>emit({documentAction:value}),actOnDocumentFinding:(findingId,targetId,actionId)=>options.onDocumentAction?.(findingId,targetId,actionId),hasDocumentAuditPort: () => Boolean(options.onDocumentAudit), focusDocumentFinding: (findingId, targetId) => options.onDocumentFocus?.(findingId, targetId), acceptAuditResult, acceptAuditError,
+    getVisibleTabs, getTabItems, setV3AuditState, restorePreferences, updateSetting, selectTab, setView, setMode, setGenerationAvailable, setAudit, setTabData, setDocumentAudit, setDocumentPageAvailable, beginContractAudit, startDocumentAudit, stopAudit,acceptAuditCancelled,recordAuditFailure, setDocumentActions:value=>emit({documentActions:value}),setDocumentAction:value=>emit({documentAction:value}),actOnDocumentFinding:(findingId,targetId,actionId)=>options.onDocumentAction?.(findingId,targetId,actionId),hasDocumentAuditPort: () => Boolean(options.onDocumentAudit), focusDocumentFinding: (findingId, targetId) => options.onDocumentFocus?.(findingId, targetId), acceptAuditResult, acceptAuditError,
     setAuditProgress: (requestId,message)=>{if(activeAudit===requestId)emit({auditProgress:message});}, setAuditStale: ()=>emit({auditStale:true}),
     setAuditReady: ready => emit({ auditReady: ready === true && Boolean(options.onAudit) }), startAudit,
-    invalidateAudit, openChat, closeChat, setAgentSource, sendChat, cancelChat, setContext, refreshProxyStatus, setProxyStatus,
+    invalidateAudit, openChat, closeChat, setAgentSource, sendChat, cancelChat, setContext, readChatSource, refreshProxyStatus, setProxyStatus,
+    rateAnswer(requestId, reaction) {
+      const message = state.chat.messages.find(entry => entry.requestId === requestId && entry.role === 'assistant');
+      if (!message || message.reaction || !['up','down'].includes(reaction)) return false;
+      const tracked = chatOperations.get(requestId);
+      try { if (tracked?.feedback && tracked.feedback(reaction) === false) return false; } catch (_) { return false; }
+      setChat({ messages: state.chat.messages.map(entry => entry === message ? Object.assign({}, entry, { reaction }) : entry) });
+      return true;
+    },
+    recordAnswerAction(requestId, kind, url = null) {
+      const tracked = chatOperations.get(requestId);
+      if (!tracked || !state.chat.messages.some(entry => entry.requestId === requestId && entry.role === 'assistant')) return false;
+      try { return tracked.action?.(kind, url) === true; } catch (_) { return false; }
+    },
     flushPreferences: () => saveQueue, getSettingCapabilities: () => settingCapabilities,
     hasAuditPort: () => Boolean(options.onAudit), hasCapturePort: () => Boolean(options.onCaptureExample),
     captureExample: value => options.onCaptureExample?.(value),
-    destroy() { destroyed = true; ++loadSequence; activeChat?.abort.abort(); activeChat = null; activeAudit = null; listeners.clear(); } };
+    destroy() { destroyed = true; ++loadSequence; activeChat?.abort.abort(); activeChat = null; activeAudit = null; listeners.clear(); chatOperations.clear(); } };
 }
-module.exports = { createDesignCheckController };
+module.exports = { createDesignCheckController, askSources };

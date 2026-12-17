@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import {Button} from '../design-check/v3/ui-app/components/Button';
 import './connection.css';
 const icons=require('../skills/layer-names/assets');
+const {alfaHubStatus}=require('./alfa-hub');
 type StatisticsState={connected:boolean;queued:number;unsaved:number;unreadable:number;error:string|null;lastSentAt:string|null;alfaHub?:Record<string,string>};
 
 export function StatisticsDiagnostics({client,open,onClose}:{client:any;open:boolean;onClose:()=>void}) {
@@ -14,28 +15,28 @@ export function StatisticsDiagnostics({client,open,onClose}:{client:any;open:boo
     <div className="apollo-product-statistics-content">
       <p role="status">{state.connected?'Автоматическая отправка включена.':'Проверяем автоматическую отправку…'}</p>
       <p>В очереди: {state.queued}. Ожидают сохранения: {state.unsaved}.</p>
-      <p>Последняя отправка в этом сеансе: {state.lastSentAt?new Date(state.lastSentAt).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'}):'ещё не было'}.</p>
-      <p>Отчёты доступны во вкладке Apollo в DS AB Playground.</p>
-      {state.alfaHub&&<p role="status">{Object.entries(state.alfaHub).map(([name,value])=>name.toUpperCase()+' — '+({sent:'отправлено',disabled:'ключ не задан','key-rejected':'ключ отклонён','missing-context':'нет данных Figma'}[value]||'не отправлено')).join(', ')}</p>}
+      <p>Последняя отправка в Apollo Stats в этом сеансе: {state.lastSentAt?new Date(state.lastSentAt).toLocaleString('ru-RU',{timeZone:'Europe/Moscow'}):'ещё не было'}.</p>
+      <p>Отчёты доступны в Apollo Stats.</p>
+      {state.alfaHub&&<p role="status">Alfa Hub: {Object.entries(state.alfaHub).map(([name,value])=>name.toUpperCase()+' — '+alfaHubStatus(value)).join(', ')}</p>}
       {state.error&&<p role="alert">{problem[state.error]||'События ещё не отправлены. Проверьте соединение и повторите отправку.'}</p>}
       {state.unreadable>0&&<p role="alert">Не удалось прочитать записей: {state.unreadable}. Они сохранены в локальном хранилище.</p>}
-      <div className="apollo-product-statistics-actions"><Button type="secondary" label="Повторить отправку" onPress={()=>void client.flush()}/></div>
+      <div className="apollo-product-statistics-actions"><Button type="secondary" label="Повторить отправку в Apollo Stats" onPress={()=>void client.flush()}/></div>
     </div>
   </dialog>;
 }
 
 export function AlfaHubKeys({client,onClose}:{client:any;onClose:()=>void}) {
   const dialog=useRef<HTMLDialogElement>(null);
-  const [keys,setKeys]=useState<{dev:string;prod:string}|null>(null);
+  const [keys,setKeys]=useState<{prod:string}|null>(null);
   const [saving,setSaving]=useState(false);
   const [error,setError]=useState('');
   useEffect(()=>{
     const node=dialog.current;
     node?.showModal();
     let live=true;
-    void client.readAlfaKeys().then((value:{dev:string;prod:string})=>{
+    void client.readAlfaKeys().then((value:{prod:string})=>{
       if(live)setKeys(value);
-    },()=>{if(live)setError('Не удалось загрузить ключи. Откройте окно ещё раз.');});
+    },()=>{if(live)setError('Не удалось загрузить ключ. Откройте окно ещё раз.');});
     return ()=>{live=false;};
   },[client]);
   async function save(event:React.FormEvent) {
@@ -47,7 +48,7 @@ export function AlfaHubKeys({client,onClose}:{client:any;onClose:()=>void}) {
       await client.saveAlfaKeys(keys);
       dialog.current?.close();
     } catch {
-      setError('Не удалось сохранить ключи. Проверьте, что в них нет пробелов, и повторите попытку.');
+      setError('Не удалось сохранить ключ. Проверьте, что в нём нет пробелов, и повторите попытку.');
       setSaving(false);
     }
   }
@@ -55,13 +56,13 @@ export function AlfaHubKeys({client,onClose}:{client:any;onClose:()=>void}) {
     aria-labelledby="alfa-hub-title" onClose={onClose} onCancel={event=>{if(saving)event.preventDefault();}}>
     <header className="apollo-skill-header"><h2 id="alfa-hub-title">Ключи Alfa Hub</h2></header>
     <form className="apollo-product-statistics-content" onSubmit={event=>void save(event)}>
-      <p>Статистика отправляется в окружения с сохранёнными ключами.</p>
+      <p>Статистика отправляется в Alfa Hub PROD после сохранения ключа.</p>
       <fieldset className="apollo-alfa-hub-fields" disabled={!keys||saving}>
-        {(['dev','prod'] as const).map(name=><label key={name}>
-          Ключ {name.toUpperCase()}
-          <input type="password" autoComplete="off" spellCheck={false} maxLength={4096} value={keys?.[name]??''}
-            onChange={event=>{const value=event.currentTarget.value;setKeys(current=>current&&{...current,[name]:value});}}/>
-        </label>)}
+        <label>
+          Ключ PROD
+          <input type="password" autoComplete="off" spellCheck={false} maxLength={4096} value={keys?.prod??''}
+            onChange={event=>setKeys({prod:event.currentTarget.value})}/>
+        </label>
       </fieldset>
       {error&&<p role="alert">{error}</p>}
       <div className="apollo-product-statistics-actions">

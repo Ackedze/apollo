@@ -3805,3 +3805,18 @@ Figma-маппинг может готовиться независимо. Эт�
 ## APOLLO-MAIN-REPOSITORY-001 — перенос основного consumer
 
 20.10.2026: Apollo0.4.1 перенесён в корень основного репозитория с publication ID1616850453760090547. Core0.1.21 и Editor0.2.107 сохраняют семантику; изменены только пути import Core у Editor. Совместимость source/hash, явные facts и Ready gates сохраняются. Проверки Apollo/Proxy/Editor фиксируются в final migration handoff; новый native прогон и публикация не выполняются. Парная запись — ComponentContractEditor/docs/BACKLOG.ru.md.
+
+
+## AP-DCE-RESEARCH-01 — исследование мёртвых веток, 14.12.2026
+
+**RESEARCH COMPLETE; production implementation not authorized.** [Комплект исследования](../../../planning/openspec/changes/apollo-dead-code-elimination/research/RESEARCH-HANDOFF.md) уточняет вышеописанную legacy-generation задачу, не заменяя её prerequisites и исторические решения.
+
+- Текущая source-overlay пара Figma729fd068 —14 674 661 Б. Два DEAD mount/command cuts и отдельное исключение DEVELOPMENT Pilot измерены совместно:−59 146 Б, итог14 615 515 Б. Предпочтительный порядок: закрытый Modal, входящая запись ReGlyph, затем согласованный Pilot production mount.
+- Не удалять весь component-contract-core/document-audit, legacy.css/DOM, contract-data или Services catalog: доказаны shared/current/developer consumers. UNKNOWN Document Audit/Glassur Sheet и version support требуют точного решения.
+- Четыре retired native landing файла уже вне Main/UI. Пять auxiliary CJS3 387 702 Б нужны отдельным сборочным/Node/DATA consumers и не входят в размер manifest pair. Их физическая очистка не является экономией Figma.
+- Полные статусы/границы/проверки в [Inventory](../../../planning/openspec/changes/apollo-dead-code-elimination/research/DEAD-CODE-INVENTORY.md), [Cleanup Backlog](../../../planning/openspec/changes/apollo-dead-code-elimination/research/CLEANUP-BACKLOG.md), [Owner Decisions](../../../planning/openspec/changes/apollo-dead-code-elimination/research/OWNER-DECISIONS.md). Source/runtime/DATA не менялись; временные сборки удалены.
+
+
+### AP-DCE-RESEARCH-01 · адресная локальная очистка, 14.12.2026
+
+Владелец разрешил два DEAD cuts и исключение Pilot, если не затрагиваются другие функции. Удалены только Modal mount, входящая ReGlyph catalog-write branch и production Pilot init/UI/defines/exclusive shared-area helper. Shared core/readers, Editor/runtime/API, old catalog reader, Pattern Audit, ExistingSlot, history, Editorial и Stats сохранены. Core/contract reader implementation не менялась. Обычная пара14 615 440 Б (−59 221),452 inputs/build36d0af5bd31e. Targeted7/100/43PASS, type/build PASS; configured2339PASS/1известныйGlassurFAIL/5SKIP. Локальная реализация выполнена; зелёный полный gate, ручная Figma-приёмка и выпуск остаются открыты. [Результат](../../../planning/openspec/changes/apollo-dead-code-elimination/implementation/RESULT.md) / [final handoff](../../../planning/openspec/changes/apollo-dead-code-elimination/implementation/LOCAL-HANDOFF.json). Исторические research seals не перепривязаны.

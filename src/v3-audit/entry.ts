@@ -21,7 +21,7 @@ import { createStyleCatalogReaders, findExactPaintStyleMatches, findExactTypogra
 import { createAuditTraversalContext } from './services/auditTraversalContext';
 import { collectAuditTargets } from './services/auditTargetCollector';
 import { buildAuditResultViews, prepareAuditReport, prepareStatsAuditReport } from './services/auditResults';
-import { collectApolloTextFacts, buildApolloTextAuditReport } from './stats/textReport';
+import { collectApolloTextFacts, buildApolloTextAuditReport,type TextReadTimings } from './stats/textReport';
 import type { ApolloTextAuditReport, ApolloTextScope } from './stats/types';
 import { slugifyUserName } from './stats/report';
 import { collectApolloLayoutRelations } from './stats/layoutRelations';
@@ -58,6 +58,7 @@ export type V3AuditOptions = {
   data:ReturnType<typeof createAuditDataClient>;
   assertCurrent():void;
   onProgress(progress:V3AuditProgress):void;
+  textReadTimings?:TextReadTimings;
   findingActions?:FindingActionRegistry;
   snapshot?:AuditSceneSnapshot;
   liquidGlass?:LiquidGlassData;
@@ -462,7 +463,11 @@ export async function captureV3Texts(options:V3AuditOptions) {
   const reads=require('./capture-failure').createCaptureDiagnostics(),scopeId=options.selection[0].id;
   const guard=options.assertCurrent,startedAt=new Date();
   options.onProgress({stage:options.perScreenCapture?'screens':'data',message:options.perScreenCapture?'Определяем экраны…':'Сверяем пакет данных…'});
-  const dataId=options.perScreenCapture?null:(await options.data.open(guard)).dataId;guard();
+  const dataStarted=Date.now();
+  let dataId:string|null;
+  try{dataId=options.perScreenCapture?null:(await options.data.open(guard)).dataId;}
+  finally{if(options.textReadTimings)options.textReadTimings.dataRequestMs=Math.max(0,Date.now()-dataStarted);}
+  guard();
   options.onProgress({stage:'texts',message:'Собираем тексты и контекст компонентов…'});
   const scopes:ApolloTextScope[]=[];
   const frameTextScopes:import('./stats/textReport').TextFrameScope[]=[];
@@ -470,7 +475,7 @@ export async function captureV3Texts(options:V3AuditOptions) {
     if(node.type==='INSTANCE'&&options.snapshot)return (await options.snapshot.getMainComponent(node))?.key??null;
     return getComponentKey(node);
   };
-  const facts=options.perScreenCapture?[]:await reads.readAsync('collect-original',scopeId,()=>collectApolloTextFacts(options.selection,buildNodePath,componentKey,guard,options.snapshot,scopes,true,frameTextScopes));
+  const facts=options.perScreenCapture?[]:await reads.readAsync('collect-original',scopeId,()=>collectApolloTextFacts(options.selection,buildNodePath,componentKey,guard,options.snapshot,scopes,true,frameTextScopes,options.textReadTimings));
   const selection=await Promise.all(options.selection.map(node=>reads.readAsync('describe-scope',node.id,async()=>({
     nodeId:node.id,name:node.name,nodeType:node.type,path:buildNodePath(node),componentKey:options.perScreenCapture?null:await componentKey(node),
   }))));
@@ -494,6 +499,7 @@ export async function captureV3Texts(options:V3AuditOptions) {
   },facts);
   });
   textReport.facts.scopes=scopes;
+  if(options.textReadTimings)options.textReadTimings.totalCaptureMs=Math.max(0,Date.now()-startedAt.getTime());
   if(options.perScreenCapture)return {runId:options.runId,dataId,textReport,frameTextScopes,
     deferredScopes:options.selection.map(node=>({nodeId:node.id,name:node.name,width:'width'in node?node.width:0}))};
   await reads.readAsync('capture-screen-images',scopeId,()=>captureOverlayScreens(options,textReport.facts));guard();

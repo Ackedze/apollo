@@ -16,6 +16,9 @@ const runtime = require("./runtime"), engine = require('@apollo/predicate-engine
 const {auditDelivery,createAuditReportBridge}=require("./audit-report");
 declare const __html__: string;
 const { createUiMainBridge } = require("./design-check/ui-protocol");
+declare const __APOLLO_EDITORIAL_MVP__: boolean;
+const editorialMvp = typeof __APOLLO_EDITORIAL_MVP__ !== 'undefined' && __APOLLO_EDITORIAL_MVP__
+  ? require('./skills/editorial-mvp/native').createEditorialMvpNative(figma, post, require('./skills/editorial-mvp/original-main')) : null;
 const { createSessionBridge } = require("./generation/session/protocol");
 const { createDocumentAuditBridge } = require("./document-audit/bridge");
 const {createLayerNamesBridge}=require("./skills/layer-names/native");
@@ -40,7 +43,11 @@ const { DISPLAY_METADATA_BUDGET_MS } = require("./document-audit/budgets");
 const productStatisticsBridge=require('./product-statistics/native').createProductStatisticsBridge({api:figma,storage:figma.clientStorage,post,hash:engine.stableHash});
 const tokenJournalBridge=require("./token-journal-native").createTokenJournalBridge({storage:figma.clientStorage,post});
 const auditStatisticsBridge=require('./audit-statistics/native').createStatisticsBridge({storage:figma.clientStorage,post,hash:engine.stableHash});
-const designCheckUiBridge = createUiMainBridge({ storage: figma.clientStorage, resize: (width: number, height: number) => figma.ui.resize(width, height), post });
+const designCheckUiBridge = createUiMainBridge({ storage: figma.clientStorage,
+  resize: (width: number, height: number) => {
+    figma.ui.resize(width, height);
+    editorialMvp?.setHostWidth(width);
+  }, post });
 const generationSessionBridge = createSessionBridge({ storage: figma.clientStorage, post });
 let v3Port:ReturnType<typeof createV3NativePort>|null=null,v3Revision=0;
 const nativePageObserver = createCurrentPageDiagnosticObserver(figma,event=>{if(event)v3Port?.observeChange(event);else{v3Revision++;v3Port?.invalidate();}invalidateNativeDiagnostic();});
@@ -92,6 +99,10 @@ const auditReportBridge=createAuditReportBridge({post,read:(id:string)=>{
   return lastAudit;
 }});
 function statisticsUserName():string|null {try{return figma.currentUser?.name||null;}catch(_){return null;}}
+function hasPersonalGenerationAccess(): boolean {
+  try { return figma.currentUser?.id === '1096330610570928879'; }
+  catch { return false; }
+}
 function refreshSelection() {
   documentAuditBridge.selectionChanged();
   reglyphBridge?.selectionChanged();
@@ -167,15 +178,6 @@ function checkCapture(scope: any, contract: any, captured: any,guard:()=>void=()
       && omissions.some((entry: any) => entry.targetId === boundary.targetId && entry.property === boundary.property && entry.path === boundary.path)) } : undefined;
   return withCaptureReads(guard,control=>collectAnatomy(scope, captured.snapshot.context.platform, Object.assign({}, scope.resolvedVariableModes), captureScope,
     captured.preparedSourceTopology ? Object.assign({},control,{preparedSourceTopology:captured.preparedSourceTopology}) : control));
-}
-function attachSharedArea(data:any) {
-  if (!progressBarPilot) return;
-  const report=data.audit, proof=areaNotificationProof, revision=lastAuditRevision;
-  const verify=async()=>{
-    const guard=()=>{if(busy||documentAuditBridge.isActionBusy()||contractFocusTask||areaSession!==data||lastAudit!==report||lastAuditRevision!==revision||generation!==revision||auditPageId!==figma.currentPage.id||areaNotificationProof!==proof||!proof)throw Error('SHARED_AREA_STALE');};
-    guard();await proof.finish(()=>{guard();proof.assertStable();});guard();
-  };
-  data.sharedArea=require('./shared-area-capture').createSharedAreaCapture({scan:data.scan,captures:data.captures,roots:data.roots,auditId:report.auditId,pageId:auditPageId,hash:engine.stableHash,verify});
 }
 async function runAuditRequest(message:any){
  if(activeAuditRun)throw Error('AUDIT_BUSY');
@@ -429,7 +431,6 @@ async function audit(requestId: string, options:any={}) {
     auditPageId=pageId;lastAudit=report;lastAuditRevision=current;areaSession=data;
     verifyLastArea=async(operationGuard=()=>{})=>{operationGuard();assertCurrent();for(const capture of captures){operationGuard();const check=await checkCapture(capture.subject,capture.contract,capture.captured,()=>{assertCurrent();operationGuard();});assertCurrent();if(engine.stableHash(check.anatomy)!==engine.stableHash(capture.captured.anatomy))throw Error('Результат устарел. Повторите проверку.');operationGuard();}operationGuard();const checked=await withCaptureReads(()=>{assertCurrent();operationGuard();},control=>scanArea(roots,()=>{assertCurrent();operationGuard();},undefined,control.read));assertCurrent();operationGuard();if(engine.stableHash(checked.topology)!==engine.stableHash(scan.topology))throw Error('Результат устарел. Повторите проверку.');};
     setAreaNotificationProof(scan.nodes,verifyLastArea,()=>{if(generation!==current||lastAudit!==report||figma.currentPage.id!==pageId)throw Error('NATIVE_CONTEXT_CHANGED');});
-    endStage = time('shared-area-snapshot');attachSharedArea(data);endStage();
     endStage = time('focus-targets');
     const focus=buildContractFocus(components,captures,pageId,auditId);contractFocusRegistry=focus.registry;
     endStage();
@@ -501,20 +502,14 @@ function beginScopedRecheck(plan:any,requestId:string){
   // The commit changes the report identity; retain the same revision guard for future focus.
   verifyLastArea=async(g=()=>{})=>{g();if(generation!==revision||figma.currentPage.id!==pageId||lastAudit!==data.audit)throw Error('NATIVE_RESULT_STALE');for(const c of data.captures){const check=await checkCapture(c.subject,c.contract,c.captured,g);g();if(generation!==revision||engine.stableHash(check.anatomy)!==engine.stableHash(c.captured.anatomy))throw Error('NATIVE_FACTS_CHANGED');}const checked=await withCaptureReads(g,control=>scanArea(data.roots,g,undefined,control.read));g();const normalize=(rows:any[])=>rows.slice().sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b)));if(generation!==revision||engine.stableHash(normalize(checked.topology))!==engine.stableHash(normalize(data.scan.topology)))throw Error('NATIVE_FACTS_CHANGED');};
   setAreaNotificationProof(data.scan.nodes,verifyLastArea,()=>{if(generation!==revision||lastAudit!==data.audit||figma.currentPage.id!==pageId)throw Error('NATIVE_CONTEXT_CHANGED');});
-  attachSharedArea(data);
   return auditDelivery({audit:data.audit,rules:data.rules,displayMetadata:data.displayMetadata,focusTargets:data.focusTargets,staleScopeIds:data.staleScopeIds});
  },fail:()=>{if(generation===revision)invalidateArea();for(const [id,p]of pending)if(id.startsWith(requestId+':')){clearTimeout(p.timer);pending.delete(id);p.reject(Error('Перепроверка остановлена.'));}}};
 }
 figma.skipInvisibleInstanceChildren = false;
-declare const __APOLLO_PROGRESSBAR_PILOT__: boolean;
-const progressBarPilot = typeof __APOLLO_PROGRESSBAR_PILOT__ !== 'undefined' && __APOLLO_PROGRESSBAR_PILOT__
-  ? require('./design-check/progressbar-capture').createProgressBarCapture({ api: figma, hash: engine.stableHash, post, isBusy: () => busy || documentAuditBridge.isActionBusy(),
-    readShared:(root:SceneNode)=>{const shared=areaSession?.sharedArea;if(!shared||shared.root!==root)return null;if(lastAuditRevision!==generation||shared.pageId!==figma.currentPage.id)throw Error('SHARED_AREA_STALE');return shared;} }) : null;
-progressBarPilot?.start();
 figma.showUI(__html__, { width: 800, height: 860, themeColors: true });
 const releaseHostYield = setHostYieldTransport((ticket:string) => post({type:'audit-host-yield',ticket}));
 figma.on('selectionchange', refreshSelection);
-bindAreaPage();figma.on('currentpagechange',()=>{landingCanvas?.pageChanged();invalidateArea();bindAreaPage();refreshSelection();});figma.on('close',()=>{v3Port?.close();releaseHostYield();landingCanvas?.close();if(areaPage&&typeof areaPage.off==='function')areaPage.off('nodechange',observeArea);});
+bindAreaPage();figma.on('currentpagechange',()=>{landingCanvas?.pageChanged();invalidateArea();bindAreaPage();refreshSelection();});figma.on('close',()=>{editorialMvp?.close();v3Port?.close();releaseHostYield();landingCanvas?.close();if(areaPage&&typeof areaPage.off==='function')areaPage.off('nodechange',observeArea);});
 async function focusAuditFinding(message:any){
   const report=lastAudit,revision=lastAuditRevision;
   const reply=(success:boolean,text='',nodeId?:string)=>post({type:'audit-focus-result',requestId:message.requestId,auditId:message.auditId,targetId:message.targetId,success,message:text,nodeId});
@@ -537,13 +532,32 @@ function assertFocusObservation(report:any,revision:number|null){
 nativePageObserver.start();
 documentAuditBridge.start();
 figma.ui.onmessage = async (message: any) => {
+ if (message?.type === 'apollo-resource-close') {
+  if (Object.keys(message).length === 1) figma.closePlugin();
+  return;
+ }
+ if (message?.type === 'apollo-resource-request') {
+  if (Object.keys(message).sort().join(',') !== 'buildId,requestId,type' || typeof message.requestId !== 'string'
+   || !/^[a-zA-Z0-9._-]{1,100}$/.test(message.requestId) || typeof message.buildId !== 'string' || !/^[a-f0-9]{64}$/.test(message.buildId)) return;
+  const reply = {type:'apollo-resource-result', requestId:message.requestId, buildId:__APOLLO_NATIVE_BUILD_INPUTS_SHA__};
+  if (message.buildId !== __APOLLO_NATIVE_BUILD_INPUTS_SHA__) { post(reply); return; }
+  // Data replies use this same handler: release the host callback before waiting.
+  void Promise.resolve().then(() => v3Port?.preloadIndex((stage:string, sequence:number) => {
+   post(Object.assign({}, reply, {type:'apollo-resource-progress', stage, sequence}));
+  })).then(() => post(reply), error => {
+   const code = (error as Error).message;
+   post(Object.assign(reply, {error:/^AUDIT_[A-Z_]{1,80}$/.test(code) ? code : 'AUDIT_ATHENA_INDEX_UNAVAILABLE'}));
+  });
+  return;
+ }
+ const editorialRequest = editorialMvp?.accept(message);
+ if (editorialRequest) { await editorialRequest; return; }
  if(message?.type==='audit-host-yield-done'){
   if(Object.keys(message).sort().join(',')==='ticket,type' && typeof message.ticket==='string' && message.ticket.length>0 && message.ticket.length<=150) completeHostYield(message.ticket);
   return;
  }
   if (v3Port?.accept(message)) return;
   if (landingCanvas.accept(message)) return;
-  if (progressBarPilot?.accept(message)) return;
   if (catalogPort.accept(message) || contractDataBridge.accept(message) || auditReportBridge.accept(message)) return;
   if (productStatisticsBridge.accept(message) || auditStatisticsBridge.accept(message) || tokenJournalBridge.accept(message)) return;
   if (reglyphBridge.accept(message)) return;
@@ -572,7 +586,12 @@ figma.ui.onmessage = async (message: any) => {
       if (message.error) request.reject(Object.assign(new Error(message.error),{code:message.code})); else request.resolve(message.data);
       return;
     }
-    if (message.type === 'ready') { refreshSelection(); setTimeout(()=>v3Port?.preloadIndex(),0); return; }
+    if (message.type === 'ready') {
+      post({ type: 'generation-access', available: hasPersonalGenerationAccess() });
+      refreshSelection();
+      setTimeout(() => { void v3Port?.preloadIndex().catch(() => {}); }, 0);
+      return;
+    }
     if (message.type === 'use-proxy') {
       if (busy) throw new Error('Дождитесь завершения проверки.');
        localMode = false; localContracts.clear(); generation++; lastAudit = null; focusNodes.clear();

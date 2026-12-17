@@ -7,6 +7,7 @@ function dataRequest(message){
  const keys=['type','schemaVersion','requestId','ownerRequestId','operation'];
  return message?.schemaVersion===VERSION&&id(message.requestId)&&id(message.ownerRequestId)&&message.type==='v3-audit-data-request'&&
   (['manifest','compact-index','liquid-glass-migration'].includes(message.operation)?exact(message,keys):
+   message.operation==='sha256'?exact(message,keys.concat('text'))&&typeof message.text==='string'&&message.text.length<=32*1024*1024:
    // Audits send their captured index ID. A standalone replacement has its own catalog.
    message.operation==='legacy-components'?exact(message,keys.concat('dataId'))&&(message.dataId===null||hash(message.dataId)):
    message.operation==='asset'&&exact(message,keys.concat('dataId','fileId'))&&hash(message.dataId)&&hash(message.fileId));

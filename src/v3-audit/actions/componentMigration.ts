@@ -7,6 +7,9 @@ import { variantPropertiesEqual } from '../utils/variantProperties';
 const coveredOverrides = new Set(['boundVariables', 'characters', 'componentProperties', 'mainComponent', 'visible']);
 const slotFields = ['fills', 'strokes', 'effects', 'opacity', 'width', 'height', 'x', 'y', 'rotation'];
 const rootFields = ['layoutSizingHorizontal', 'layoutSizingVertical', 'layoutPositioning', 'scaleFactor', 'rotation'];
+const addonNames = new Set(['LeftAddon', 'RightAddon', 'LeftAddons', 'RightAddons']);
+const textAxes = ['fontName','fontSize','textStyleId','fills','fillStyleId','letterSpacing',
+  'lineHeight','textCase','textDecoration','hyperlink'] as const;
 
 type Property = ComponentProperties[string];
 type SwapKeys = {
@@ -15,6 +18,7 @@ type SwapKeys = {
 };
 type Snapshot = {
   id: string;
+  parentId: string | null;
   name: string;
   type: SceneNode['type'];
   visible: boolean;
@@ -43,17 +47,88 @@ function children(node: SceneNode): readonly SceneNode[] {
   return 'children' in node ? node.children : [];
 }
 
+function swapDescendantIds(...trees: SwapTree[]): Set<string> {
+  const ids = new Set<string>();
+  const pending = trees.flatMap(tree => tree.children ?? []);
+  while (pending.length) {
+    const child = pending.pop()!;
+    ids.add(child.id);
+    for (const descendant of child.children ?? []) pending.push(descendant);
+  }
+  return ids;
+}
+
 function fieldValue(node: SceneNode, field: string): string {
   try {
     if (field === 'styledTextSegments' && node.type === 'TEXT') {
-      return JSON.stringify(node.getStyledTextSegments(['fontName', 'fontSize', 'textStyleId',
-        'fills', 'fillStyleId', 'letterSpacing', 'lineHeight', 'textCase', 'textDecoration', 'hyperlink']));
+      return JSON.stringify(node.getStyledTextSegments([...textAxes]));
     }
     const value = (node as unknown as Record<string, unknown>)[field];
     if (typeof value === 'symbol' || typeof value === 'function') throw Error('UNREADABLE_COMPONENT_OVERRIDE');
     return JSON.stringify(value) ?? '';
   } catch {
     throw new ComponentMigrationError('unreadable-override', node.id, [field], 'read-layer-property');
+  }
+}
+
+// A font edit can split a single inherited fill across several text ranges.
+// The aggregate textRangeFills has no offsets, so compare each axis at every boundary.
+function checkTextRanges(node: TextNode, state: Snapshot, original: string, base: SceneNode | null, core?: SceneNode) {
+  type Segment = {start: number; end: number; [axis: string]: unknown};
+  const fail = (axis: string): never => {
+    throw new ComponentMigrationError('readback-mismatch',node.id,['styledTextSegments',axis],'verify-text-ranges');
+  };
+  const ranges = (raw: string, length: number): Segment[] => {
+    const list: Segment[] = JSON.parse(raw);
+    let offset = 0;
+    for (const item of list) {
+      if (item.start !== offset || !Number.isSafeInteger(item.end) || item.end <= offset) fail('characters');
+      offset = item.end;
+    }
+    if (offset !== length) fail('characters');
+    return list;
+  };
+  if (node.characters !== state.text) fail('characters');
+  const length = node.characters.length;
+  const before = ranges(original,length), live = ranges(fieldValue(node,'styledTextSegments'),length);
+  function verifyAliases(list: Segment[], raw?: string) {
+    if (!raw) return;
+    const used = new Set<string>();
+    for (const range of list) {
+      if (!Array.isArray(range.fills)) fail('fills');
+      for (const paint of range.fills as Paint[]) {
+        if (paint.type === 'SOLID' && paint.boundVariables?.color) used.add(paint.boundVariables.color.id);
+        if ('gradientStops' in paint) for (const stop of paint.gradientStops) {
+          if (stop.boundVariables?.color) used.add(stop.boundVariables.color.id);
+        }
+      }
+    }
+    const aliases = JSON.parse(raw);
+    if (!Array.isArray(aliases) || aliases.some(alias => !used.has(alias.id))) fail('textRangeFills');
+  }
+  verifyAliases(before,state.bindings.get('textRangeFills'));
+  verifyAliases(live,readBindings(node).get('textRangeFills'));
+  function defaults(layer?: SceneNode | null) {
+    if (layer?.type !== 'TEXT' || !layer.characters.length) return [];
+    const list = ranges(fieldValue(layer,'styledTextSegments'),layer.characters.length);
+    if (layer.characters.length === length || list.length === 1) return list;
+    return [];
+  }
+  const from = defaults(base), to = defaults(core);
+  const sets = [before,live,from,to];
+  const boundaries = new Set(sets.flatMap(list => list.map(item => item.start)));
+  const cursors = sets.map(() => 0);
+  for (const offset of [...boundaries].sort((a,b) => a-b)) {
+    const [old,actual,source,target] = sets.map((list,i) => {
+      while (cursors[i]+1 < list.length && list[cursors[i]].end <= offset) cursors[i]++;
+      return list[cursors[i]];
+    });
+    for (const axis of textAxes) {
+      const value = JSON.stringify(old[axis]);
+      const inherited = source && target && (!state.overriddenFields.has(axis) || before.length > 1) &&
+        value === JSON.stringify(source[axis]);
+      if (JSON.stringify(actual[axis]) !== (inherited ? JSON.stringify(target[axis]) : value)) fail(axis);
+    }
   }
 }
 
@@ -249,14 +324,87 @@ async function portableVariantValue(node: InstanceNode, key: string, value: Prop
 }
 
 function hasPortableOverride(state: Snapshot): boolean {
-  return state.overriddenFields.size > 0 || state.children.some(hasPortableOverride);
+  return state.overriddenFields.size > 0 || state.bindings.has('textRangeFills') || state.children.some(hasPortableOverride);
+}
+
+// Register only the affected fields while walking the new tree. A later write
+// (especially resize) can undo a successful setProperties on an earlier layer.
+type FinalChecks = { reads: Array<() => Promise<void>>; verify: Array<() => void> };
+
+async function transferCustomAddon(
+  node: SceneNode, state: Snapshot, index: number, baseline: SceneNode | null, destination: SceneNode,
+  migration: ComponentMigration, guard: () => void, keys: SwapKeys, checks: FinalChecks,
+): Promise<boolean> {
+  const numbered = state.name.endsWith('Addons');
+  const count = numbered ? 2 : 1;
+  if (node.type !== 'FRAME' || baseline?.type !== 'FRAME' || destination.type !== 'FRAME' ||
+      node.children.length !== count || state.children.length !== count ||
+      baseline.children.length !== count || destination.children.length !== count) return false;
+  const original = state.children[index], before = baseline.children[index];
+  const after = destination.children[index], live = node.children[index];
+  if (!original.main || migration.nested.has(original.main.key) || before.type !== 'INSTANCE' ||
+      after.type !== 'INSTANCE' || live.type !== 'INSTANCE' ||
+      before.name !== after.name ||
+      (original.name === before.name && !original.overriddenFields.has('mainComponent'))) return false;
+  if (numbered) {
+    // Input instances can both be named "Addon" after customization. Match
+    // the two published roles and their instance paths, never position alone.
+    const baseName = state.name.slice(0, -1);
+    const roles = [baseName + '1', baseName + '2'];
+    function aligned(layers: readonly { id: string; name: string }[], defaults: readonly SceneNode[]) {
+      if (!roles.every(role => defaults.some(slot => slot.name === role))) return false;
+      return defaults.every((slot, i) => {
+        const layer = layers[i], other = defaults[1 - i];
+        if (slot.type !== 'INSTANCE' || layer.id.endsWith(';' + other.id)) return false;
+        if (roles.includes(layer.name)) return layer.name === slot.name;
+        return layer.id.endsWith(';' + slot.id) ||
+          (migrationRole(layer.name) === 'Addon' && layers[1 - i].name === other.name);
+      });
+    }
+    if (!aligned(state.children, baseline.children) || !aligned(node.children, destination.children)) {
+      throw new ComponentMigrationError('unmatched-override', node.id, ['children'], 'verify-addon-slot');
+    }
+  } else if (before.name !== state.name) return false;
+
+  // Match the published placeholder before trusting the user-selected asset's name.
+  const [sourceDefault, targetDefault, current] = await Promise.all([readMain(before), readMain(after), readMain(live)]);
+  guard();
+  if (!sourceDefault || !sameMain(sourceDefault, targetDefault)) {
+    if (numbered) throw new ComponentMigrationError('unmatched-override', live.id, ['mainComponent'], 'verify-addon-slot');
+    return false;
+  }
+  if (sameMain(sourceDefault, original.main)) return false;
+  if (!sameMain(current, original.main)) {
+    if (!sameMain(current, targetDefault)) throw new ComponentMigrationError('unmatched-override', live.id, ['mainComponent'], 'verify-addon-slot');
+    const originalMain = original.main;
+    writeOverride(live, ['mainComponent'], 'swap-addon-component', () => live.swapComponent(originalMain));
+  }
+  if (original.overriddenFields.has('name') && live.name !== original.name) {
+    writeOverride(live, ['name'], 'set-name', () => { live.name = original.name; });
+  }
+  await restore(live, original, guard, keys, true, true);
+  await restoreBindings(live, original, undefined, guard);
+  checks.reads.push(async () => {
+    const confirmed = await capture(live, original);
+    guard();
+    checkSnapshot(original, confirmed, original.main ?? undefined, undefined, keys);
+  });
+  checks.verify.push(() => {
+    if (node.children.length !== count || node.children[index].id !== live.id) {
+      throw new ComponentMigrationError('unmatched-override', node.id, ['children'], 'verify-addon-slot');
+    }
+  });
+  return true;
 }
 
 async function transferBundledOverrides(
   node: SceneNode, state: Snapshot, baseline: SceneNode | null, migration: ComponentMigration,
-  guard: () => void, keys: SwapKeys, root = false,
+  guard: () => void, keys: SwapKeys, checks: FinalChecks, root = false, destination?: SceneNode,
 ): Promise<void> {
   guard();
+  function mismatch(field: string): never {
+    throw new ComponentMigrationError('readback-mismatch', node.id, [field], 'verify-portable-override');
+  }
   if (node.type === 'INSTANCE' && state.main) {
     const mapped = !root ? migration.nested.get(state.main.key) : undefined;
     if (mapped && baseline?.type === 'INSTANCE') {
@@ -271,11 +419,14 @@ async function transferBundledOverrides(
           guard();
           if (destination.key !== mapped) throw new ComponentMigrationError('target-mismatch', node.id, ['mainComponent'], 'import-nested');
           writeOverride(node, ['mainComponent'], 'swap-nested-component', () => node.swapComponent(destination));
-          if (!sameMain(await readMain(node), destination)) throw new ComponentMigrationError('nested-readback-mismatch', node.id, ['mainComponent'], 'read-nested');
         }
+        checks.reads.push(async () => {
+          if ((await readMain(node))?.key !== mapped) mismatch('mainComponent');
+        });
       }
     }
     const variants = Object.create(null) as Record<string, string | boolean>;
+    const expectedVariants = new Map<string,string | boolean>();
     const properties = Object.create(null) as ComponentProperties;
     const overrides = propertyOverrides(state, baseline, root);
     const iconType = state.properties?.Type;
@@ -291,6 +442,7 @@ async function transferBundledOverrides(
       const actual = matchProperty(key, value, node.componentProperties, node.id);
       const desired = await portableVariantValue(node, actual, value);
       guard();
+      expectedVariants.set(actual, desired);
       if (desired !== node.componentProperties[actual].value) variants[actual] = desired;
     }
     if (Object.keys(variants).length) writeOverride(node, ['componentProperties'], 'set-nested-variants', () => node.setProperties(variants));
@@ -309,37 +461,69 @@ async function transferBundledOverrides(
       }
       if (propertyDifference(value, actual, keys)) throw new ComponentMigrationError('readback-mismatch', node.id, ['componentProperties'], 'read-portable-properties');
     }
+    if (savedProperties.length || expectedVariants.size) checks.verify.push(() => {
+      const current = node.componentProperties;
+      for (const [key, value] of expectedVariants) if (current[key]?.value !== value) mismatch('componentProperties');
+      for (const [key, value] of savedProperties) {
+        if (propertyDifference(value, current[matchProperty(key, value, current, node.id)], keys)) mismatch('componentProperties');
+      }
+    });
   }
   if (node.type === 'TEXT' && state.text !== null &&
-      (state.overriddenFields.has('characters') || (baseline?.type === 'TEXT' && state.text !== baseline.characters)) &&
-      node.characters !== state.text) {
-    const fonts = node.fontName === figma.mixed ? node.getRangeAllFontNames(0, node.characters.length) : [node.fontName];
-    await Promise.all(fonts.map(font => figma.loadFontAsync(font)));
-    guard();
-    const text = state.text;
-    writeOverride(node, ['characters'], 'set-characters', () => { node.characters = text; });
-    if (node.characters !== text) throw new ComponentMigrationError('readback-mismatch', node.id, ['characters'], 'read-portable-text');
+      (state.overriddenFields.has('characters') || (baseline?.type === 'TEXT' && state.text !== baseline.characters))) {
+    checks.verify.push(() => { if (node.characters !== state.text) mismatch('characters'); });
+    if (node.characters !== state.text) {
+      const fonts = node.fontName === figma.mixed ? node.getRangeAllFontNames(0, node.characters.length) : [node.fontName];
+      await Promise.all(fonts.map(font => figma.loadFontAsync(font)));
+      guard();
+      const text = state.text;
+      writeOverride(node, ['characters'], 'set-characters', () => { node.characters = text; });
+      if (node.characters !== text) throw new ComponentMigrationError('readback-mismatch', node.id, ['characters'], 'read-portable-text');
+    }
   }
-  if ((state.overriddenFields.has('visible') || (baseline && state.visible !== baseline.visible)) && node.visible !== state.visible) {
-    writeOverride(node, ['visible'], 'set-visibility', () => { node.visible = state.visible; });
+  if (root || state.overriddenFields.has('visible') || (baseline && state.visible !== baseline.visible)) {
+    if (node.visible !== state.visible) writeOverride(node, ['visible'], 'set-visibility', () => { node.visible = state.visible; });
+    checks.verify.push(() => { if (node.visible !== state.visible) mismatch('visible'); });
   }
-  if (node.type === 'TEXT') await restoreTextStyle(node, state, guard);
+  if (!root && state.extra.length) checks.verify.push(() => {
+    for (const [field, expected] of state.extra) {
+      if (field !== 'styledTextSegments' && fieldValue(node,field) !== expected) mismatch(field);
+    }
+  });
+  const ranges = state.extra.find(([field]) => field === 'styledTextSegments')?.[1];
+  if (node.type === 'TEXT') {
+    await restoreTextStyle(node, state, guard);
+    if (ranges) checks.verify.push(() => checkTextRanges(node, state, ranges, baseline, destination));
+  }
   const oldBindings = baseline ? readBindings(baseline) : new Map<string, string>();
   const fields = bindingFields(state.bindings, oldBindings);
   let bindings = fields.length ? readBindings(node) : oldBindings;
   for (const field of fields) {
+    // Mixed ranges own their paints. A layer-wide fill write would overwrite the user's span.
+    if (ranges && node.type === 'TEXT' && (field === 'textRangeFills' ||
+        field === 'fills' && state.bindings.has('textRangeFills'))) continue;
     const expected = state.bindings.get(field), current = bindings.get(field);
-    if (expected === current || (!(baseline && expected !== oldBindings.get(field)) && !state.overriddenFields.has(field))) continue;
+    if (!(baseline && expected !== oldBindings.get(field)) && !state.overriddenFields.has(field)) continue;
+    checks.verify.push(() => { if (readBindings(node).get(field) !== expected) mismatch('boundVariables'); });
+    if (expected === current) continue;
     await restoreBinding(node, field, expected, current, guard);
     bindings = readBindings(node);
     if (bindings.get(field) !== expected) throw new ComponentMigrationError('readback-mismatch', node.id, ['boundVariables', field], 'read-portable-binding');
   }
   for (let i = 0; i < state.children.length; i++) {
     const child = state.children[i];
+    if (!root && destination && addonNames.has(state.name) &&
+        await transferCustomAddon(node, state, i, baseline, destination, migration, guard, keys, checks)) continue;
     const next = findMigrationChild(children(node), state.children, i);
     const base = baseline ? findMigrationChild(children(baseline), state.children, i) : null;
-    if (next) await transferBundledOverrides(next, child, base ?? null, migration, guard, keys);
-    else if (hasPortableOverride(child)) throw new ComponentMigrationError('unmatched-override', node.id, ['children'], 'match-portable-override');
+    if (next) {
+      const intended = destination && findMigrationChild(children(destination), state.children, i);
+      const start = checks.verify.length;
+      await transferBundledOverrides(next, child, base ?? null, migration, guard, keys, checks, false, intended);
+      if (checks.verify.length !== start || hasPortableOverride(child)) checks.verify.push(() => {
+        if (next.removed || findMigrationChild(children(node), state.children, i)?.id !== next.id) mismatch('children');
+      });
+    } else if (hasPortableOverride(child)) throw new ComponentMigrationError('unmatched-override', node.id, ['children'], 'match-portable-override');
   }
   if (root && node.type === 'INSTANCE') restoreRootLayout(node, state, guard);
 }
@@ -395,6 +579,10 @@ async function capture(
     namedOverrides.set(entry.id, new Set([...(namedOverrides.get(entry.id) ?? []), ...entry.overriddenFields]));
   }
   const slot = inSlot || node.type === 'SLOT';
+  const overriddenFields = new Set([...(namedOverrides.get(node.id) ?? []), ...(ownerFields.get(node.id) ?? [])]);
+  const bindings = readBindings(node);
+  const mixedTextAxis = (axis: typeof textAxes[number]) =>
+    axis in node && (node as unknown as Record<string,unknown>)[axis] === figma.mixed;
   let fields = expected?.extra.map(([name]) => name);
   if (!fields) {
     const rootInstance = !inherited ? instance : null;
@@ -405,11 +593,16 @@ async function capture(
         ...(fixedWidth ? ['width'] : []),
         ...(fixedHeight ? ['height'] : []),
         ...(slot ? slotFields : []),
-        ...(node.type === 'TEXT' && ownerFields.get(node.id)?.has('textStyleId') ? ['textStyleId'] : []),
+        ...(node.type === 'TEXT' && (bindings.has('textRangeFills') ||
+          textAxes.some(axis => overriddenFields.has(axis) && mixedTextAxis(axis))) ? ['styledTextSegments'] : []),
         // Figma can report computed dimensions as overrides after a text edit.
-        ...Array.from(namedOverrides.get(node.id) ?? []).filter(name => !coveredOverrides.has(name) &&
+        ...Array.from(overriddenFields).filter(name => !coveredOverrides.has(name) &&
+          name !== 'children' &&
           (!rootInstance || (name !== 'width' || fixedWidth) && (name !== 'height' || fixedHeight))),
     ])].sort();
+    if (node.type === 'TEXT' && fields.includes('styledTextSegments')) {
+      fields = fields.filter(name => !textAxes.some(axis => axis === name && mixedTextAxis(axis)));
+    }
   }
   const extra = fields.map((field): [string, string] => [field, fieldValue(node, field)]);
   const main = instance ? await readMain(instance) : null;
@@ -420,10 +613,10 @@ async function capture(
     catch { throw new ComponentMigrationError('property-read-failed', node.id, ['componentProperties'], 'read-component-properties'); }
   }
   return {
-    id: node.id, name: node.name, type: node.type, visible: node.visible,
+    id: node.id, parentId: node.parent?.id ?? null, name: node.name, type: node.type, visible: node.visible,
     text: node.type === 'TEXT' ? node.characters : null,
-    main, properties, bindings: readBindings(node), extra,
-    overriddenFields: new Set([...(namedOverrides.get(node.id) ?? []), ...(ownerFields.get(node.id) ?? [])]),
+    main, properties, bindings, extra,
+    overriddenFields,
     children: await Promise.all(children(node).map((child, i) => capture(child, expected?.children[i], namedOverrides, slot, ownerFields))),
   };
 }
@@ -474,8 +667,16 @@ function swapKeys(guard: () => void): SwapKeys {
   };
 }
 
-function checkSnapshot(source: Snapshot, target: Snapshot, expectedRoot?: ComponentNode, bindings?: BindingPlan, keys?: SwapKeys): void {
+function checkSnapshot(source: Snapshot, target: Snapshot, expectedRoot?: ComponentNode, bindings?: BindingPlan, keys?: SwapKeys, exact = !expectedRoot): void {
   const fields: string[] = [];
+  if (exact) {
+    if (source.id !== target.id || source.parentId !== target.parentId) fields.push('parent');
+    if (source.overriddenFields.size !== target.overriddenFields.size ||
+        [...source.overriddenFields].some(field => !target.overriddenFields.has(field))) fields.push('overrides');
+    const current = target.properties ?? {};
+    if (Object.keys(source.properties ?? {}).length !== Object.keys(current).length ||
+        Object.keys(source.properties ?? {}).some(key => !(key in current))) fields.push('componentProperties');
+  }
   if (source.type !== target.type) fields.push('type');
   if (!expectedRoot && source.name !== target.name) fields.push('name');
   if (source.visible !== target.visible) fields.push('visible');
@@ -502,7 +703,7 @@ function checkSnapshot(source: Snapshot, target: Snapshot, expectedRoot?: Compon
   if (properties.length) fields.push('componentProperties');
   if (source.children.length !== target.children.length) fields.push('children');
   if (fields.length) throw new ComponentMigrationError('readback-mismatch', target.id, fields, 'snapshot-readback', properties);
-  source.children.forEach((child, i) => checkSnapshot(child, target.children[i], undefined, bindings?.children[i], keys));
+  source.children.forEach((child, i) => checkSnapshot(child, target.children[i], undefined, bindings?.children[i], keys, exact));
 }
 
 async function restoreTextStyle(node: TextNode, state: Snapshot, guard: () => void): Promise<void> {
@@ -596,7 +797,7 @@ async function restoreProperties(node: InstanceNode, expected: ComponentProperti
   return diagnostics;
 }
 
-async function restore(node: SceneNode, state: Snapshot, guard: () => void, keys: SwapKeys, root = false): Promise<void> {
+async function restore(node: SceneNode, state: Snapshot, guard: () => void, keys: SwapKeys, root = false, exactAsset = false): Promise<void> {
   guard();
   if (node.type !== state.type || (!root && node.type !== 'INSTANCE' && node.name !== state.name)) {
     throw new ComponentMigrationError('unmatched-layer', node.id, [node.type!==state.type?'type':'name'], 'match-layer');
@@ -609,7 +810,8 @@ async function restore(node: SceneNode, state: Snapshot, guard: () => void, keys
       if (!sameMain(current, main)) writeOverride(node, ['mainComponent'], 'swap-nested-component', () => node.swapComponent(main));
       if (node.name !== state.name) writeOverride(node, ['name'], 'set-name', () => { node.name = state.name; });
     }
-    await restoreProperties(node, state.properties, guard, keys);
+    // Nested swaps restore variant values that the parent can expose as read-only properties.
+    await restoreProperties(node, exactAsset ? portableProperties(state.properties, null)! : state.properties, guard, keys);
   }
   if (node.visible !== state.visible) writeOverride(node, ['visible'], 'set-visibility', () => { node.visible = state.visible; });
   if (node.type === 'TEXT' && state.text !== null && node.characters !== state.text) {
@@ -624,7 +826,7 @@ async function restore(node: SceneNode, state: Snapshot, guard: () => void, keys
   if (node.type === 'TEXT') await restoreTextStyle(node, state, guard);
   const currentChildren = children(node);
   if (currentChildren.length !== state.children.length) throw new ComponentMigrationError('unmatched-children', node.id, ['children'], 'match-children');
-  for (let i = 0; i < currentChildren.length; i++) await restore(currentChildren[i], state.children[i], guard, keys);
+  for (let i = 0; i < currentChildren.length; i++) await restore(currentChildren[i], state.children[i], guard, keys, false, exactAsset);
   if (root && node.type === 'INSTANCE') restoreRootLayout(node, state, guard);
 }
 
@@ -677,29 +879,30 @@ async function restoreBinding(node: SceneNode, field: string, expected: string |
 }
 
 async function restoreBindings(
-  node: SceneNode, state: Snapshot, plan: BindingPlan, guard: () => void,
-  record: (nodeId: string, fields: string[], outcome: string) => void,
+  node: SceneNode, state: Snapshot, plan: BindingPlan | undefined, guard: () => void,
+  record?: (nodeId: string, fields: string[], outcome: string) => void,
 ): Promise<void> {
   guard();
   let observed = readBindings(node);
-  for (const field of bindingFields(state.bindings, plan.expected, observed)) {
-    const expected = plan.expected.get(field);
+  const expectedBindings = plan?.expected ?? state.bindings;
+  for (const field of bindingFields(state.bindings, expectedBindings, observed)) {
+    const expected = expectedBindings.get(field);
     const actual = observed.get(field);
     if (actual === expected) {
-      if (expected !== state.bindings.get(field)) record(node.id, [field], 'core-default');
+      if (expected !== state.bindings.get(field)) record?.(node.id, [field], 'core-default');
       continue;
     }
-    if (!plan.comparable) {
-      record(node.id, [field], 'unmatched-default');
+    if (plan && !plan.comparable) {
+      record?.(node.id, [field], 'unmatched-default');
       continue; // The final check still requires identical bindings here.
     }
-    record(node.id, [field], plan.inherited.has(field) ? 'restore-core-default' : 'restore-manual-binding');
+    record?.(node.id, [field], plan?.inherited.has(field) ? 'restore-core-default' : 'restore-manual-binding');
     await restoreBinding(node, field, expected, actual, guard);
     observed = readBindings(node);
   }
   const currentChildren = children(node);
   for (let i = 0; i < state.children.length; i++) {
-    await restoreBindings(currentChildren[i], state.children[i], plan.children[i], guard, record);
+    await restoreBindings(currentChildren[i], state.children[i], plan?.children[i], guard, record);
   }
 }
 
@@ -762,6 +965,17 @@ export async function migrateComponent(
   const guard = () => mutation?.assertCurrent();
   const failure = (message: string): Result => ({ ok: false, message });
   const nodeId = node.id;
+  const pageId = figma.currentPage?.id;
+  const parentId = node.parent?.id;
+  const positionOf = (node: InstanceNode) => JSON.stringify([node.x, node.y, node.layoutAlign, node.layoutGrow, node.minWidth, node.maxWidth, node.minHeight, node.maxHeight]);
+  const originalPosition = positionOf(node);
+  const sameContext = () => !node.removed && node.parent?.id === parentId && figma.currentPage?.id === pageId;
+  function checkOriginal(restored: InstanceNode) {
+    if (restored.removed || restored.parent?.id !== parentId || figma.currentPage?.id !== pageId ||
+        positionOf(restored) !== originalPosition) {
+      throw new ComponentMigrationError('source-changed',nodeId,['parent','x','y'],'verify-source-context');
+    }
+  }
   function traceSelection(stage: string, selection: Selection | null, outcome?: string) {
     mutation?.recordComponentSwapCheck?.('component-swap-selection', {
       stage, nodeId, pageId: selection?.pageId, nodeIds: selection?.ids, total: selection?.ids.length,
@@ -808,9 +1022,10 @@ export async function migrateComponent(
       return failure('Не удалось прочитать настройки исходного компонента или загрузить вариант Core.');
     }
     advance('verify-target');
+    let targetAxes: Record<string,string>;
     let targetMatches: boolean;
     try {
-      const targetVariant = migration.expectedVariant ? target.variantProperties : null;
+      targetAxes = Object.assign({}, target.variantProperties);
       const publishedSource = migration.publishedSourceKey;
       targetMatches = target.key === targetKey && (migration.bundled
         ? (source.key === migration.sourceFamilyKey || belongsTo(source, migration.sourceFamilyKey) ||
@@ -818,8 +1033,7 @@ export async function migrateComponent(
           (target.key === migration.targetFamilyKey || belongsTo(target, migration.targetFamilyKey))
         : belongsTo(source, migration.sourceFamilyKey) && variantMatches(source, target) &&
           (target.parent?.type !== 'COMPONENT_SET' || belongsTo(target, migration.targetFamilyKey))) &&
-        (!migration.expectedVariant || Object.entries(migration.expectedVariant)
-          .every(([axis, value]) => targetVariant?.[axis] === value));
+        (!migration.expectedVariant || variantPropertiesEqual(migration.expectedVariant,targetAxes));
     } catch (error) { blocked(error); throw error; }
     if (!targetMatches) {
       blocked(new ComponentMigrationError('target-mismatch',nodeId,['mainComponent'],'verify-target'));
@@ -833,6 +1047,7 @@ export async function migrateComponent(
     let beforeSwap: Snapshot;
     try {
       beforeSwap = await capture(node, original);
+      checkOriginal(node);
       checkSnapshot(original, beforeSwap);
     } catch (error) {
       blocked(error,'capture-source');
@@ -866,6 +1081,7 @@ export async function migrateComponent(
     try {
       // Only the legacy planner can yield between the fresh source capture and the write.
       if (plan) checkSnapshot(beforeSwap, await capture(node, beforeSwap));
+      checkOriginal(node);
       guard();
     } catch (error) { blocked(error,'source-guard'); throw error; }
     advance('prepare-undo');
@@ -875,17 +1091,12 @@ export async function migrateComponent(
     catch(error) { blocked(error,'before-write'); throw error; }
     let swapped = false;
     const keys = swapKeys(guard);
+    const checks: FinalChecks = { reads: [], verify: [] };
     advance('swap-component');
-    function verifiedState(result: SwapTree, targetKey: string, restored?: true): VerifiedComponentSwap | undefined {
+    function verifiedState(result: SwapTree, targetKey: string, restored?: true,
+      beforeUndoDescendantIds?: ReadonlySet<string>): VerifiedComponentSwap | undefined {
       if (!mutation?.recordComponentSwap) return;
-      const descendantIds = new Set<string>();
-      const pending: SwapTree[] = [...beforeSwap.children, ...(result.children ?? [])];
-      while (pending.length) {
-        const child = pending.pop()!;
-        descendantIds.add(child.id);
-        for (const descendant of child.children ?? []) pending.push(descendant);
-      }
-      return { rootId: nodeId, targetKey, descendantIds, restored };
+      return { rootId: nodeId, targetKey, descendantIds: swapDescendantIds(beforeSwap, result), restored, beforeUndoDescendantIds };
     }
     try {
       traceSelection('before-swap', readSelection());
@@ -899,22 +1110,31 @@ export async function migrateComponent(
           mutation?.recordComponentSwapCheck?.('component-swap-properties', {stage:'restore-overrides', nodeId, properties, outcome:'write-retried'});
         });
       } else {
-        await transferBundledOverrides(node, beforeSwap, source, migration, guard, keys, true);
+        await transferBundledOverrides(node, beforeSwap, source, migration, guard, keys, checks, true, target);
       }
       advance('verify-overrides');
       let result: SwapTree = node;
+      let confirmedMain: ComponentNode | null;
       if (plan) {
         const captured = await capture(node, original);
         guard();
         checkSnapshot(plan.snapshot, captured, target, plan.bindings, keys);
         result = captured;
+        confirmedMain = captured.main;
       } else {
-        const main = await readMain(node);
+        const [main] = await Promise.all([readMain(node), ...checks.reads.map(read => read())]);
         guard();
-        if (!sameMain(target, main) || beforeSwap.extra.some(([name, value]) => fieldValue(node, name) !== value)) {
-          throw new ComponentMigrationError('readback-mismatch', node.id, ['mainComponent','layoutSizingHorizontal','layoutSizingVertical'], 'read-portable-root');
+        if (beforeSwap.extra.some(([name, value]) => fieldValue(node, name) !== value)) {
+          throw new ComponentMigrationError('readback-mismatch', node.id, ['layoutSizingHorizontal','layoutSizingVertical'], 'read-portable-root');
         }
+        for (const verify of checks.verify) verify();
+        confirmedMain = main;
       }
+      if (confirmedMain?.key !== targetKey || !variantPropertiesEqual(targetAxes, confirmedMain.variantProperties) ||
+          (migration.bundled && targetKey !== migration.targetFamilyKey && !belongsTo(confirmedMain, migration.targetFamilyKey))) {
+        throw new ComponentMigrationError('readback-mismatch',nodeId,['mainComponent','variantProperties'],'read-target');
+      }
+      if (!sameContext()) throw new ComponentMigrationError('source-changed',nodeId,['parent'],'verify-context');
       const verified = verifiedState(result, targetKey);
       advance('commit-swap');
       figma.commitUndo();
@@ -937,6 +1157,7 @@ export async function migrateComponent(
         try {
           const current = await capture(node, original);
           if (sameMain(current.main, source)) {
+            checkOriginal(node);
             checkSnapshot(original, current);
             const verified = verifiedState(current, source.key, true);
             if (verified) mutation?.recordComponentSwap?.(verified);
@@ -954,8 +1175,16 @@ export async function migrateComponent(
       advance('rollback');
       let rollbackCallsite = 'trigger-undo';
       try {
+        if (failedStage === 'commit-swap' || !sameContext() || mutation?.canUndoComponentSwap?.() === false) {
+          return unverified({reason:'history-uncertain',nodeId,fields:[],callsite:'before-undo'});
+        }
         const beforeUndo = readSelection();
         traceSelection('before-undo', beforeUndo);
+        let beforeUndoDescendantIds: ReadonlySet<string> | undefined;
+        if (mutation?.recordComponentSwap) {
+          // This evidence is optional; a failed read must not prevent Undo.
+          try { beforeUndoDescendantIds = swapDescendantIds(node); } catch {}
+        }
         figma.triggerUndo();
         const afterUndo = readSelection();
         traceSelection('after-undo', afterUndo);
@@ -967,8 +1196,9 @@ export async function migrateComponent(
         }
         rollbackCallsite = 'verify-restored-node';
         const result = await capture(restored, original);
+        checkOriginal(restored);
         checkSnapshot(original, result);
-        const verified = verifiedState(result, source.key, true);
+        const verified = verifiedState(result, source.key, true, beforeUndoDescendantIds);
         if (verified) mutation?.recordComponentSwap?.(verified);
         finishPhase('success');
         const selectionOutcome = await restoreSelection(beforeUndo, afterUndo);

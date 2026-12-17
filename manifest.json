@@ -1,5 +1,5 @@
 {
-  "name": "Apollo (Rag ABM)",
+  "name": "Apollo (WIP)",
   "id": "1616850453760090547",
   "api": "1.0.0",
   "main": "dist/code.js",
@@ -12,13 +12,11 @@
   "networkAccess": {
     "allowedDomains": [
       "http://localhost:3001",
-      "https://ackedze.github.io/design-system_ab/JSONS/apollo/indexes/athena-audit.json",
-      "https://ackedze.github.io/design-system_ab/JSONS/apollo/indexes/liquid-glass-registry.json",
+      "https://dwjnndpxzqizrcwpasrs.supabase.co/storage/v1/object/public/apollo-knowledge/audit/",
       "https://dwjnndpxzqizrcwpasrs.supabase.co/functions/v1/apollo-telemetry",
-      "https://dev.alfa-hub.ru",
       "https://alfa-hub.ru"
     ],
-    "reasoning": "Use Apollo Proxy for data and AI features. Download the public Athena index and Liquid Glass registry from the design-system repository if unavailable in Proxy. Send Apollo product telemetry to the configured endpoint."
+    "reasoning": "Use Apollo Proxy for data and AI features. Download the public Athena index and Liquid Glass registry as a verified gzip pair from Supabase Storage if unavailable in Proxy. Send Apollo product telemetry to the configured endpoint."
   },
   "permissions": [
     "currentuser"

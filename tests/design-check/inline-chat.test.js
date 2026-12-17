@@ -5,6 +5,7 @@ test('rail navigation leaves inline chat without cancelling its pending reply or
   const controller = createDesignCheckController({ dialogue: { cancelScope: 'client-only', send: input => {
     signal = input.signal; return new Promise(resolve => { finish = resolve; });
   } } });
+  controller.setGenerationAvailable(true);
   controller.setMode('generation'); controller.openChat();
   const pending = controller.sendChat('Synthetic rail navigation question');
   controller.setMode('check');

@@ -151,6 +151,63 @@ function swapFixture(t, lostProperty) {
 }
 
 const splitPublishedRoutes = routes.filter(route => route.publishedSourceKey);
+for (const mode of ['retained','reset','ambiguous','foreign']) {
+  test('Desktop Button preserves a customized icon through its published addon slot: ' + mode, async t => {
+    const { node, source, target } = swapFixture(t, false);
+    const placeholder = { id:'3:1', type:'COMPONENT', key:'addon-default' };
+    const iconView = { id:'3:2', type:'COMPONENT', key:'icon-view' };
+    const glyph = { id:'3:3', type:'COMPONENT', key:'default-glyph' };
+    const emoji = { id:'3:4', type:'COMPONENT', key:'custom-emoji' };
+    const foreign = { id:'3:5', type:'COMPONENT', key:'foreign-addon' };
+    let addonWrites = 0;
+    function instance(id, name, main, content = glyph) {
+      let current = main;
+      const layer = {
+        id, name, type:'INSTANCE', visible:true, overrides:[],
+        getMainComponentAsync:async () => current,
+        swapComponent(next) {
+          if (this === liveAddon) addonWrites++;
+          current = next;
+          this.children = next === iconView ? [instance(id+';4:1','Content',glyph)] : [];
+        },
+        get componentProperties() {
+          return current === iconView
+            ? { Type:{type:'VARIANT',value:this.children[0].componentProperties.Type.value} }
+            : { Type:{type:'VARIANT',value:current === emoji ? 'Emoji' : 'Icon'} };
+        },
+      };
+      layer.children = main === iconView ? [instance(id+';4:1','Content',content)] : [];
+      return layer;
+    }
+    const addonFrame = (id, ...children) => ({ id, name:'LeftAddon', type:'FRAME', visible:true, children });
+    source.children = [addonFrame('5:1',instance('5:2','LeftAddon',placeholder))];
+    target.children = [addonFrame('6:1',instance('6:2','LeftAddon',placeholder))];
+    if (mode==='ambiguous') target.children[0].children.push(instance('6:3','LeftAddon',placeholder));
+    const chosen = instance('I2:1;5:2','IconView',iconView,emoji);
+    node.children = [addonFrame('I2:1;5:1',chosen)];
+    node.overrides = [{id:chosen.id,overriddenFields:['mainComponent']}];
+    let liveAddon;
+    const swap = node.swapComponent.bind(node);
+    node.swapComponent = next => {
+      swap(next);
+      liveAddon = instance('I2:1;6:2','LeftAddon',mode==='retained'?iconView:mode==='foreign'?foreign:placeholder,emoji);
+      node.children = [addonFrame('I2:1;6:1',liveAddon)];
+    };
+    const result = await migrateComponent(node, source, target.key, {
+      sourceFamilyKey:source.parent.key, targetFamilyKey:target.parent.key, nested:new Map(), bundled:true,
+    });
+    const success=mode==='retained'||mode==='reset';
+    assert.equal(result.ok,success);
+    assert.equal(await node.getMainComponentAsync(),success?target:source);
+    const addon=node.children[0].children[0];
+    assert.equal(await addon.getMainComponentAsync(),iconView);
+    assert.equal(await addon.children[0].getMainComponentAsync(),emoji);
+    assert.equal(addon.componentProperties.Type.value,'Emoji');
+    assert.equal(Object.values(node.componentProperties)[0].value,'Пользовательский текст');
+    assert.equal(addonWrites,mode==='reset'?1:0);
+  });
+}
+
 test('Desktop inverted routes retain cached source parents and import the current Core sets', () => {
   assert.deepEqual(splitPublishedRoutes.map(route => [route.targetName, Object.keys(route.variants).length]), [
     ['[D] IconButton_Inverted', 40],
@@ -366,5 +423,139 @@ for (const ignoreNestedSwap of [false, true]) {
     assert.equal(await node.getMainComponentAsync(), ignoreNestedSwap ? source : target);
     assert.equal(await node.children[0].getMainComponentAsync(), ignoreNestedSwap ? legacyChoice : coreChoice);
     assert.equal(Object.values(node.componentProperties)[0].value, 'Пользовательский текст');
+  });
+}
+
+function migrationCase(t, before=[], defaults=[], live=[], core=[], lost=false) {
+  const {node, source, target} = swapFixture(t, lost);
+  const swap = node.swapComponent.bind(node);
+  node.children = before;
+  source.children = defaults;
+  target.children = core;
+  node.swapComponent = next => { swap(next); node.children = live; };
+  const migration = {sourceFamilyKey: source.parent.key, targetFamilyKey: target.parent.key, nested: new Map(), bundled: true};
+  const state = {node, source, target, figma: globalThis.figma, migration};
+  const control = {assertCurrent(){}, beforeWrite(){}, recordComponentSwapFailure(failure){ state.failure = failure; }};
+  return Object.assign(state, {control, run: () => migrateComponent(node, source, target.key, migration, control)});
+}
+const addonFrame = (id, opacity) => ({id,type:'FRAME',name:'LeftAddon',visible:true,children:[],opacity});
+for (const mode of ['keep','opacity','visibility','property','descendant','axes']) {
+  test('final bundled read after resize: '+mode, async t => {
+    const child = addonFrame('source', .43), after = addonFrame('live', .43);
+    const h = migrationCase(t,[child],[addonFrame('default',1)],[after],[addonFrame('core',1)]);
+    h.node.overrides = [{id:child.id, overriddenFields:['opacity','visible']}];
+    h.node.layoutSizingHorizontal = 'FIXED';
+    const swap = h.node.swapComponent;
+    h.node.swapComponent = next => { swap(next); h.node.width = 40; };
+    h.node.resize = width => {
+      h.node.width = width;
+      if(mode==='opacity') after.opacity = 1;
+      if(mode==='visibility') after.visible = false;
+      if(mode==='property') h.node.componentProperties['Label#2'].value = 'reset';
+      if(mode==='descendant') h.node.children = [addonFrame('other', 1)];
+      if(mode==='axes') h.target.variantProperties = {View:'Muted'};
+    };
+    const result = await h.run();
+    assert.equal(result.ok, mode==='keep');
+    if(!result.ok) assert.equal(h.failure.outcome, 'restored');
+  });
+}
+
+for(const mode of ['override','parent','position','page']) {
+  test('source changed during import: '+mode, async t=>{
+    const child = addonFrame('source',1);
+    const h = migrationCase(t,[child],[addonFrame('default',1)],[addonFrame('live',1)]);
+    h.node.x=5;
+    h.figma.importComponentByKeyAsync=async()=>{
+      if(mode==='override'){child.opacity=.4;h.node.overrides=[{id:child.id,overriddenFields:['opacity']}];}
+      if(mode==='parent')h.node.parent={id:'moved',type:'FRAME',parent:h.node.parent};
+      if(mode==='position')h.node.x=6;
+      if(mode==='page')h.figma.currentPage={id:'other',type:'PAGE',selection:[]};
+      return h.target;
+    };
+    await assert.rejects(h.run,/AUDIT_ACTION_SOURCE_CHANGED/);
+    assert.equal(await h.node.getMainComponentAsync(),h.source);
+  });
+}
+for(const mode of ['position','slot','foreign','page','close']){
+  test('never acknowledge unsafe Undo: '+mode, async t=>{
+    const slot = {type:'SLOT',id:'slot',name:'Slot',visible:true,children:[addonFrame('inside',.7)]};
+    const h = migrationCase(t,[slot],[],[],[],true);
+    h.node.x=9;
+    let undos=0;
+    const undo=h.figma.triggerUndo;
+    h.figma.triggerUndo=()=>{
+      undos++;undo();
+      if(mode==='position')h.node.x=20;
+      if(mode==='slot')slot.children[0].id='other';
+    };
+    if(mode==='foreign'||mode==='close')h.control.canUndoComponentSwap=()=>false;
+    if(mode==='page'){
+      const swap=h.node.swapComponent;
+      h.node.swapComponent=n=>{swap(n);h.figma.currentPage={id:'new',selection:[]};};
+    }
+    assert.equal((await h.run()).ok,false);
+    assert.equal(h.failure.outcome,'unverified');
+    assert.equal(undos,['position','slot'].includes(mode)?1:0);
+  });
+}
+function styledLabel(id, color, start=0, size=21, accent='user') {
+  const paint = name=>({type:'SOLID',boundVariables:{color:{type:'VARIABLE_ALIAS',id:name}},color:{r:0,g:0,b:0}});
+  const fills = [paint(color)];
+  return {id, type:'TEXT',name:'Label',visible:true,characters:'ABCD',fills,
+    boundVariables:{fills:[fills[0].boundVariables.color],textRangeFills:[...new Set([accent,color])].map(id=>({type:'VARIABLE_ALIAS',id}))},
+    getStyledTextSegments:()=>[0,1,2,3].map(i=>({start:i,end:i+1,fontSize:i<2?size:14,fills:i>=start&&i<start+2?[paint(accent)]:fills}))};
+}
+for(const mode of ['default','explicit','lost','shift','size']){
+  test('range formatting: '+mode,async t=>{
+    const plain=(id,color)=>{
+      const layer=styledLabel(id,color,0,14,color);
+      delete layer.boundVariables.textRangeFills;
+      return layer;
+    };
+    const source=styledLabel('text','corp',0,21,mode==='default'?'corp':'user');
+    const live=styledLabel('live','core',mode==='shift'?1:0,mode==='size'?14:21,['lost','default'].includes(mode)?'core':'user');
+    const h=migrationCase(t,[source],[plain('base','corp')],[live],[plain('core','core')]);
+    h.node.overrides=[{id:source.id,overriddenFields:['styledTextSegments']}];
+    const result=await h.run();
+    assert.equal(result.ok,mode==='default'||mode==='explicit');
+    if(!result.ok)assert.equal(h.failure.outcome,'restored');
+  });
+}
+
+for (const mode of ['mixed', 'merged', 'unproven alias', 'late text', 'late stroke']) {
+  test('range paint with mixed style and outline: '+mode, async t=>{
+    const source=styledLabel('original','corp'),live=styledLabel('after','core');
+    const base=styledLabel('base','corp',0,14,'corp'),core=styledLabel('default','core',0,14,'core');
+    const h=migrationCase(t,[source],[base],[live],[core]);
+    h.node.overrides=[{id:source.id,overriddenFields:['styledTextSegments','textStyleId','fills','strokes','opacity']}];
+    for (const layer of [source,live]) Object.assign(layer,{opacity:.52,textStyleId:h.figma.mixed,
+      fills:h.figma.mixed,strokes:[{type:'SOLID',color:{r:1,g:0,b:0}}]});
+    if(mode==='merged'){
+      const [first,,last]=live.getStyledTextSegments();
+      live.getStyledTextSegments=()=>[Object.assign({},first,{end:2}),Object.assign({},last,{end:4})];
+      live.boundVariables.textRangeFills.reverse();
+    }
+    if(mode==='unproven alias')live.boundVariables.textRangeFills[0].id='other';
+    if(mode==='late text')live.characters='XXXX';
+    if(mode==='late stroke')live.strokes=[];
+    const result=await h.run();
+    assert.equal(result.ok,['mixed','merged'].includes(mode));
+    if(!result.ok)assert.equal(h.failure.outcome,'restored');
+  });
+}
+for(const when of ['before','after']){
+  test('Stop '+when+' first write',async t=>{
+    const h=migrationCase(t);
+    let stopped=false,undos=0;
+    const swap=h.node.swapComponent,undo=h.figma.triggerUndo;
+    h.figma.triggerUndo=()=>{undos++;undo();};
+    h.control.assertCurrent=()=>{if(stopped)throw Error('AUDIT_CANCELLED');};
+    h.figma.importComponentByKeyAsync=async()=>{stopped=when==='before';return h.target;};
+    h.node.swapComponent=next=>{swap(next);stopped=true;};
+    if(when==='before')await assert.rejects(h.run,/AUDIT_CANCELLED/);
+    else {assert.equal((await h.run()).ok,false);assert.equal(h.failure.outcome,'restored');}
+    assert.equal(undos,when==='before'?0:1);
+    assert.equal(await h.node.getMainComponentAsync(),h.source);
   });
 }

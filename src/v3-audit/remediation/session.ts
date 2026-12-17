@@ -86,7 +86,7 @@ export async function createAuditSession(result:any,registry:FindingActionRegist
    return Array.from(actions,([id,descriptor])=>{
     if(descriptor.kind==='theme'||descriptor.kind==='font')return {id,targets:[],page:true};
     if(descriptor.kind==='reset')return {id,targets:[descriptor.payload.rootId,descriptor.payload.nodeId,...(descriptor.payload.remediations||[]).map(item=>item.nodeId)].filter((target):target is string=>Boolean(target))};
-    if(descriptor.kind==='component')return {id,targets:[descriptor.nodeId]};
+    if(descriptor.kind==='component')return {id,targets:[descriptor.nodeId],binding:'component' as const};
     const action=descriptor.kind==='registry'?registry.get(descriptor.id):null;
     const binding=action?.kind==='bind-variable'?action.styleField:
      action?.kind==='bind-style'&&action.styleField==='text'?'text':undefined;

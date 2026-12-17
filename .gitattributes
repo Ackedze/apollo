@@ -1,0 +1,6 @@
+# Keep exact Figma exports, including their terminal blank line.
+src/design-check/ask-assets/copy.svg whitespace=-blank-at-eof
+src/design-check/ask-assets/down-selected.svg whitespace=-blank-at-eof
+src/design-check/ask-assets/down.svg whitespace=-blank-at-eof
+src/design-check/ask-assets/up-selected.svg whitespace=-blank-at-eof
+src/design-check/ask-assets/up.svg whitespace=-blank-at-eof

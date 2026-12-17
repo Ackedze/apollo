@@ -1,3 +1,4 @@
+const { openPersonalGeneration } = require('../generation-navigation.fixture.cjs');
 // Actual built Apollo UI, owned synthetic data, no real Figma or agent calls.
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path');
@@ -30,7 +31,7 @@ async function run() {
       await page.goto(pathToFileURL(path.resolve(__dirname, "../../dist/ui.html")).href);
       const navigation = page.getByRole('navigation', { name: 'Разделы Apollo' });
       assert.equal(await navigation.count(), 1);
-      assert.equal(await navigation.getByRole('button').count(), 4);
+      assert.equal(await navigation.getByRole('button').count(), 3);
       assert.equal(await navigation.evaluate(node => node.getBoundingClientRect().width), 56);
       assert.equal(await page.getByRole('button', { name: 'Проверка', exact: true }).getAttribute('aria-pressed'), 'true');
       assert.equal(await page.locator('#generation-panel').isHidden(), true); checks += 5;
@@ -43,7 +44,7 @@ async function run() {
       await page.getByRole('button', { name: 'Тип страницы', exact: true }).click();
       await page.getByRole('button', { name: 'Страница с таблицей', exact: true }).click();
       assert.equal(await headerControlsVisible(), true); checks++;
-      await page.getByRole('navigation', { name: 'Разделы Apollo' }).getByRole('button', { name: 'Генерация', exact: true }).click();
+      await openPersonalGeneration(page);
       assert.equal(await page.getByRole('region', { name: 'Проверка макета', exact: true }).count(), 0);
       assert.equal(await page.getByRole('button', { name: 'Проверить', exact: true }).isHidden(), true);
       assert.equal(await page.locator('#generation-panel').isVisible(), true);
@@ -73,11 +74,11 @@ async function run() {
       await page.getByRole('button', { name: 'Открыть настройки Apollo' }).click();
       await page.keyboard.press('Escape');
       assert.equal(await page.getByRole('region', { name: 'Чат с Apollo', exact: true }).isVisible(), true); checks++;
-      await page.getByRole('navigation', { name: 'Разделы Apollo' }).getByRole('button', { name: 'Генерация', exact: true }).click();
+      await openPersonalGeneration(page);
       await page.getByRole('button', { name: 'Открыть чат с Apollo' }).click();
       assert.equal(await page.getByRole('textbox', { name: 'Вопрос Apollo' }).inputValue(), 'Синтетический черновик'); checks++;
-      await page.getByRole('navigation', { name: 'Разделы Apollo' }).getByRole('button', { name: 'Генерация', exact: true }).click();
-      assert.equal(await page.getByRole('navigation', { name: 'Разделы Apollo' }).getByRole('button', { name: 'Генерация', exact: true }).getAttribute('aria-pressed'), 'true'); checks++;
+      await openPersonalGeneration(page);
+      assert.equal(await page.getByRole('region', { name: 'Генерация интерфейса' }).isVisible(), true); checks++;
       await page.getByRole('button', { name: 'Проверка', exact: true }).click();
       assert.equal(await page.getByRole('button', { name: 'Страница с таблицей', exact: true }).isVisible(), true); checks++;
       await page.evaluate(() => window.emitPlugin({ type: 'selection', valid: true, id: 'synthetic', name: 'Synthetic component', invalidated: true }));
@@ -85,10 +86,10 @@ async function run() {
       await page.getByRole('button', { name: 'Проверить', exact: true }).click();
       assert.equal(await headerControlsVisible(), true); checks++;
       const request = await page.evaluate(() => window.bridgeMessages.find(message => message.type === 'audit'));
-      await page.getByRole('navigation', { name: 'Разделы Apollo' }).getByRole('button', { name: 'Генерация', exact: true }).click();
+      await openPersonalGeneration(page);
       await page.evaluate(message => window.emitPlugin(message), { type: 'audit-result', requestId: request.requestId, audit,
         rules: document.rules.map(rule => ({ ruleId: rule.ruleId, title: rule.presentation.title })) });
-      assert.equal(await page.getByRole('navigation', { name: 'Разделы Apollo' }).getByRole('button', { name: 'Генерация', exact: true }).getAttribute('aria-pressed'), 'true');
+      assert.equal(await page.getByRole('region', { name: 'Генерация интерфейса' }).isVisible(), true);
       assert.equal(await page.locator('#generation-name').innerText(), 'synthetic-navigation.json');
       assert.equal(await page.locator('#generation-target').inputValue(), 'frontend'); checks += 3;
       await page.screenshot({ path: path.join(screenshots, 'navigation-generation-' + width + '.png') });
@@ -96,10 +97,10 @@ async function run() {
       assert.equal(await page.locator('.finding').count(), 1);
       assert.equal(await page.locator('#result').isVisible(), true);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false); checks += 3;
-      await page.getByRole('navigation', { name: 'Разделы Apollo' }).getByRole('button', { name: 'Генерация', exact: true }).click();
+      await openPersonalGeneration(page);
       await page.locator('#generation-settings-toggle').click();
       await page.getByRole('button', { name: 'Проверка', exact: true }).click();
-      await page.getByRole('navigation', { name: 'Разделы Apollo' }).getByRole('button', { name: 'Генерация', exact: true }).click();
+      await openPersonalGeneration(page);
       assert.equal(await page.locator('#generation-settings').isHidden(), true); checks++;
       await page.reload(); assert.equal(await page.getByRole('button', { name: 'Проверка', exact: true }).getAttribute('aria-pressed'), 'true'); checks++;
     }

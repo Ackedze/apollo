@@ -1,3 +1,4 @@
+const { openPersonalGeneration } = require('./generation-navigation.fixture.cjs');
 // Actual built UI/main with synthetic HTTP and Figma API; no installed app or live file.
 const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm'), assert = require('node:assert/strict');
 const { pathToFileURL } = require('node:url');
@@ -53,7 +54,7 @@ const healthy = () => ({ ok: true, proxy: { version: '1.4.12' }, compatibility: 
     current = healthy(); current.compatibility.data.state = 'missing';
     await banner.getByRole('button', { name: 'Проверить снова' }).click(); await banner.getByText(/Пакет данных не установлен/).waitFor();
     await check().click(); assert.equal(starts(), count);
-    await page.getByRole('button', { name: 'Генерация', exact: true }).click();
+    await openPersonalGeneration(page);
     const input = page.getByRole('textbox', { name: 'Бриф или уточнение' }); await input.fill('Сохранить этот бриф');
     await input.press('Enter'); await page.getByText('Пакет данных не установлен или его версии не согласованы. В меню AP откройте «Проверить обновления» и обновите знания.', { exact: true }).first().waitFor();
     assert.equal(await input.inputValue(), 'Сохранить этот бриф'); assert.equal(landingPosts, 0);

@@ -65,6 +65,14 @@ export function createV3NativePort(options:{post(message:any):void;readRevision(
  let focusing:{requestId:string;cancel():void}|null=null;
  let compactIndex:Awaited<ReturnType<typeof readOfflineAuditIndex>>|null=null;
  let indexPreparation:Promise<void>|null=null;
+ let startupLiquidGlass:Awaited<ReturnType<typeof readLiquidGlassRegistry>>|null=null;
+ let startupMigration:any=null;
+ const preparationListeners=new Set<(stage:string,sequence:number)=>void>();
+ let preparationStage='athena-read',preparationSequence=0,preparationReportedAt=0;
+ function reportPreparation(stage:string){
+  preparationStage=stage;preparationReportedAt=Date.now();preparationSequence++;
+  for(const report of preparationListeners)report(stage,preparationSequence);
+ }
  const accepted=new Map<string,any>(),pending=new Map<string,any>();
  const busy=()=>Boolean(capture||operation);
  const post=(message:any)=>{if(!closed)options.post(message);};
@@ -110,15 +118,28 @@ export function createV3NativePort(options:{post(message:any):void;readRevision(
  function abortData(ownerRequestId:string,code:string){
   for(const[id,task]of pending)if(task.ownerRequestId===ownerRequestId){task.trace.add('data-cancelled',{dataRequestId:id,code});pending.delete(id);clearTimeout(task.timer);post({type:'v3-audit-data-cancel',schemaVersion:p.VERSION,requestId:id,ownerRequestId});task.reject(Error(code));}
  }
- function request(scope:any,kind:string,dataId?:string,fileId?:string):Promise<any>{
+ function request(scope:any,kind:string,dataId?:string,fileId?:string,text?:string):Promise<any>{
   scope.guard();return new Promise((resolve,reject)=>{
    const requestId='v3-data-'+(++seq),ownerRequestId=scope.ownerRequestId;
    const trace=traceFor(scope);trace.add('data-request',{dataRequestId:requestId,resource:kind,dataId,assetId:fileId});
-   const timer=setTimeout(()=>{if(!pending.has(requestId))return;trace.add('data-timeout',{dataRequestId:requestId,code:'AUDIT_DATA_READ_TIMEOUT'},true);pending.delete(requestId);post({type:'v3-audit-data-cancel',schemaVersion:p.VERSION,requestId,ownerRequestId});reject(Error('AUDIT_DATA_READ_TIMEOUT'));},45000);
-   pending.set(requestId,{resolve,reject,timer,ownerRequestId,guard:scope.guard,trace});
+   const armTimeout=()=>setTimeout(()=>{if(!pending.has(requestId))return;trace.add('data-timeout',{dataRequestId:requestId,code:'AUDIT_DATA_READ_TIMEOUT'},true);pending.delete(requestId);post({type:'v3-audit-data-cancel',schemaVersion:p.VERSION,requestId,ownerRequestId});reject(Error('AUDIT_DATA_READ_TIMEOUT'));},45000);
+   pending.set(requestId,{resolve,reject,timer:armTimeout(),armTimeout,ownerRequestId,kind,receivedBytes:0,guard:scope.guard,trace});
    post(Object.assign({type:'v3-audit-data-request',schemaVersion:p.VERSION,requestId,ownerRequestId,operation:kind},
-    kind==='asset'?{dataId,fileId}:kind==='legacy-components'?{dataId:dataId??null}:{}));
+    kind==='asset'?{dataId,fileId}:kind==='legacy-components'?{dataId:dataId??null}:kind==='sha256'?{text}:{}));
   });
+ }
+ async function hashIndex(scope:any,text:string):Promise<string>{
+  // Main supplies the canonical bytes and compares the digest; UI only runs browser crypto.
+  try{
+   const digest=await request(scope,'sha256',undefined,undefined,text);scope.guard();
+   if(!p.hash(digest))throw Error('AUDIT_ATHENA_INDEX_INVALID');
+   console.info('[Apollo Loading]',{code:'ATHENA_HASH_ENGINE',buildId:pluginBuildId,engine:'browser-sha256'});
+   return digest;
+  }catch(error){
+   scope.guard();if((error as Error).message!=='AUDIT_CRYPTO_UNAVAILABLE')throw error;
+   console.info('[Apollo Loading]',{code:'ATHENA_HASH_ENGINE',buildId:pluginBuildId,engine:'native-sha256'});
+   return sha256Hex(text,scope.guard);
+  }
  }
  function sourceGuard(scope:any){if(closed||scope.invalidated||figma.currentPage.id!==scope.pageId||options.readRevision()!==scope.revision)throw Error('AUDIT_SOURCE_CHANGED');}
  function invalidateScope(scope:any){
@@ -134,7 +155,7 @@ export function createV3NativePort(options:{post(message:any):void;readRevision(
   const affected:string[]=[];
   for(const [id,dependency] of scope.actionDependencies){
    if(scope.staleActions.has(id))continue;
-   const change=dependency?.affectedBy(impact);
+   const change=dependency?.affectedBy(impact,(details:object)=>scope.trace.add('component-mode-check',Object.assign({stage:scope.stage},details)));
    if(!change&&(dependency||!impact.size))continue;
    scope.staleActions.set(id,change);affected.push(id);
    if(change)scope.trace.add('action-invalidated',Object.assign(context(scope),change));
@@ -158,12 +179,12 @@ export function createV3NativePort(options:{post(message:any):void;readRevision(
    }
    scope.guard();
    if(!compactIndex){
-    const loaded=await readOfflineAuditIndex(await request(scope,'compact-index'),scope.guard);
+    const loaded=await readOfflineAuditIndex(await request(scope,'compact-index'),scope.guard,undefined,text=>hashIndex(scope,text));
     scope.guard();compactIndex=loaded;
    }
    scope.guard();scope.compactSummary=compactIndex.summary;
    if(message.channel==='iOS'){
-    try{scope.liquidGlass=await readLiquidGlassRegistry(await request(scope,'legacy-components',compactIndex.index.dataId),compactIndex.index.dataId,scope.guard);}
+    try{scope.liquidGlass=startupLiquidGlass||await readLiquidGlassRegistry(await request(scope,'legacy-components',compactIndex.index.dataId),compactIndex.index.dataId,scope.guard);}
     catch(error){scope.guard();scope.liquidGlass={registry:null,error:(error as Error).message};}
    }
    scope.trace.add('data-index-ready',{dataId:compactIndex.summary.dataId,resource:compactIndex.summary.source});
@@ -405,11 +426,15 @@ export function createV3NativePort(options:{post(message:any):void;readRevision(
    if(task.started&&(task.paintInterrupted||options.readRevision()!==task.paintRevision))throw Error('AUDIT_SOURCE_CHANGED');
   };
   let outcome:any=null,error:any=null;
+  const operationStartedAt=Date.now();
+  const textReadDiagnostic:any=textCaptureRead?{scopeNodeId:message.scopeIds[0],timings:{}}:null;
   let componentSwap:VerifiedComponentSwap|undefined,componentSwapFailure:ComponentSwapFailure|undefined,componentSwapRollback:ComponentSwapDiagnostic|undefined;
   const work=async()=>{
    if(textReplacement)task.finishTextPreparation=textPhase('text-preparation');
    if(scope.captureUnverified)throw Error('AUDIT_ACTION_SOURCE_CHANGED');
+   const notificationsAt=Date.now();
    guard();await settleNotifications(scope,guard);
+   if(textReadDiagnostic)textReadDiagnostic.initialNotificationsMs=Math.max(0,Date.now()-notificationsAt);
    if(textCaptureRead){
     const id=message.scopeIds[0],root=scope.observation.observedNode(id);
     scope.textReadScopes??=new Set<string>();
@@ -418,13 +443,18 @@ export function createV3NativePort(options:{post(message:any):void;readRevision(
     const discard=scope.observation.beginTextRead();
     let row:any;
     try{
-     await scope.observation.prepareTexts([root],guard);
+     const preparedAt=Date.now();
+     try{await scope.observation.prepareTexts([root],guard);}
+     finally{textReadDiagnostic.preparationMs=Math.max(0,Date.now()-preparedAt);}
      const captured=await captureV3Texts({runId:scope.message.requestId,channel:scope.message.channel,pageType:scope.message.pageType,
       shellAuditEnabled:scope.message.shellAuditEnabled,pluginVersion:options.pluginVersion,selection:[root],data:scope.data,
       snapshot:scope.observation.snapshot,assertCurrent:guard,onProgress:progress=>task.trace.add('stage',progress),
+      textReadTimings:textReadDiagnostic.timings,
       retainTextScreenReader:reader=>{scope.readTextScreens=reader;},
       onTextImageUnavailable:diagnostic=>task.trace.add('screen-image-unavailable',diagnostic)});
-     guard();await settleNotifications(scope,guard);await scope.observation.verify(guard);guard();
+     const verificationAt=Date.now();
+     try{guard();await settleNotifications(scope,guard);await scope.observation.verify(guard);guard();}
+     finally{textReadDiagnostic.verificationMs=Math.max(0,Date.now()-verificationAt);}
      const before=scope.textCapture,own=captured.textReport.facts;
      const ids=new Set(before.textReport.facts.texts.map((text:any)=>text.node.id));
      if(own.texts.some((text:any)=>ids.has(text.node.id)))throw Error('AUDIT_SCOPE_UNAVAILABLE');
@@ -434,18 +464,22 @@ export function createV3NativePort(options:{post(message:any):void;readRevision(
      scope.textCapture=Object.assign({},before,{dataId:captured.dataId,frameTextScopes:(before.frameTextScopes||[]).concat(captured.frameTextScopes||[]),textReport:Object.assign({},before.textReport,{facts,scan,summary:{scannedTextNodes:facts.texts.length}})});
      row={scopeNodeId:id,status:'available',report:Object.assign({},captured.textReport,{reportKind:'apollo-ux-writer-report'})};
     }catch(error){
+     textReadDiagnostic.failure=auditFailureDetails(error);
      guard();
      if(/^AUDIT_(?:SOURCE_CHANGED|CANCELLED|DATA_|OBSERVER_)/.test((error as Error).message))throw error;
      discard();
      const failure=auditFailureDetails(error);
+     textReadDiagnostic.failure=failure;
      task.trace.add('screen-text-unavailable',Object.assign({scopeNodeId:id},failure),true);
      row={scopeNodeId:id,status:'unavailable',reason:failure.operation?failure.operation+': '+failure.reason:failure.reason};
     }
     scope.textReadScopes.add(id);
+    const resultPreparationAt=Date.now();
     if(scope.textReadScopes.size===scope.rootIds.length){
      await scope.prepareTextResult(scope.textCapture,{guard,rootIds:scope.rootIds,pageId:scope.pageId,revision:scope.revision});guard();
     }
-    return {textCapture:row,capture:auditResultForUi(scope.textCapture)};
+    textReadDiagnostic.resultPreparationMs=Math.max(0,Date.now()-resultPreparationAt);
+    return {textCapture:row,capture:auditResultForUi(scope.textCapture),textReadDiagnostic};
    }
    if(textScreenRead){
     const roots=new Set(scope.rootIds);
@@ -479,6 +513,7 @@ export function createV3NativePort(options:{post(message:any):void;readRevision(
     task.trace.add('mutation-start',context(scope));task.started=true;scope.invalidated=true;
     task.announcingMutation=true;
     try{options.onMutation();}finally{task.announcingMutation=false;}
+    if(!paint&&!textReplacement)task.writeRevision=options.readRevision();
     if(paint)task.paintRevision=options.readRevision();
     if(textReplacement)task.textRevision=options.readRevision();
    };
@@ -515,6 +550,9 @@ export function createV3NativePort(options:{post(message:any):void;readRevision(
     await settleNotifications(scope,guard);
    }:undefined;
    if(!paint)return scope.session.execute(message.actionId,{assertCurrent:guard,beforeWrite,verifyBeforeWrite,
+    canUndoComponentSwap:()=>!closed&&operation===task&&task.started&&!task.historyUncertain&&
+     task.writeRevision===options.readRevision()&&options.canMutate()&&
+     figma.currentPage.id===scope.pageId&&(figma.fileKey||null)===scope.fileKey,
     recordComponentSwap(swap:VerifiedComponentSwap){componentSwap=swap;},
     startComponentSwapPhase:task.trace.startPhase,
     recordComponentSwapCheck:task.trace.add,
@@ -564,7 +602,9 @@ export function createV3NativePort(options:{post(message:any):void;readRevision(
     const completedTexts=textReplacement?(outcome?.textReplacements||error?.textReplacements)?.filter((row:any)=>{
      try{const node=scope.observation.observedNode(row.nodeId);if(!node||node.type!=='TEXT'||node.removed||node.characters!==row.text)return false;let parent=node.parent;while(parent&&parent.type!=='PAGE')parent=parent.parent;return parent?.id===scope.pageId;}catch{return false;}
     }):null;
+    if(textReadDiagnostic)textReadDiagnostic.nativeOperationMs=Math.max(0,Date.now()-operationStartedAt);
     actionReply(task,type,Object.assign({code,message:outcome?.message||'',mutationStarted:task.started,recheckRequestId:recheckId},
+     textReadDiagnostic?{textReadDiagnostic}:{},
      paintFix?{paintFix}:textRetained?{stale:false}:(paint||textReplacement)&&task.started?{stale:true}:{},
      !code&&message.type==='v3-audit-verify'&&outcome?.reviewScope?{reviewScope:outcome.reviewScope}:{},
      !code&&textScreenRead&&outcome?.textScreens?{textScreens:outcome.textScreens}:{},
@@ -580,22 +620,53 @@ export function createV3NativePort(options:{post(message:any):void;readRevision(
  }
  return{
   busy,
-  preloadIndex(){
-   if(closed||busy()||!options.useCompactIndex||options.offlineIndex||compactIndex||indexPreparation)return;
+  preloadIndex(onProgress?:(stage:string,sequence:number)=>void){
+   if(closed)return Promise.reject(Error('AUDIT_CANCELLED'));
+   const observe=(work:Promise<void>)=>{
+    if(!onProgress)return work;
+    preparationListeners.add(onProgress);
+    if(preparationSequence)onProgress(preparationStage,preparationSequence);
+    return work.finally(()=>preparationListeners.delete(onProgress));
+   };
+   if(indexPreparation)return observe(indexPreparation);
+   if(!options.useCompactIndex||options.offlineIndex||compactIndex&&startupLiquidGlass&&startupMigration)return Promise.resolve();
+   if(busy())return Promise.reject(Error('AUDIT_BUSY'));
    const requestId='athena-preload';
-   const guard=()=>{if(closed)throw Error('AUDIT_CANCELLED');};
+   const guard=()=>{
+    if(closed)throw Error('AUDIT_CANCELLED');
+    if(Date.now()-preparationReportedAt>=1000)reportPreparation(preparationStage);
+   };
    const scope={ownerRequestId:requestId,guard,trace:createRunTrace({requestId,runId:requestId,kind:'components',side:'native',pluginVersion:options.pluginVersion})};
    const prepare=async()=>{
-    const result=await request(scope,'compact-index');
-    const prepared=await readOfflineAuditIndex(result,guard);
-    guard();compactIndex=prepared;
+    if(!compactIndex){
+     reportPreparation('athena-read');
+     const result=await request(scope,'compact-index');
+     reportPreparation('athena-verify');
+     const started=Date.now(),timings:Record<string,number>={};
+     compactIndex=await readOfflineAuditIndex(result,guard,(stage,durationMs)=>{
+      timings[stage+'Ms']=durationMs;
+      if(stage==='hash')reportPreparation('athena-index');
+     },text=>hashIndex(scope,text));guard();
+     console.info('[Apollo Loading]',{code:'ATHENA_PREPARATION_TIMING',buildId:pluginBuildId,
+      parseMs:timings.parseMs,hashMs:timings.hashMs,indexMs:timings.indexMs,totalMs:Date.now()-started});
+    }
+    reportPreparation('liquid-glass-read');
+    const policyValue=await request(scope,'legacy-components',compactIndex.index.dataId);
+    reportPreparation('liquid-glass-verify');
+    const policy=await readLiquidGlassRegistry(policyValue,compactIndex.index.dataId,guard);guard();
+    const value=await request(scope,'liquid-glass-migration');guard();
+    reportPreparation('glassur-verify');
+    const migration=await readLiquidGlassRegistry(value,value?.sourceIndexDataId,guard);guard();
+    startupLiquidGlass=policy;startupMigration=migration.registry;
    };
    indexPreparation=prepare().finally(()=>{indexPreparation=null;});
    // The first audit can retry through the usual reader if startup preparation fails.
    void indexPreparation.catch(()=>{});
+   return observe(indexPreparation);
   },
   async loadLiquidGlassPolicy(guard:()=>void){
    if(closed||busy())throw Error('AUDIT_BUSY');
+   guard();if(startupMigration)return startupMigration;
    const requestId='glassur-data-'+(++seq);
    const scope:any={ownerRequestId:requestId,guard,trace:createRunTrace({requestId,runId:requestId,kind:'components',side:'native',pluginVersion:options.pluginVersion})};
    try{
@@ -658,6 +729,7 @@ export function createV3NativePort(options:{post(message:any):void;readRevision(
    const scopes=new Set<any>(Array.from(accepted.values()).concat(capture?[capture]:[],operation?[operation.scope]:[]));
    for(const scope of scopes){
     if(scope.invalidated){
+     if(operation?.scope===scope&&operation.started&&!operation.announcingMutation)operation.historyUncertain=true;
      if(operation?.scope===scope&&operation.textEvents){
       if(operation.textEvents.length<32)operation.textEvents.push(event);else operation.textInterrupted=true;
      }
@@ -688,6 +760,7 @@ export function createV3NativePort(options:{post(message:any):void;readRevision(
    }
   },
   invalidate(callsite='native-invalidate'){
+   if(operation?.started&&!operation.announcingMutation)operation.historyUncertain=true;
    for(const scope of accepted.values())queueGlyph26Sync(scope);
    if(operation?.paintEvents&&operation.started&&!operation.announcingMutation)operation.paintInterrupted=true;
    if(operation?.textEvents&&operation.started&&!operation.announcingMutation)operation.textInterrupted=true;
@@ -698,6 +771,15 @@ export function createV3NativePort(options:{post(message:any):void;readRevision(
   },
   close(){closed=true;for(const scope of accepted.values()){clearTimeout(scope.glyph26SyncTimer);clearTimeout(scope.liquidGlassSyncTimer);}focusing?.cancel();capture?.bridge.cancel();if(operation){operation.cancelled=true;if(!operation.started)operation.reject(Error('AUDIT_CANCELLED'));}for(const task of pending.values()){clearTimeout(task.timer);task.reject(Error('AUDIT_CANCELLED'));}pending.clear();accepted.clear();},
   accept(message:any){
+   if(message?.type==='v3-audit-data-progress'){
+    const task=pending.get(message.requestId);
+    if(!task||task.kind!=='compact-index'||message.schemaVersion!==p.VERSION||message.ownerRequestId!==task.ownerRequestId||
+     !p.exact(message,['type','schemaVersion','requestId','ownerRequestId','receivedBytes'])||!Number.isSafeInteger(message.receivedBytes)||
+     message.receivedBytes<=task.receivedBytes||message.receivedBytes>32*1024*1024)return true;
+    try{task.guard();task.receivedBytes=message.receivedBytes;clearTimeout(task.timer);task.timer=task.armTimeout();}
+    catch(error){abortData(task.ownerRequestId,(error as Error).message);}
+    return true;
+   }
    if(message?.type==='v3-audit-data-response'){
     const task=pending.get(message.requestId);if(!task)return true;
     if(message.schemaVersion!==p.VERSION||message.ownerRequestId!==task.ownerRequestId||!p.exact(message,['type','schemaVersion','requestId','ownerRequestId',message.error?'error':'result']))return true;

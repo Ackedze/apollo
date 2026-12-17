@@ -20,15 +20,46 @@ function canonical(v) {
   });
 }
 function byteSize(v) { return encodeURIComponent(canonical(v)).replace(/%[0-9A-F]{2}/g, 'x').length; }
+function splitAnswer(text) {
+  try {
+    if (typeof text !== 'string' || !text.trim() || /[\u0000\uD800-\uDFFF]/u.test(text) || byteSize(text) > 2097152) return null;
+    const parts = text.match(/[\s\S]{1,12000}/gu);
+    return parts && parts.length <= 256 ? parts : null;
+  } catch { return null; }
+}
+const link = value => typeof value === 'string' && value.length <= 2048
+  && /^https?:\/\/[^\s\u0000-\u0020\u007f<>"\\]+$/i.test(value) && !/^https?:\/\/[^/]*@/i.test(value);
+function validAsk(p) {
+  const a = p.ask;
+  if (a === undefined) return !['ask.feedback', 'ask.action', 'ask.answer'].includes(p.event_type);
+  if (p.feature_id !== 'ask' || p.operation !== 'ask' || p.source !== 'plugin' || a?.schema_version !== 1) return false;
+  if (a.kind === 'question') return exact(a, ['schema_version','kind','question','answer_id','outcome','unanswered','sources','sources_complete'].concat(a.answer_parts === undefined ? [] : ['answer_parts']))
+    && ['operation.started','operation.finished'].includes(p.event_type)
+    && typeof a.question === 'string' && a.question.trim().length > 0 && a.question.length <= 8000
+    && (a.answer_id === null || a.answer_id === p.operation_id)
+    && (a.answer_parts === undefined || p.event_type === 'operation.finished' && ['completed','partial'].includes(p.status) && a.answer_id === p.operation_id && Number.isSafeInteger(a.answer_parts) && a.answer_parts >= 0 && a.answer_parts <= 256)
+    && (p.event_type === 'operation.started' ? a.outcome === null && a.answer_id === null : ['answered','partial','not_found','unknown','error','timeout','empty','cancelled','busy','interrupted'].includes(a.outcome))
+    && Array.isArray(a.unanswered) && a.unanswered.length <= 12 && a.unanswered.every(s => typeof s === 'string' && s.length > 0 && s.length <= 8000)
+    && typeof a.sources_complete === 'boolean' && Array.isArray(a.sources) && a.sources.length <= 32 && a.sources.every(s => exact(s, ['url','title','kind']) && link(s.url) && typeof s.title === 'string' && s.title.length > 0 && s.title.length <= 240 && ['source','help'].includes(s.kind))
+    && new Set(a.sources.map(s => s.url)).size === a.sources.length;
+  if (a.answer_id !== p.operation_id || p.status !== 'completed') return false;
+  if (a.kind === 'answer') return p.event_type === 'ask.answer' && exact(a, ['schema_version','kind','answer_id','part_index','part_count','text'])
+    && Number.isSafeInteger(a.part_count) && a.part_count > 0 && a.part_count <= 256
+    && Number.isSafeInteger(a.part_index) && a.part_index >= 0 && a.part_index < a.part_count
+    && typeof a.text === 'string' && a.text.length > 0 && a.text.length <= 24000 && [...a.text].length <= 12000 && !/[\u0000\uD800-\uDFFF]/u.test(a.text);
+  if (a.kind === 'feedback') return p.event_type === 'ask.feedback' && exact(a, ['schema_version','kind','answer_id','reaction']) && ['up','down'].includes(a.reaction);
+  return a.kind === 'action' && p.event_type === 'ask.action' && exact(a, ['schema_version','kind','answer_id','action','url'])
+    && (a.action === 'copy' ? a.url === null : ['source','help'].includes(a.action) && link(a.url));
+}
 function valid(event) {
   try {
     if (!exact(event, ['figma_file_key', 'figma_file_name', 'page_id', 'user_id', 'user_name', 'payload'])) return false;
     if (!['figma_file_key', 'page_id', 'user_id'].every(k => scalar(event[k])) || !scalar(event.user_name, 240) || !scalar(event.figma_file_name, 240)) return false;
     const p = event.payload;
-    if (!exact(p, ['schema_version', 'event_id', 'operation_id', 'parent_operation_id', 'feature', 'feature_id', 'skill_version', 'plugin_version', 'proxy_version', 'data_version', 'event_type', 'source', 'operation', 'status', 'started_at', 'occurred_at', 'duration_ms', 'platform', 'is_test', 'metrics', 'batch_index', 'findings'])) return false;
+    if (!exact(p, ['schema_version', 'event_id', 'operation_id', 'parent_operation_id', 'feature', 'feature_id', 'skill_version', 'plugin_version', 'proxy_version', 'data_version', 'event_type', 'source', 'operation', 'status', 'started_at', 'occurred_at', 'duration_ms', 'platform', 'is_test', 'metrics', 'batch_index', 'findings'].concat(p.ask === undefined ? [] : ['ask']))) return false;
     if (p.schema_version !== 1 || !UUID.test(p.event_id) || !UUID.test(p.operation_id) || p.parent_operation_id !== null && !UUID.test(p.parent_operation_id)) return false;
     if (!Object.prototype.hasOwnProperty.call(FEATURES, p.feature_id) || FEATURES[p.feature_id] !== p.feature) return false;
-    if (!['operation.started', 'operation.finished', 'findings.batch', 'execution.finished'].includes(p.event_type)) return false;
+    if (!['operation.started', 'operation.finished', 'findings.batch', 'execution.finished', 'ask.feedback', 'ask.action', 'ask.answer'].includes(p.event_type) || !validAsk(p)) return false;
     if (!['plugin', 'proxy'].includes(p.source) || (p.source === 'proxy') !== (p.event_type === 'execution.finished')) return false;
     if (!['check', 'recheck', 'scan', 'apply', 'undo', 'create', 'edit', 'ask'].includes(p.operation)) return false;
     if (!['running', 'completed', 'partial', 'failed', 'cancelled', 'interrupted'].includes(p.status) || (p.event_type === 'operation.started') !== (p.status === 'running')) return false;
@@ -59,4 +90,4 @@ function hubProjection(event) {
     operation: p.operation, metrics: p.metrics
   }});
 }
-module.exports = { MAX_BYTES, FEATURES, EDITORIAL, UUID, canonical, byteSize, valid, hubProjection };
+module.exports = { MAX_BYTES, FEATURES, EDITORIAL, UUID, canonical, byteSize, splitAnswer, valid, hubProjection };

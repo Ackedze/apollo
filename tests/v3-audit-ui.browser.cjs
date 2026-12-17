@@ -28,19 +28,22 @@ async function checkCorporateBatch(page,batchRun,width){
  assert.ok((await page.getByText('Есть прямая замена',{exact:true}).boundingBox()).x<(await replaceAll.boundingBox()).x);
  assert.equal(await heading.evaluate(node=>node.nextElementSibling.getBoundingClientRect().top-node.getBoundingClientRect().bottom),20);
  for(const name of names)assert.ok((await page.getByText(name,{exact:true}).boundingBox()).y<(await heading.boundingBox()).y);
- await page.screenshot({path:path.join(out,`corporate-batch-${width}.png`),animations:'disabled'});
+ await page.evaluate(()=>{window.__restoreSwap='btn-0';});
  await replaceAll.focus();
  await page.keyboard.press('Enter');
  await page.waitForFunction(runId=>window.__wire.some(m=>m.runId===runId&&m.actionId==='btn-0'),batchRun);
  assert.equal(await replaceAll.isDisabled(),true);
  assert.equal(await chooseReplacement.isDisabled(),true);
  const firstRecheck=await page.evaluate(()=>window.__nextRecheck);
- await provideCorporate(firstRecheck,[choices,unavailable,corporate('amount',names[1],1)]);
+ await provideCorporate(firstRecheck,[choices,unavailable,corporate('btn',names[0],1),corporate('amount',names[1],1)]);
  await page.waitForFunction(runId=>window.__wire.some(m=>m.runId===runId&&m.actionId==='amount-1'),firstRecheck);
  const secondRecheck=await page.evaluate(()=>window.__nextRecheck);
- await provideCorporate(secondRecheck,[choices,unavailable]);
- await page.getByText('Заменено 2 из 2.',{exact:true}).waitFor();
- assert.equal(await replaceAll.count(),0);
+ await provideCorporate(secondRecheck,[choices,unavailable,corporate('btn',names[0],2)]);
+ await page.getByText('Заменено 1 из 2. Пропущено после отката — 1.',{exact:true}).waitFor();
+ assert.equal(await replaceAll.isEnabled(),true);
+ assert.equal(await page.getByText(names[0],{exact:true}).count(),1);
+ assert.equal(await page.getByText(names[1],{exact:true}).count(),0);
+ await page.screenshot({path:path.join(out,`corporate-recovery-${width}.png`),animations:'disabled'});
  assert.equal(await chooseReplacement.isEnabled(),true);
  assert.equal(await page.getByText('[D][Corporate] Another',{exact:true}).count(),1);
  await chooseReplacement.click();
@@ -110,7 +113,11 @@ async function run(){
     if(m.type==='v3-audit-run'){window.__lastRun=m;setTimeout(()=>emit({type:'v3-audit-progress',schemaVersion:schema,requestId:m.requestId,progress:{stage:'tokens',message:'Подготавливаем токены…'}}),0);}
     if(m.type==='v3-audit-focus'||m.type==='v3-audit-verify')setTimeout(()=>emit({type:'v3-audit-operation-result',schemaVersion:schema,requestId:m.requestId,runId:m.runId,message:''}),0);
     if(m.type==='v3-audit-cancel')setTimeout(()=>emit({type:'v3-audit-cancelled',schemaVersion:schema,requestId:m.requestId,code:'AUDIT_CANCELLED'}),0);
-    if(m.type==='v3-audit-action'){window.__nextRecheck='synthetic-recheck-'+m.requestId;setTimeout(()=>emit({type:'v3-audit-operation-result',schemaVersion:schema,requestId:m.requestId,runId:m.runId,mutationStarted:true,recheckRequestId:window.__nextRecheck,message:'Изменения сброшены.'}),0);}
+    if(m.type==='v3-audit-action'){
+     window.__nextRecheck='synthetic-recheck-'+m.requestId;
+     const restored=m.actionId===window.__restoreSwap;
+     setTimeout(()=>emit({type:restored?'v3-audit-operation-error':'v3-audit-operation-result',schemaVersion:schema,requestId:m.requestId,runId:m.runId,mutationStarted:true,recheckRequestId:window.__nextRecheck,code:restored?'AUDIT_COMPONENT_SWAP_RESTORED':undefined,message:restored?'':'Изменения сброшены.'}),0);
+    }
     if(m.type==='token-journal-request')setTimeout(()=>emit({type:'token-journal-result',schemaVersion:m.schemaVersion,requestId:m.requestId,operation:m.operation,result:m.operation==='pending'?{records:[],unreadable:0,invalidIds:[]}:{id:m.payload?.record?.id}}),0);
     if(m.type==='audit-statistics-request')setTimeout(()=>emit({type:'audit-statistics-result',requestId:m.requestId,operation:m.operation,result:m.operation==='pending'?{reports:[],payloadHashes:[],unreadable:0}:{reportId:m.report?.reportId}}),0);
    });
@@ -133,7 +140,7 @@ async function run(){
   if(process.env.APOLLO_V3_UI_CASE==='corporate-batch'){
    await checkCorporateBatch(page,initial,width);
    assert.deepEqual(errors,[]);
-   checks.push({width,corporateBatch:true,headingGap:20,keyboard:true});
+   checks.push({width,corporateBatch:true,continuedAfterRollback:true,headingGap:20,keyboard:true});
    await page.close();continue;
   }
   await page.evaluate(({schema,id,result})=>window.__emit({type:'v3-audit-result',schemaVersion:schema,requestId:id,kind:'components',result}),{schema:B,id:initial,result:result(initial)});

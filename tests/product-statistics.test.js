@@ -65,26 +65,27 @@ test('Ask records accepted completion while a broken observer cannot break the a
  assert.equal(await broken.sendChat('Synthetic question'),true);
 });
 
-test('one completion preserves identity across Playground and both Alfa Hub environments',async()=>{
+test('one completion preserves identity across Playground and Alfa Hub PROD with a legacy DEV key',async()=>{
  const playground=[],hub=[];
  const h=harness(async(event,hash)=>{
   playground.push(event);
   return Response.json({accepted:true,state:'database-saved',event_id:event.payload.event_id,event_hash:hash(event)});
  },1024,async(url,options)=>{
   hub.push({url,auth:options.headers.Authorization,event:JSON.parse(options.body)});
-  return url.includes('dev.')?Response.json({success:false},{status:401}):Response.json({success:true});
+  return Response.json({success:true});
  });
  try {
-  await h.client.saveAlfaKeys({dev:' fake-dev ',prod:'fake-prod'});
-  assert.deepEqual(await h.client.readAlfaKeys(),{dev:'fake-dev',prod:'fake-prod'});
-  await assert.rejects(h.client.saveAlfaKeys({dev:'broken token',prod:''}),/ALFA_KEYS_INVALID/);
+  h.records.set('apollo.alfa-hub.keys',{dev:'fake-dev',prod:'fake-prod'});
+  assert.deepEqual(await h.client.readAlfaKeys(),{prod:'fake-prod'});
+  await assert.rejects(h.client.saveAlfaKeys({prod:'broken token'}),/ALFA_KEYS_INVALID/);
   const run=h.client.begin('ux-writer-v2','check');
   h.api.currentPage.id='9:9';
   run.finish('completed',{},[],'2.1.0');
   run.finish('completed');
   for(let i=0;i<10;i++)await tick();
-  assert.equal(hub.length,2);
-  assert.deepEqual(hub.map(row=>row.auth),['Bearer fake-dev','Bearer fake-prod']);
+  assert.equal(hub.length,1);
+  assert.equal(hub[0].url,'https://alfa-hub.ru/api/v1/figma/apollo/stats');
+  assert.deepEqual(hub.map(row=>row.auth),['Bearer fake-prod']);
   const final=playground.find(e=>e.payload.event_type==='operation.finished');
   assert.equal(final.page_id,'1:2');
   for(const row of hub){
@@ -94,16 +95,66 @@ test('one completion preserves identity across Playground and both Alfa Hub envi
    assert.equal(row.event.page_id,'1:2');
    assert.equal(Object.hasOwn(row.event.payload,'findings'),false);
   }
-  assert.deepEqual(h.client.getState().alfaHub,{dev:'key-rejected',prod:'sent'});
-  await h.client.saveAlfaKeys({dev:'',prod:'fake-prod'});
+  assert.deepEqual(h.client.getState().alfaHub,{prod:'sent'});
+  await h.client.saveAlfaKeys({prod:'fake-prod'});
   h.client.begin('text-reviewer','create').finish('completed');
+  h.client.begin('ux-writer-v2','check').finish('partial');
+  h.client.begin('ux-writer-v2','check').finish('failed');
   h.client.begin('task-passport','create').finish('completed');
   h.client.begin('task-passport','create').finish('cancelled');
   for(let i=0;i<10;i++)await tick();
-  assert.deepEqual(hub.slice(2).map(row=>row.event.payload.skill_id).sort(),['task-passport','text-reviewer']);
-  assert.ok(hub.slice(2).every(row=>row.auth==='Bearer fake-prod'));
+  assert.deepEqual(hub.slice(1).map(row=>row.event.payload.skill_id).sort(),['task-passport','text-reviewer','ux-writer-v2']);
+  assert.equal(hub.slice(1).find(row=>row.event.payload.skill_id==='ux-writer-v2').event.payload.status,'partial');
+  assert.ok(hub.slice(1).every(row=>row.auth==='Bearer fake-prod'));
   const reviewer=hub.find(row=>row.event.payload.skill_id==='text-reviewer');
   assert.ok(playground.some(event=>event.payload.feature_id==='text-reviewer' &&
     event.payload.event_id===reviewer.event.payload.event_id));
  } finally { h.client.close(); }
+});
+
+const {deliverAlfaHub,alfaHubStatus}=require('../src/product-statistics/alfa-hub');
+const hubDiagnosticEvent={figma_file_key:'fixture',figma_file_name:'Synthetic',page_id:'1:2',user_id:'fixture',user_name:'Fixture',payload:{event_id:'fixture-event',feature_id:'ux-writer-v2',status:'partial',skill_version:'test',plugin_version:'test',proxy_version:'test',started_at:'2026-12-08T00:00:00Z',duration_ms:1}};
+test('isolates PROD diagnostics and never exposes response content or tokens',async t=>{
+ const cases=[
+  ['sent',()=>Response.json({success:true})],
+  ['key-rejected',()=>new Response('private error',{status:401})],
+  ['key-rejected',()=>new Response('private error',{status:403})],
+  ['http-422',()=>new Response('private error',{status:422})],
+  ['http-503',()=>new Response('private error',{status:503})],
+  ['unconfirmed-200',()=>Response.json({success:false,error:'private error'})],
+  ['unconfirmed-201',()=>Response.json({accepted:true},{status:201})],
+  ['invalid-response-200',()=>new Response('private error')],
+  ['network-error',()=>{throw Error('private error and fixture-prod-token')}],
+  ['timeout',()=>new Promise(()=>{})],
+  ['timeout',()=>({status:200,ok:true,json:()=>new Promise(()=>{})})]
+ ];
+ for(const [expected,respond]of cases)await t.test(expected,async()=>{
+  const result=await deliverAlfaHub(hubDiagnosticEvent,{dev:'fixture-dev-token',prod:'fixture-prod-token'},async(url,options)=>{
+   assert.equal(JSON.parse(options.body).payload.event_id,hubDiagnosticEvent.payload.event_id);
+   assert.equal(options.redirect,'error');
+   assert.equal(url,'https://alfa-hub.ru/api/v1/figma/apollo/stats');
+   return respond();
+  },20);
+  assert.deepEqual(result,{prod:expected});
+  const visible=JSON.stringify(result)+alfaHubStatus(result.prod);
+  assert.equal(/private error|fixture-prod-token/.test(visible),false);
+ });
+});
+test('distinguishes HTTP, transport and unconfirmed receipt in visible copy',()=>{
+ assert.equal(alfaHubStatus('http-503'),'ошибка сервера (HTTP 503)');
+ assert.equal(alfaHubStatus('http-422'),'запрос отклонён (HTTP 422)');
+ assert.equal(alfaHubStatus('unconfirmed-200'),'сохранение не подтверждено (HTTP 200)');
+ assert.equal(alfaHubStatus('invalid-response-200'),'некорректный ответ сервера (HTTP 200)');
+ for(const code of ['timeout','network-error','failed','unknown'])assert.match(alfaHubStatus(code),/не подтверждено/);
+});
+
+test('logs the actual Alfa Hub status and receipt without echoed credentials',async t=>{
+ const log=t.mock.method(console,'info',()=>{});
+ const result=await deliverAlfaHub(hubDiagnosticEvent,{prod:'synthetic-secret'},
+  async()=>Response.json({success:false,data:null,msg:'Rejected synthetic-secret',debug:'private'}, {status:422}),100);
+ assert.equal(result.prod,'http-422');
+ const line=log.mock.calls[0].arguments[0];
+ assert.match(line,/"http_status":422/);
+ assert.match(line,/"msg":"Rejected \[скрыто\]"/);
+ assert.doesNotMatch(line,/synthetic-secret|private/);
 });

@@ -312,7 +312,7 @@ function ReviewActions({client,view,values,onStart}:{
   </>;
 }
 
-export function TextReviewerSkill({client}:{client:Client}) {
+export function TextReviewerSkill({client,onOpen}:{client:Client;onOpen?:(button:HTMLButtonElement)=>void}) {
   const state=useSyncExternalStore(client.subscribe,client.getState);
   const [open,setOpen]=useState(false);
   const [draft,setDraft]=useState<{revision:string;values:Record<string,string>}|null>(null);
@@ -336,7 +336,10 @@ export function TextReviewerSkill({client}:{client:Client}) {
   },[open,clarifying,revision,firstField]);
   const close=() => { if (!saving) { setDraft(null); setOpen(false); } };
   return <>
-    <button ref={card} className="apollo-skill-card" type="button" aria-haspopup="dialog" aria-labelledby={id+'-card'} aria-describedby={id+'-agent '+id+'-description'} onClick={()=>setOpen(true)}>
+    <button ref={card} className="apollo-skill-card" type="button" aria-haspopup="dialog" aria-labelledby={id+'-card'} aria-describedby={id+'-agent '+id+'-description'} onClick={event=>{
+      if (onOpen) onOpen(event.currentTarget);
+      else setOpen(true);
+    }}>
       <span className="apollo-skill-copy"><span className="apollo-skill-title"><strong id={id+'-card'}>{title}</strong>
         <span className="apollo-skill-agent-label" id={id+'-agent'}>Агент</span></span>
         <span id={id+'-description'}>{description}</span></span>

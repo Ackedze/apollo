@@ -5,17 +5,18 @@ const {VERSION:NATIVE_READ,HEADER:NATIVE_READ_HEADER,nativeReadRequest,nativeRea
 const codexRunsPath='/v1/analyze/codex/runs';
 const {textReplacements,textReviewGroups,groupedTextFindings,normalizeUnverifiedTexts,confirmedTextReplacements}=require('./text-review-model');
 const {createRunTrace,readTrace,MAX_SESSIONS}=require('./run-trace');
-const {readCaptureFailure,readImageDiagnostic}=require('./capture-failure');
+const {readCaptureFailure,readImageDiagnostic,readTextReadDiagnostic}=require('./capture-failure');
 const compactIndexPath='/v1/audit-data/compact-index';
-const compactIndexUrl='https://ackedze.github.io/design-system_ab/JSONS/apollo/indexes/athena-audit.json';
+const {delivery,readDataBytes}=require('./static-data');
+const compactIndexUrl=delivery.files['athena-audit.json'].url;
 const legacyComponentsPath='/v1/audit-data/legacy-components';
-const legacyComponentsUrl='https://ackedze.github.io/design-system_ab/JSONS/apollo/indexes/liquid-glass-registry.json';
+const legacyComponentsUrl=delivery.files['liquid-glass-registry.json'].url;
 const maxRegistryBytes=1024*1024;
 const missingRegistry=new Set(['AUDIT_LEGACY_COMPONENTS_NOT_CONFIGURED','AUDIT_DATA_PACKAGE_MISSING','AUDIT_ATHENA_INDEX_MISSING']);
 const maxIndexBytes=32*1024*1024;
 const proxyJsonLimit=30*1024*1024; // Existing Proxy JSON request limit.
 const nativeReadResultLimit=24*1024*1024; // Proxy limit for the results array.
-const messages={AUDIT_SELECTION_REQUIRED:'Выбери экран или модалку и запусти проверку.',UX_WRITER_SKILL_UNAVAILABLE:'Обнови данные Proxy до версии с UX-writer.',UX_WRITER_CHECKER_UNAVAILABLE:'Proxy не смог запустить проверку типографики. Проверь установку Proxy.',UX_WRITER_DATA_CHANGED:'Данные UX-writer изменились. Повтори проверку.',UX_WRITER_RESPONSE_INVALID:'Ответ UX-writer не удалось привязать к слоям. Повтори проверку.',AUDIT_DATA_CHANGED_RELOAD_REQUIRED:'Данные Proxy изменились. Закрой и заново открой Apollo.',AUDIT_SOURCE_CHANGED:'Макет изменился. Повтори проверку.',AUDIT_SCOPE_UNAVAILABLE:'Проверенная область недоступна. Выбери область и повтори проверку.',AUDIT_SHARED_SCOPE_EXCLUDED:'Вся выделенная область относится к шареду. Чтобы проверить её, выключи «Пропускать шаред».',AUDIT_DATA_PACKAGE_MISSING:'В Proxy нет пакета данных V3. Обнови данные Proxy.',AUDIT_DATA_READ_TIMEOUT:'Proxy не завершил чтение данных. Проверь подключение и повтори запуск.',AUDIT_OBSERVER_UNAVAILABLE:'Нельзя подтвердить актуальность макета. Повтори проверку перед исправлением.',AUDIT_BUSY:'Дождись завершения текущего действия.',AUDIT_ACTION_SOURCE_CHANGED:'Свойства слоя изменились. Повтори проверку перед исправлением.',AUDIT_CANCELLED:'Проверка остановлена.',AUDIT_ACTION_FAILED:'Исправление не завершено. Проверь повторный результат.',AUDIT_FAILED:'Не удалось завершить проверку.',AUDIT_SESSION_UNAVAILABLE:'Результат больше не доступен. Повтори проверку.'};
+const messages={AUDIT_SELECTION_REQUIRED:'Выбери экран или модалку и запусти проверку.',UX_WRITER_SKILL_UNAVAILABLE:'Обнови данные Proxy до версии с UX-writer.',UX_WRITER_CHECKER_UNAVAILABLE:'Proxy не смог запустить проверку типографики. Проверь установку Proxy.',UX_WRITER_DATA_CHANGED:'Данные UX-writer изменились. Повтори проверку.',UX_WRITER_RESPONSE_INVALID:'Ответ UX-writer не удалось привязать к слоям. Повтори проверку.',AUDIT_DATA_CHANGED_RELOAD_REQUIRED:'Данные Proxy изменились. Закрой и заново открой Apollo.',AUDIT_SOURCE_CHANGED:'Макет изменился. Повтори проверку.',AUDIT_SCOPE_UNAVAILABLE:'Проверенная область недоступна. Выбери область и повтори проверку.',AUDIT_SHARED_SCOPE_EXCLUDED:'Вся выделенная область относится к шареду. Чтобы проверить её, выключи «Пропускать шаред».',AUDIT_DATA_PACKAGE_MISSING:'В Proxy нет пакета данных V3. Обнови данные Proxy.',AUDIT_DATA_READ_TIMEOUT:'Загрузка данных остановилась. Проверь подключение и повтори запуск.',AUDIT_OBSERVER_UNAVAILABLE:'Нельзя подтвердить актуальность макета. Повтори проверку перед исправлением.',AUDIT_BUSY:'Дождись завершения текущего действия.',AUDIT_ACTION_SOURCE_CHANGED:'Свойства слоя изменились. Повтори проверку перед исправлением.',AUDIT_CANCELLED:'Проверка остановлена.',AUDIT_ACTION_FAILED:'Исправление не завершено. Проверь повторный результат.',AUDIT_FAILED:'Не удалось завершить проверку.',AUDIT_SESSION_UNAVAILABLE:'Результат больше не доступен. Повтори проверку.'};
 const componentSwapErrors={
  AUDIT_COMPONENT_SWAP_RESTORED:'Замена отменена. Исходный компонент восстановлен.',
  AUDIT_COMPONENT_SWAP_NOT_APPLIED:'Figma отклонила замену компонента.',
@@ -46,8 +47,10 @@ function findingSummary(validation,nodes){
  for(const finding of validation.findings.concat(Array.isArray(validation.screenFindings)?validation.screenFindings:[])){
   if(typeof finding?.priority!=='string'||!Object.hasOwn(priorities,finding.priority))continue;
   priorities[finding.priority]++;
-  const tags=typeof finding.category==='string'?finding.category.toLowerCase().split(' · '):[];
-  for(const tag of new Set(tags.filter(tag=>findingCategories.has(tag))))(categories[tag]??={info:0,error:0,warning:0})[finding.priority]++;
+  const tags=typeof finding.category==='string'?finding.category.toLowerCase().split(/\s*[;·]\s*/).map(tag=>tag.trim()==='паттерн'?'паттерны':tag.trim()):[];
+  const knownTags=new Set(tags.filter(tag=>findingCategories.has(tag)));
+  if(!knownTags.size)knownTags.add('прочее');
+  for(const tag of knownTags)(categories[tag]??={info:0,error:0,warning:0})[finding.priority]++;
   const paths=Array.isArray(finding.sources)?finding.sources.map(source=>source?.path):[];
   for(const path of new Set(paths.filter(path=>findingSources.has(path))))(sources[path]??={info:0,error:0,warning:0})[finding.priority]++;
  }
@@ -87,7 +90,7 @@ function textRequestBody(report,images){
  }
  return included.length?JSON.stringify({report:Object.assign({},report,{facts:Object.assign({},report.facts,{overlayScreens:included})})}):body;
 }
-function createV3UiClient({send,request=(...args)=>fetch(...args),endpoint='http://localhost:3001',onChange=()=>{},statistics=null,telemetry=null,onStart=()=>{},pollDelay=700,readNativeReadVersion=()=>null,readNativeReadKinds=()=>[]}){
+function createV3UiClient({send,request=(...args)=>fetch(...args),endpoint='http://localhost:3001',onChange=()=>{},onResourceProgress=()=>{},statistics=null,telemetry=null,onStart=()=>{},pollDelay=700,readNativeReadVersion=()=>null,readNativeReadKinds=()=>[],hashText=null}){
  let sequence=0,closed=false,active=null,operation=null,corporateBatch=null;
  let glyph26History=null,liquidGlassHistory=null;
  const telemetryRuns=new Map();
@@ -182,23 +185,26 @@ function createV3UiClient({send,request=(...args)=>fetch(...args),endpoint='http
    }
    if(!response.ok)throw Error('AUDIT_ATHENA_INDEX_UNAVAILABLE');
    if(source==='proxy')onProgress('Читаем индексы Athena из Proxy…');
-   if(Number(response.headers.get('content-length'))>maxIndexBytes)throw Error('AUDIT_ATHENA_INDEX_INVALID');
-   const bytes=await response.arrayBuffer();
-   if(!bytes.byteLength||bytes.byteLength>maxIndexBytes)throw Error('AUDIT_ATHENA_INDEX_INVALID');
+   const bytes=await readDataBytes(response,signal,maxIndexBytes,'AUDIT_ATHENA_INDEX_INVALID',size=>onProgress('Загружаю athena-audit.json — '+(size/1048576).toFixed(1)+' МБ',size),source==='repository');
    let text;
    try{text=new TextDecoder('utf-8',{fatal:true}).decode(bytes);}
    catch{throw Error('AUDIT_ATHENA_INDEX_INVALID');}
    return {source,text};
   }finally{signal.removeEventListener('abort',abortLocal);}
  }
- async function loadLegacyComponents(dataId,signal,forMigration){
+ let legacyProxyValue=null,publicRegistrySnapshot=null;
+ async function loadLegacyComponents(dataId,signal,forMigration,preload=false){
+  if(preload&&!forMigration){legacyProxyValue=null;publicRegistrySnapshot=null;onResourceProgress('liquid-glass-registry.json');}
   let response;
+  if(!legacyProxyValue&&!publicRegistrySnapshot){
   try{
    response=await request(endpoint+legacyComponentsPath,{signal:AbortSignal.any([signal,AbortSignal.timeout(3000)]),
     cache:'no-store',redirect:'error'});
   }catch(error){if(signal.aborted)throw error;}
-  if(response?.ok){
-   const value=await response.json();
+  }
+  if(response?.ok||legacyProxyValue){
+   const value=legacyProxyValue||await response.json();
+   if(preload)legacyProxyValue=value;
    if(value?.error||value?.success===false)throw Error(value.error||'AUDIT_DATA_UNAVAILABLE');
    const oldRegistry=value?.schemaVersion==='apollo.legacy-components.v1'&&Array.isArray(value.families)&&value.migration===undefined&&
     (value.migrationAvailability===undefined||['not-configured','missing'].includes(value.migrationAvailability?.reason));
@@ -211,14 +217,15 @@ function createV3UiClient({send,request=(...args)=>fetch(...args),endpoint='http
   }
   if(signal.aborted)throw Error('AUDIT_CANCELLED');
   if(!forMigration&&dataId===null)throw Error('AUDIT_LIQUID_GLASS_MIGRATION_UNAVAILABLE');
-  response=await request(legacyComponentsUrl,{signal,credentials:'omit',cache:'no-cache',redirect:'error'});
-  if(!response.ok)throw Error('AUDIT_LIQUID_GLASS_PAGES_UNAVAILABLE');
-  if(Number(response.headers.get('content-length'))>maxRegistryBytes)throw Error('AUDIT_LIQUID_GLASS_DATA_INVALID');
-  const bytes=await response.arrayBuffer();
-  if(!bytes.byteLength||bytes.byteLength>maxRegistryBytes)throw Error('AUDIT_LIQUID_GLASS_DATA_INVALID');
-  let snapshot;
-  try{snapshot=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}
-  catch{throw Error('AUDIT_LIQUID_GLASS_DATA_INVALID');}
+  let snapshot=publicRegistrySnapshot;
+  if(!snapshot){
+   onResourceProgress('liquid-glass-registry.json');
+   response=await request(legacyComponentsUrl,{signal,credentials:'omit',cache:'no-cache',redirect:'error'});
+   if(!response.ok)throw Error('AUDIT_LIQUID_GLASS_PAGES_UNAVAILABLE');
+   const bytes=await readDataBytes(response,signal,maxRegistryBytes,'AUDIT_LIQUID_GLASS_DATA_INVALID',()=>{},true);
+   try{snapshot=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}
+   catch{throw Error('AUDIT_LIQUID_GLASS_DATA_INVALID');}
+  }
   if(snapshot?.schemaVersion!=='apollo.liquid-glass-pages.v1'||!snapshot.registries||
    typeof snapshot.registries!=='object'||Array.isArray(snapshot.registries))throw Error('AUDIT_LIQUID_GLASS_DATA_INVALID');
   const indexId=forMigration?snapshot.migrationIndexDataId:dataId;
@@ -228,6 +235,7 @@ function createV3UiClient({send,request=(...args)=>fetch(...args),endpoint='http
    if(!registry?.migration?.catalog)throw Error('AUDIT_LIQUID_GLASS_MIGRATION_UNAVAILABLE');
    if(registry.sourceIndexDataId!==indexId)throw Error('AUDIT_LIQUID_GLASS_DATA_INVALID');
   }else if(!registry)throw Error('AUDIT_LIQUID_GLASS_INDEX_NOT_PUBLISHED');
+  if(preload)publicRegistrySnapshot=snapshot;
   return Object.assign({},registry,{policySource:'repository'});
  }
  function cancelOperations(runId,code){for(const[requestId,task]of operations)if(task.runId===runId){task.trace.add('operation-cancelled',{code},true);operations.delete(requestId);send({type:'v3-audit-cancel',schemaVersion:p.BRIDGE,requestId});task.reject(Error(code));}}
@@ -241,6 +249,10 @@ function createV3UiClient({send,request=(...args)=>fetch(...args),endpoint='http
    durationMs:read.outcome==='running'?Math.max(0,Date.now()-read.startedAt):read.durationMs,
    outcome:read.outcome==='running'&&terminalOutcome?terminalOutcome:read.outcome,
    ...(read.collectionDurationMs!==undefined?{collectionDurationMs:read.collectionDurationMs}:{}),
+   ...(read.nativeRoundTripOverheadMs!==undefined?{nativeRoundTripOverheadMs:read.nativeRoundTripOverheadMs}:{}),
+   ...(read.submitDurationMs!==undefined?{submitDurationMs:read.submitDurationMs}:{}),
+   ...(read.details?{details:read.details}:{}),
+   ...(read.failureCode?{failureCode:read.failureCode}:{}),
   }))};
  }
  function begin(requestId,kind,settings,recheck=false,sourceRunId=null){
@@ -269,6 +281,7 @@ function createV3UiClient({send,request=(...args)=>fetch(...args),endpoint='http
   attempt.imageDiagnostics=work.imageDiagnostics;attempt.imageDiagnosticsTruncated=work.imageDiagnosticsTruncated;
   attempt.sourceChange=work.sourceChange??sourceChange(error?.reply?.sourceChange);
   attempt.findingSummary=work.findingSummary;
+  if(work.kind==='texts'){attempt.validation=work.validation;attempt.partialValidation=work.partialValidation;}
   if(work.kind==='texts')attempt.nativeReadSummary=nativeReadSummary(work,cancelled?'cancelled':work.stale||error?.message==='AUDIT_SOURCE_CHANGED'?'stale':error?'error':undefined);
   const cause=attempt.sourceChange??state.sourceChange;
   const errorMessage=approvalRequired?'Отправка в OpenRouter не подтверждена.':error?.message==='OPENROUTER_CREDITS_REQUIRED'?readable(error.message,cause):modelFailed?'Модель не справилась с анализом. '+(messages[error.message]?readable(error.message,cause):'Повтори анализ.'):error?readable(error.message,cause):'';
@@ -281,12 +294,14 @@ function createV3UiClient({send,request=(...args)=>fetch(...args),endpoint='http
   const abort=new AbortController(),task={abort,ownerRequestId:message.ownerRequestId},trace=relayTrace(message.ownerRequestId);reads.set(message.requestId,task);
   trace?.add('data-relay-start',{dataRequestId:message.requestId,resource:message.operation,dataId:message.dataId,assetId:message.fileId});
   try{const path=message.operation==='manifest'?'/v1/audit-data/manifest':`/v1/audit-data/${message.dataId}/assets/${message.fileId}`;
-   const result=message.operation==='compact-index'?await loadCompactIndex(abort.signal,progress=>{
+   const result=message.operation==='sha256'?await hashCanonicalText(message.text,abort.signal):message.operation==='compact-index'?await loadCompactIndex(abort.signal,(progress,receivedBytes)=>{
     const work=active;
-    if(!closed&&reads.get(message.requestId)===task&&work?.kind==='components'&&
-      work.requestId===message.ownerRequestId&&!work.cancelled&&!work.stale)emit({progress});
+    if(closed||reads.get(message.requestId)!==task)return;
+    if(message.ownerRequestId==='athena-preload')onResourceProgress(receivedBytes===undefined?'athena-audit.json':'athena-audit.json — '+(receivedBytes/1048576).toFixed(1)+' МБ');
+    if(receivedBytes!==undefined)send({type:'v3-audit-data-progress',schemaVersion:p.VERSION,requestId:message.requestId,ownerRequestId:message.ownerRequestId,receivedBytes});
+    if(work?.kind==='components'&&(work.requestId===message.ownerRequestId||message.ownerRequestId==='athena-preload')&&!work.cancelled&&!work.stale)emit({progress});
    }):['legacy-components','liquid-glass-migration'].includes(message.operation)?
-    await loadLegacyComponents(message.dataId,abort.signal,message.operation==='liquid-glass-migration'):
+    await loadLegacyComponents(message.dataId,abort.signal,message.operation==='liquid-glass-migration',message.ownerRequestId==='athena-preload'):
     await json(path,{signal:abort.signal,cache:'no-store'},message.operation);
    if(closed||reads.get(message.requestId)!==task)return;
    trace?.add('data-relay-result',{dataRequestId:message.requestId,outcome:'success',resource:result.source??result.policySource});
@@ -298,6 +313,20 @@ function createV3UiClient({send,request=(...args)=>fetch(...args),endpoint='http
    send({type:'v3-audit-data-response',schemaVersion:p.VERSION,requestId:message.requestId,ownerRequestId:message.ownerRequestId,error:code});
   }}
   finally{if(reads.get(message.requestId)===task)reads.delete(message.requestId);}
+ }
+ async function hashCanonicalText(text,signal){
+  const guard=()=>{if(signal.aborted)throw Error('AUDIT_CANCELLED');};
+  guard();if(typeof TextEncoder!=='function')throw Error('AUDIT_CRYPTO_UNAVAILABLE');
+  const bytes=new TextEncoder().encode(text);
+  if(bytes.byteLength>maxIndexBytes)throw Error('AUDIT_ATHENA_INDEX_INVALID');
+  if(globalThis.crypto?.subtle){
+   try{
+    const digest=await globalThis.crypto.subtle.digest('SHA-256',bytes);guard();
+    return Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join('');
+   }catch{guard();}
+  }
+  if(!hashText)throw Error('AUDIT_CRYPTO_UNAVAILABLE');
+  return hashText(text,guard);
  }
  function rpc(type,runId,payload={}){
   const requestId=id('v3-operation'),kind=kindForRun(runId),trace=uiTrace(requestId,runId,kind);trace.add('operation-start',{stage:type.replace('v3-audit-','')});return new Promise((resolve,reject)=>{operations.set(requestId,{resolve,reject,runId,kind,trace});try{send(Object.assign({type,schemaVersion:p.BRIDGE,requestId,runId},payload));}catch(error){trace.add('operation-error',{code:error.message},true);operations.delete(requestId);reject(error);}});
@@ -372,6 +401,7 @@ function createV3UiClient({send,request=(...args)=>fetch(...args),endpoint='http
     if(run.id!==remoteId)throw Error('AUDIT_FAILED');
     if(['completed','failed','cancelled'].includes(run.status))work.remoteTextRun=null;
     Object.assign(work,readEditorialRunDetails(run,'ux-writer-v2'));
+    if(uxWriter&&run.partialValidation&&Array.isArray(run.partialValidation.findings)&&run.partialValidation.coverage?.status==='partial')work.partialValidation=run.partialValidation;
     if(inputKey&&run.agentInputAvailable===true&&!agentInputAccess){
      agentInputAccess={runId:remoteId,key:inputKey};
      emit({agentInput:{available:true,loading:false,error:''}});
@@ -393,6 +423,7 @@ function createV3UiClient({send,request=(...args)=>fetch(...args),endpoint='http
      modelPending=false;
      const verified=await rpc('v3-audit-verify',work.requestId);current(work);
      if(uxWriter)work.findingSummary=findingSummary(validation,nodes);
+     if(uxWriter)work.validation=validation;
      acceptedReviewProof=uxWriter?{localRunId:work.requestId,remoteRunId:remoteId,reviewScope:verified.reviewScope||null,
       platform:['iOS','Android'].includes(work.settings.pickerLabel)?'abm':'ab'}:null;
      work.telemetryResult=validation;emit({texts:{result:validation,capture,runId:work.requestId,settings:work.settings,stale:false,drafts:{},applied:{}}});finish(work);return;
@@ -412,6 +443,7 @@ function createV3UiClient({send,request=(...args)=>fetch(...args),endpoint='http
        const reply=await rpc('v3-audit-read-texts',work.requestId,{scopeIds:ticket.screenIds});
        current(work);
        if(!reply.textCapture||reply.textCapture.scopeNodeId!==ticket.screenIds[0]||!reply.capture?.textReport)throw Error('EDITORIAL_NATIVE_READ_INVALID');
+       const details=readTextReadDiagnostic(reply.textReadDiagnostic);if(details)timings[0].details=details;
        capture=reply.capture;work.capture=capture;results=[reply.textCapture];
        const duration=reply.textCapture.report?.scan?.durationMs;
        if(Number.isFinite(duration)&&duration>=0)collectionDurationMs=duration;
@@ -420,12 +452,19 @@ function createV3UiClient({send,request=(...args)=>fetch(...args),endpoint='http
        results=readScreenResults(ticket.screenIds,reply.textScreens||[]);
       }
      }catch(error){
+      for(const timing of timings){
+       const details=readTextReadDiagnostic(error.reply?.textReadDiagnostic);if(details)timing.details=details;
+       if(/^[A-Z][A-Z_]{1,79}$/.test(error.message||''))timing.failureCode=error.message;
+       const failure=readCaptureFailure(error.reply?.captureFailure);
+       if(failure){timing.details??={scopeNodeId:timing.scopeNodeId,timings:{}};timing.details.failure=failure;}
+      }
       if(error.message==='EDITORIAL_NATIVE_READ_INVALID')throw error;
       results=error.message==='AUDIT_SOURCE_CHANGED'?'stale':readKind==='ux-screen-texts'?
        ticket.screenIds.map(scopeNodeId=>({scopeNodeId,status:'unavailable',reason:error.message==='AUDIT_SCOPE_UNAVAILABLE'?'Экран недоступен.':'Не удалось прочитать экран.'})):readScreenResults(ticket.screenIds,[]);
      }finally{
       for(const timing of timings){
        timing.durationMs=Math.max(0,Date.now()-timing.startedAt);
+       if(timing.details?.nativeOperationMs<=timing.durationMs)timing.nativeRoundTripOverheadMs=timing.durationMs-timing.details.nativeOperationMs;
        timing.outcome=work.cancelled?'cancelled':work.stale||results==='stale'?'stale':
         Array.isArray(results)?(results.find(row=>row.scopeNodeId===timing.scopeNodeId)?.status==='available'?'completed':'unavailable'):'error';
        if(collectionDurationMs!==undefined)timing.collectionDurationMs=collectionDurationMs;
@@ -433,10 +472,11 @@ function createV3UiClient({send,request=(...args)=>fetch(...args),endpoint='http
      }
      current(work);
      const transport={headers,signal:work.abort.signal};
-     value=await json(remotePath,{...transport,method:'POST',body:body(results)}).catch(error=>{
+     const submitAt=Date.now();
+     try{value=await json(remotePath,{...transport,method:'POST',body:body(results)}).catch(error=>{
       if(error.message!=='EDITORIAL_NATIVE_READ_UNAVAILABLE')throw error;
       return json(remotePath,{...transport,cache:'no-store'});
-     });
+     });}finally{for(const timing of timings)timing.submitDurationMs=Math.max(0,Date.now()-submitAt);}
      work.nativeReadTicket=null;
      run=value.run;
      if(!run)throw Error('AUDIT_FAILED');
@@ -478,7 +518,7 @@ function createV3UiClient({send,request=(...args)=>fetch(...args),endpoint='http
     pending:work?{requestId:work.requestId,phase:work.phase,settings:work.settings,stopping:!!work.cancelled}:null,
     error:state.kind===kind?state.error:'',notice:state.kind===kind?state.notice:'',operation:Object.assign({},state.operation,{runId:operation?.runId||null}),
     lastAttempt:attempt?{requestId:attempt.requestId,phase:attempt.phase,cancelled:attempt.cancelled,error:attempt.error,modelFailed:attempt.modelFailed,editorialDiagnostics:attempt.editorialDiagnostics,editorialCheck:attempt.editorialCheck,captureFailure:attempt.captureFailure,imageDiagnostics:attempt.imageDiagnostics,imageDiagnosticsTruncated:attempt.imageDiagnosticsTruncated}:null,
-    originalPayload,...(kind==='texts'?{nativeReadSummary:nativeReadSummary(work||attempt)}:{}),staleActionIds:kind==='components'&&state.staleActionIds?.length?state.staleActionIds:undefined,
+    originalPayload,...(kind==='texts'?{nativeReadSummary:nativeReadSummary(work||attempt),partialPayload:!(work||attempt)?.validation&&(work||attempt)?.partialValidation?{capture:(work||attempt).capture,validation:(work||attempt).partialValidation}:null}:{}),staleActionIds:kind==='components'&&state.staleActionIds?.length?state.staleActionIds:undefined,
     paintFixes:kind==='components'&&state.paintFixes.length?state.paintFixes:undefined,sourceChange:state.sourceChange,trace:{droppedSessions:droppedTraces[kind],sessions:traces[kind].map(entry=>({requestId:entry.requestId,runId:entry.runId,ui:entry.ui?.snapshot()||null,native:entry.native}))},diagnosticCapture:saved?null:work?.capture||attempt?.capture||null}));
   },
   download(kind='components'){
@@ -498,7 +538,14 @@ function createV3UiClient({send,request=(...args)=>fetch(...args),endpoint='http
    const change=diagnosticSourceChange(latest.sourceChange);
    if(change)lastAttempt.sourceChange=change;
    if(latest.findingSummary)lastAttempt.findingSummary=latest.findingSummary;
-   return {skill:'ux-writer',pluginBuildId,lastAttempt,nativeReadSummary:nativeReadSummary(latest),trace:tracesForAttempt.flatMap(entry=>
+   const validation=latest.validation||latest.partialValidation,capture=latest.capture;
+   let result;
+   if(validation&&capture?.textReport){
+    const texts=new Map(capture.textReport.facts.texts.map(row=>[row.node.id,row]));
+    result={status:latest.status||'running',coverage:validation.coverage,coverageGaps:validation.coverageGaps,unverifiedTexts:validation.unverifiedTexts,
+     findings:validation.findings.map(row=>Object.assign({},row,{screenId:texts.get(row.nodeId)?.scopeNodeId??null,before:texts.get(row.nodeId)?.text??null})),screenFindings:validation.screenFindings||[]};
+   }
+   return {skill:'ux-writer',pluginBuildId,lastAttempt,...(result?{result}:{}),nativeReadSummary:nativeReadSummary(latest),trace:tracesForAttempt.flatMap(entry=>
     [safeTrace(entry.ui?.snapshot()),safeTrace(entry.native)].filter(Boolean))};
   },
   downloadTextDiagnostic(){
@@ -570,7 +617,7 @@ function createV3UiClient({send,request=(...args)=>fetch(...args),endpoint='http
    if(!targets.size)return false;
 
    const batch={interrupted:false};corporateBatch=batch;
-   let replaced=0,reason='';
+   let replaced=0,restored=0,reason='';
    const sourceChanged=()=>batch.interrupted||state.stale||!state.result?.mutationAvailable;
    try{
     emit({operation:{busy:true,status:'applying',message:'Заменяем компоненты…'}});
@@ -585,7 +632,8 @@ function createV3UiClient({send,request=(...args)=>fetch(...args),endpoint='http
      }
      const stepRunId=state.runId;
      const applied=await api.operate('v3-audit-action',stepRunId,{actionId:action.id},batch);
-     if(applied)replaced++;
+     if(applied===true)replaced++;
+     if(applied==='restored')restored++;
      if(closed)return false;
      if(!applied){
       reason=state.operation.message||state.error||readable('AUDIT_ACTION_FAILED');break;
@@ -596,11 +644,12 @@ function createV3UiClient({send,request=(...args)=>fetch(...args),endpoint='http
      currentByNode=new Map(findings().map(item=>[item.nodeId,item]));
      staleIds=new Set(state.staleActionIds);
     }
-    return !reason;
+    return !reason&&!restored;
    }finally{
     corporateBatch=null;
     const summary=`Заменено ${replaced} из ${targets.size}.`;
-    emit({operation:{busy:false,status:reason?'error':'success',message:reason?`${summary} ${reason}`:summary}});
+    const skipped=restored?`Пропущено после отката — ${restored}.`:'';
+    emit({operation:{busy:false,status:reason||restored?'error':'success',message:[summary,skipped,reason].filter(Boolean).join(' ')}});
    }
   },
   editText(nodeId,text){
@@ -647,7 +696,10 @@ function createV3UiClient({send,request=(...args)=>fetch(...args),endpoint='http
      const work=begin(reply.recheckRequestId,'components',state.resultSettings,true,runId);
      work.actionError=componentSwapMessage(error.message);
      emit({stale:true});
-     if(batch)await work.settled;
+     if(batch){
+      await work.settled;
+      if(error.message==='AUDIT_COMPONENT_SWAP_RESTORED'&&reply.mutationStarted===true)return 'restored';
+     }
     }
     else{
      const textAction=type==='v3-audit-text-replace';

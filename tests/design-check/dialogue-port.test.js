@@ -44,6 +44,25 @@ test('health means endpoint availability, separate from rule coverage', async ()
   assert.equal(calls[0].url, 'http://localhost:3001/health'); assert.equal(calls[0].request.method, 'GET');
 });
 
+test('preserves issued Markdown sources and reads a signed document through the Proxy route', async () => {
+  const token='a'.repeat(32)+'.'+'b'.repeat(43),calls=[];
+  const port=createExistingDialoguePort({endpoint:'http://localhost:3001/analyze',createSessionId:()=> 'source-fixture',request:async(url,options)=>{
+    calls.push({url,options});
+    if(url.includes('/v1/ask/sources/'))return {ok:true,json:async()=>({success:true,schemaVersion:'apollo.ask-source.v1',source:{path:'patterns/buttons.md',title:'Кнопки',markdown:'# Кнопки\n\nПравило.',sha256:'c'.repeat(64)}})};
+    return {ok:true,json:async()=>({success:true,source:'codex',dialogueLibrary:'ab',result:'[Кнопки](patterns/buttons.md)',answerSources:[{kind:'markdown',target:'patterns/buttons.md',title:'Кнопки',token}]})};
+  }});
+  const answer=await port.send(input());assert.deepEqual(answer.answerSources,[{kind:'markdown',target:'patterns/buttons.md',title:'Кнопки',token}]);
+  const source=await port.readSource(token);assert.equal(source.markdown,'# Кнопки\n\nПравило.');
+  assert.equal(calls[1].url,'http://localhost:3001/v1/ask/sources/'+encodeURIComponent(token));assert.equal(calls[1].options.method,'GET');
+});
+
+test('rejects malformed issued sources and source documents', async () => {
+  const token='a'.repeat(32)+'.'+'b'.repeat(43);
+  await assert.rejects(setup({success:true,source:'codex',result:'Answer',answerSources:[{kind:'markdown',target:'doc.md',title:'Doc',token:'bad'}]}).port.send(input()),/источники/);
+  const port=createExistingDialoguePort({endpoint:'http://localhost:3001/analyze',createSessionId:()=> 'source-invalid',request:async()=>({ok:true,json:async()=>({success:true,schemaVersion:'apollo.ask-source.v1',source:{path:'doc.md',title:'Doc',markdown:'',sha256:'c'.repeat(64)}})})});
+  await assert.rejects(port.readSource(token),/некорректный документ/);
+});
+
 
 test('busy health prevents dispatch and preserves cancellation; a racing busy response has a typed friendly error',async()=>{
  for(const stage of ['health','post']){

@@ -825,14 +825,6 @@ function createReglyphEngine({api, catalogs, detection, post, assertActive = () 
         send('catalog', { catalog:currentCatalog() });
         send('selection', { count: figma.currentPage.selection.length });
         await restorePreviewCache();
-      } else if (msg.type === 'catalog') {
-        const next = validateSupportedCatalog(msg.catalog);
-        scenarioPreviewCache.delete(scenario);
-        await figma.clientStorage.setAsync('apollo-reglyph-abm-v1-catalog', next);
-        catalog = next;
-        components.clear(); previews.clear(); localComponentPage = null; colorVariables.clear(); invalidate();
-        send('catalog', { catalog });
-        await restorePreviewCache();
       } else if (msg.type === 'reset') {
         invalidate(false);
         send('reset');

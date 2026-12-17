@@ -1372,6 +1372,20 @@ test('retry applies only a failed remaining plan and retains stale/busy protecti
   const success=historyClient();success.feed({type:'done',remainingRows:[],replaced:1,skipped:0,failed:0});const sent=success.sent.length;success.client.retryReplace();assert.equal(success.sent.length,sent);
 });
 
+test('incoming catalog writes and payload type spoofing cannot replace a saved mobile catalog',async()=>{
+  const f=fixture();f.context('iOS');
+  const key='apollo-reglyph-abm-v1-catalog',saved=JSON.parse(JSON.stringify(f.catalogs.default));
+  await f.api.clientStorage.setAsync(key,saved);
+  const forged=Object.assign({},saved,{mappings:[]});
+  const denied=await f.request('catalog',{catalog:forged});
+  assert.match(denied.error,/несовместимы/);
+  assert.equal(f.messages.some(m=>m.event?.type==='catalog'),false);
+  await f.request('ready',{type:'catalog',catalog:forged});
+  assert.deepEqual(await f.api.clientStorage.getAsync(key),saved);
+  assert.equal(f.messages.findLast(m=>m.event?.type==='catalog').event.catalog.mappings[0].newKey,'new');
+  assert.deepEqual(f.swaps,[]);
+});
+
 test('catalog reload refreshes native membership/mapping and picker search without stale cached results',async()=>{
   const f=fixture();f.catalogs.default.newIcons.push({key:'manual',name:'Manual'});f.context();
   await f.request('scan');assert.equal(f.messages.findLast(m=>m.event?.type==='scan').event.rows[0].newKey,'new');

@@ -22,9 +22,52 @@ const {data:embedded,legacyKey,targetKey}=require('./fixtures/v3-audit-compact-i
 const externalKey = '1234567890'.repeat(4);
 const getFixtureIndex=()=>createOfflineAuditIndex(embedded.payload,embedded.dataId);
 const compactPath='/v1/audit-data/compact-index';
-const repositoryPath='/design-system_ab/JSONS/apollo/indexes/athena-audit.json';
+const repositoryPath=new URL(require('../src/v3-audit/static-data.json').files['athena-audit.json'].url).pathname;
 const legacyComponentsPath='/v1/audit-data/legacy-components';
-const pagesRegistryPath='/design-system_ab/JSONS/apollo/indexes/liquid-glass-registry.json';
+const pagesRegistryPath=new URL(require('../src/v3-audit/static-data.json').files['liquid-glass-registry.json'].url).pathname;
+
+function dataReadClock(t){
+ const set=global.setTimeout,clear=global.clearTimeout,dateNow=Date.now,timers=new Map();let now=0;
+ Date.now=()=>now;
+ global.setTimeout=(fn,ms,...args)=>{if(ms!==45000)return set(fn,ms,...args);const id={};timers.set(id,{at:now+ms,fn});return id;};
+ global.clearTimeout=id=>{if(!timers.delete(id))clear(id);};
+ t.after(()=>{global.setTimeout=set;global.clearTimeout=clear;Date.now=dateNow;});
+ return async ms=>{now+=ms;for(const[id,timer]of timers)if(timer.at<=now){timers.delete(id);timer.fn();}await new Promise(resolve=>setImmediate(resolve));};
+}
+
+test('slow repository transfer keeps the audit alive only while new bytes arrive',async t=>{
+ const advance=dataReadClock(t),bytes=new TextEncoder().encode(JSON.stringify(embedded));let stream;
+ const h=fixture(t,{delivery:()=>new Response(new ReadableStream({start(controller){stream=controller;}}))});
+ const work=h.run();await until(()=>!!stream);
+ const a=Math.floor(bytes.length/3),b=2*a;
+ stream.enqueue(bytes.slice(0,a));await advance(0);
+ await advance(30000);stream.enqueue(bytes.slice(a,b));await advance(0);
+ await advance(30000);assert(h.ui.busy());assert(h.progress.some(text=>text.includes('athena-audit.json')));
+ stream.enqueue(bytes.slice(b));stream.close();
+ const result=await work;
+ assert.equal(result.hasAcceptedResult,true);assert.equal(result.dataId,embedded.dataId);
+ assert.equal(result.originalPayload.athenaIndex.source,'proxy');assert.deepEqual(h.calls,[compactPath]);
+ assert.equal(h.posts.some(message=>message.type==='v3-audit-data-cancel'),false);
+});
+
+test('stalled transfer still expires; foreign, duplicate and malformed progress cannot extend it',async t=>{
+ const advance=dataReadClock(t);let stream,cancelled=false;
+ const h=fixture(t,{delivery:()=>new Response(new ReadableStream({start(controller){stream=controller;},cancel(){cancelled=true;}}))});
+ const work=h.run();await until(()=>!!stream);stream.enqueue(new Uint8Array([123]));await advance(0);
+ const request=h.posts.find(message=>message.type==='v3-audit-data-request');await advance(30000);
+ const progress={type:'v3-audit-data-progress',schemaVersion:request.schemaVersion,requestId:request.requestId,ownerRequestId:request.ownerRequestId,receivedBytes:1};
+ for(const value of [progress,{...progress,requestId:'foreign',receivedBytes:2},{...progress,ownerRequestId:'foreign',receivedBytes:2},{...progress,receivedBytes:2,raw:'forged'},{...progress,receivedBytes:33554433}])h.send(value);
+ await advance(15001);const result=await work;
+ assert.equal(result.lastAttempt.error,'AUDIT_DATA_READ_TIMEOUT');assert.equal(result.hasAcceptedResult,false);assert(cancelled);
+});
+
+test('streaming compact index keeps the existing byte bound and cancels an oversized body',async t=>{
+ let cancelled=false;
+ const h=fixture(t,{delivery:()=>new Response(new ReadableStream({
+  start(controller){controller.enqueue(new Uint8Array(32*1024*1024+1));},cancel(){cancelled=true;}
+ }),{headers:{'content-length':'1'}})});
+ const result=await h.run();assert.equal(result.lastAttempt.error,'AUDIT_ATHENA_INDEX_INVALID');assert.equal(result.hasAcceptedResult,false);assert(cancelled);assert.equal(h.swaps(),0);
+});
 
 async function until(fn) {
   for (let i=0;i<400;i++) {
@@ -34,7 +77,7 @@ async function until(fn) {
   assert.fail('Timed out waiting for audit fixture');
 }
 
-function fixture(t,{key=legacyKey,index=getFixtureIndex,breakProperties=false,built=false,delivery}={}) {
+function fixture(t,{key=legacyKey,index=getFixtureIndex,breakProperties=false,built=false,serialized=false,delivery,hashReply}={}) {
   const calls=[], posts=[], imports=[], progress=[], pending=new Map();
   const page={id:'1:1',type:'PAGE',name:'Example',parent:null,children:[],explicitVariableModes:{},
     get visible(){throw TypeError('no such property visible on PAGE node');}};
@@ -64,18 +107,23 @@ function fixture(t,{key=legacyKey,index=getFixtureIndex,breakProperties=false,bu
   const request=async (url,options)=>{
     const pathname=new URL(url).pathname;
     calls.push(pathname);
-    if(delivery)return delivery(pathname,options);
+    if(delivery){
+      const response=await delivery(pathname,options);
+      if([repositoryPath,pagesRegistryPath].includes(pathname)&&response?.ok&&response.body)return new Response(response.body.pipeThrough(new CompressionStream('gzip')),{status:response.status,headers:{'content-type':'application/gzip'}});
+      return response;
+    }
     throw Error('ECONNREFUSED');
   };
   const compatibility=createCompatibilityClient({request,endpoint:'http://localhost:3001/health'});
   const controller=createDesignCheckController({auditEngine:'v3',settingCapabilities:{shellAuditEnabled:true},beforeOperation:compatibility.ensure,
     beforeAudit:kind=>kind==='texts'?compatibility.ensure():undefined,onAudit:input=>ui.start(input),onStopAudit:()=>ui.stop()});
-  let deliver,close,observeChange,preload;
-  const ui=createV3UiClient({request,send:message=>deliver(message),onChange:value=>{
+  let deliver,close,observeChange,preload,glassur;
+  const hashRequests=new Set();
+  const ui=createV3UiClient({request,send:message=>deliver(hashReply&&hashRequests.has(message.requestId)?hashReply(message):message),onChange:value=>{
     if(value.progress!==progress.at(-1))progress.push(value.progress);
     controller.setV3AuditState(value);
   }});
-  const post=message=>{posts.push(message);ui.accept(message);};
+  const post=message=>{posts.push(message);if(message.operation==='sha256')hashRequests.add(message.requestId);ui.accept(message);};
   if(built){
     const listeners=new Map();
     page.on=()=>{};page.off=()=>{};
@@ -90,6 +138,10 @@ function fixture(t,{key=legacyKey,index=getFixtureIndex,breakProperties=false,bu
     const code=fs.readFileSync(path.join(__dirname,'../dist/code.js'),'utf8');
     vm.runInNewContext(code,{figma,__html__:'',TextEncoder,setTimeout,clearTimeout});
     deliver=message=>figma.ui.onmessage(message);
+    if(serialized){
+      let queue=Promise.resolve();
+      deliver=message=>{const task=queue.then(()=>figma.ui.onmessage(message));queue=task.catch(()=>{});return task;};
+    }
     preload=()=>deliver({type:'ready'});
     close=()=>listeners.get('close')?.();
   }else{
@@ -98,18 +150,19 @@ function fixture(t,{key=legacyKey,index=getFixtureIndex,breakProperties=false,bu
       isUnavailable:()=>false,canMutate:()=>true,onBusy(){},onMutation(){revision++;native.invalidate();}});
     deliver=message=>native.accept(message);
     observeChange=event=>native.observeChange(event);
-    preload=()=>native.preloadIndex();
+    preload=()=>native.preloadIndex();glassur=()=>native.loadLiquidGlassPolicy(()=>{});
     close=()=>{native.close();delete globalThis.figma;};
   }
   controller.setAuditReady(true);
   t.after(()=>{ui.close();close();controller.destroy();});
   async function run(){assert.equal(await controller.startAudit(),true);await until(()=>!ui.busy());return ui.snapshot();}
-  return {ui,controller,calls,posts,imports,progress,instance,page,run,pending,figma,observeChange,preload,send:deliver,focused:()=>focused,swaps:()=>swaps};
+  return {ui,controller,calls,posts,imports,progress,instance,page,run,pending,figma,observeChange,preload,glassur,send:deliver,focused:()=>focused,swaps:()=>swaps};
 }
 
 for(const built of [false,true])test('Athena preload '+(built?'working bundle starts on ready':'fixture shares startup work')+' and Stop does not cancel shared preparation',async t=>{
   let acceptIndex;
   const h=fixture(t,{built,delivery:pathname=>{
+    if(pathname===legacyComponentsPath)return Response.json(startupRegistry());
     assert.equal(pathname,compactPath);
     return new Promise(resolve=>{acceptIndex=resolve;});
   }});
@@ -132,14 +185,15 @@ for(const built of [false,true])test('Athena preload '+(built?'working bundle st
   const accepted=h.ui.snapshot();
   assert.equal(accepted.originalPayload.athenaIndex.source,'proxy');
   assert.equal(accepted.dataId,embedded.dataId);
-  assert.deepEqual(h.calls,[compactPath]);
+  assert.deepEqual(h.calls,[compactPath,legacyComponentsPath]);
   assert.equal(h.posts.filter(message=>message.type==='v3-audit-result').length,1);
   assert.equal((await h.run()).hasAcceptedResult,true);
-  assert.deepEqual(h.calls,[compactPath]);
+  assert.deepEqual(h.calls,[compactPath,legacyComponentsPath]);
 });
 
 test('Athena preload fixture keeps the existing repository fallback',async t=>{
  const h=fixture(t,{delivery:pathname=>{
+  if(pathname===legacyComponentsPath)return Response.json(startupRegistry());
   if(pathname===compactPath)return new Response(null,{status:404});
   assert.equal(pathname,repositoryPath);
   return Response.json(embedded);
@@ -147,7 +201,7 @@ test('Athena preload fixture keeps the existing repository fallback',async t=>{
  h.preload();
  const result=await h.run();
  assert.equal(result.originalPayload.athenaIndex.source,'repository');
- assert.deepEqual(h.calls,[compactPath,repositoryPath]);
+ assert.deepEqual(h.calls,[compactPath,repositoryPath,legacyComponentsPath]);
 });
 
 test('Athena preload fixture retries failed preparation through the normal audit reader',async t=>{
@@ -720,6 +774,13 @@ function liquidGlassRegistry(indexId=embedded.dataId){
   const registry={schemaVersion:'apollo.legacy-components.v1',platform:'iOS',sourceIndexDataId:indexId,
     families:[{key:legacyKey,name:'Fixture',variantKeys:[],variantCondition:null}]};
   return Object.assign(registry,{registryId:createHash('sha256').update(JSON.stringify(registry)).digest('hex')});
+}
+function startupRegistry(){
+ const catalog=structuredClone(require('./fixtures/glassur-catalog.json'));
+ for(const family of catalog.targets)family.fileKey='SyntheticLibrary';
+ const registry=Object.assign({},liquidGlassRegistry(),{scope:catalog.scope,migration:{schemaVersion:'apollo.liquid-glass-migration.v1',catalog}});
+ delete registry.registryId;registry.registryId=createHash('sha256').update(JSON.stringify(registry)).digest('hex');
+ return registry;
 }
 const pagesRegistries=registries=>Response.json({schemaVersion:'apollo.liquid-glass-pages.v1',registries});
 
@@ -1596,6 +1657,54 @@ for(const paired of [true,false])test('multi-property rendered swap events '+(pa
   assert.equal(await h.ui.action(action(recheck,sibling.id)),paired);
   if(paired)await until(()=>!h.ui.busy());
   assert.equal(siblingMain.key,paired?targetKey:legacyKey);
+  assert.equal(Object.values(sibling.componentProperties)[0].value,'Example label');
+});
+
+for(const scenario of ['owned','unknown','foreign','topology'])test('verified rollback scopes a late rendered-layer notification: '+scenario,async t=>{
+  let captures=0,renderedId;
+  const h=fixture(t,{index(){
+    if(++captures===2){
+      const id=scenario==='unknown'?renderedId+';9:99':renderedId;
+      const node=scenario==='foreign'?{id,type:'TEXT',parent:sibling}:undefined;
+      h.observeChange({nodeChanges:[{id,node,type:'PROPERTY_CHANGE',properties:scenario==='topology'?['children']:['visible','fills']}]});
+    }
+    return getFixtureIndex();
+  }});
+  const pair=corpButtonFixture(h,'lose-icon');
+  renderedId='I'+h.instance.id+';16:11394;448:39853';
+  const swap=h.instance.swapComponent;
+  h.instance.swapComponent=function(target){
+    swap.call(this,target);
+    this.children[0].children[0].children[0].id=renderedId;
+  };
+  let siblingMain=pair.source;
+  const sibling=Object.assign({},h.instance,{
+    id:'3:1',children:[],componentProperties:{'Label#1':{type:'TEXT',value:'Example label'}},
+    getMainComponentAsync:async()=>siblingMain,
+    swapComponent(next){
+      siblingMain=next;
+      this.componentProperties={'Label#2':{type:'TEXT',value:'Core default'}};
+    },
+    setProperties(updates){for(const [key,value] of Object.entries(updates))this.componentProperties[key].value=value;},
+  });
+  h.page.children.push(sibling);
+  h.page.selection.push(sibling);
+  const action=(snapshot,id)=>snapshot.originalPayload.visibleViews.themization.find(row=>row.nodeId===id).actions[0].id;
+  const first=await h.run();
+  assert.equal(await h.ui.action(action(first,h.instance.id)),false);
+  await until(()=>!h.ui.busy());
+  assert.equal(pair.stats().undos,1);
+  assert.equal((await h.instance.getMainComponentAsync()).key,legacyKey);
+
+  const recheck=h.ui.snapshot();
+  const scoped=scenario==='owned';
+  assert.equal(recheck.sourceChange?.reason,scoped?'swap-branch-unobserved':'outside-observation');
+  assert.equal(recheck.originalPayload.mutationAvailable,scoped);
+  const other=action(recheck,sibling.id);
+  assert.equal(recheck.staleActionIds?.includes(other)??false,false);
+  assert.equal(await h.ui.action(other),scoped);
+  if(scoped)await until(()=>!h.ui.busy());
+  assert.equal(siblingMain.key,scoped?targetKey:legacyKey);
   assert.equal(Object.values(sibling.componentProperties)[0].value,'Example label');
 });
 
@@ -2690,4 +2799,365 @@ for(const [reason,expectedError] of [
  assert.equal(h.posts.filter(m=>m.type==='v3-audit-result').length,1);
  const error=h.posts.find(m=>m.type==='v3-audit-operation-error');
  assert.equal(error.code,expectedError);
+});
+
+
+test('Loading refuses readiness when neither Proxy nor the required startup index is available',async t=>{
+  const h=fixture(t,{built:true,delivery:async()=>{throw Error('ECONNREFUSED');}});
+  h.preload();await until(()=>h.calls.includes(repositoryPath));
+  const buildId=createHash('sha256').update(fs.readFileSync(path.join(__dirname,'../dist/build-inputs.json'))).digest('hex');
+  await h.send({type:'apollo-resource-request',requestId:'offline-bootstrap',buildId});
+  await until(()=>h.posts.some(m=>m.type==='apollo-resource-result'&&m.requestId==='offline-bootstrap'));
+  const ready=h.posts.find(m=>m.type==='apollo-resource-result'&&m.requestId==='offline-bootstrap');
+  assert.equal(ready?.error,'AUDIT_ATHENA_INDEX_UNAVAILABLE');
+  assert.deepEqual(Object.keys(ready).sort(),['buildId','error','requestId','type']);assert.equal(ready.buildId,buildId);
+  assert.equal(await h.controller.startAudit(),true);
+  await until(()=>!h.ui.busy());
+  assert.equal(h.ui.snapshot().hasAcceptedResult,false);
+  assert.equal(h.ui.snapshot().lastAttempt.error,'AUDIT_ATHENA_INDEX_UNAVAILABLE');
+  assert.equal(h.swaps(),0);assert.equal(h.ui.busy(),false);
+});
+
+test('native preparation timings keep the validated result and reject a bad digest before indexing',async()=>{
+ const stages=[];
+ const read=runtime.exports.readOfflineAuditIndex;
+ const result=await read({source:'proxy',text:JSON.stringify(embedded)},()=>{},(stage,ms)=>stages.push({stage,ms}));
+ assert.equal(result.index.dataId,embedded.dataId);
+ assert.deepEqual(stages.map(x=>x.stage),['parse','hash','index']);
+ assert(stages.every(x=>Number.isFinite(x.ms)&&x.ms>=0));
+ const invalidStages=[];
+ await assert.rejects(read({source:'proxy',text:JSON.stringify({...embedded,dataId:'0'.repeat(64)})},()=>{},stage=>invalidStages.push(stage)),/AUDIT_ATHENA_INDEX_INVALID/);
+ assert(!invalidStages.includes('index'));
+});
+
+for(const mode of ['browser','unavailable','wrong','malformed'])test('native startup retains integrity with SHA relay: '+mode,async t=>{
+ const h=fixture(t,{delivery:pathname=>Response.json(pathname===compactPath?embedded:startupRegistry()),
+  hashReply:mode==='browser'?undefined:reply=>{
+   const changed=Object.assign({},reply);
+   if(mode==='unavailable'){delete changed.result;changed.error='AUDIT_CRYPTO_UNAVAILABLE';}
+   else changed.result=mode==='wrong'?'0'.repeat(64):true;
+   return changed;
+  }});
+ if(mode==='wrong'||mode==='malformed')await assert.rejects(h.preload(),/AUDIT_ATHENA_INDEX_INVALID/);
+ else{await h.preload();assert.equal((await h.run()).hasAcceptedResult,true);}
+ const requests=h.posts.filter(m=>m.operation==='sha256');assert.equal(requests.length,1);
+ assert.equal(requests[0].text,JSON.stringify(embedded.payload));
+ assert.deepEqual(h.calls,mode==='wrong'||mode==='malformed'?[compactPath]:[compactPath,legacyComponentsPath]);
+ assert.equal(h.swaps(),0);
+});
+
+for(const invalid of [false,true])test('Loading waits for both Supabase gzip files: '+(invalid?'rejects bad registry':'iOS and Glassur reuse'),async t=>{
+ let finish,finishRegistry;
+ const h=fixture(t,{delivery:pathname=>{
+  if([compactPath,legacyComponentsPath].includes(pathname))return new Response(null,{status:404});
+  if(pathname===repositoryPath)return new Promise(resolve=>finish=resolve);
+  assert.equal(pathname,pagesRegistryPath);return new Promise(resolve=>finishRegistry=resolve);
+ }});
+ let settled=false;
+ const ready=h.preload().then(()=>settled=true,error=>{settled=error.message;});
+ await until(()=>!!finish);finish(Response.json(embedded));await until(()=>!!finishRegistry);
+ assert.equal(settled,false);
+ const registry=startupRegistry();
+ if(invalid)registry.registryId='0'.repeat(64);
+ finishRegistry(Response.json({schemaVersion:'apollo.liquid-glass-pages.v1',migrationIndexDataId:embedded.dataId,registries:{[embedded.dataId]:registry}}));
+ await ready;
+ if(invalid){assert.equal(settled,'AUDIT_LIQUID_GLASS_DATA_INVALID');return;}
+ assert.equal(settled,true);const calls=h.calls.slice();
+ assert(h.controller.updateSetting('pickerLabel','iOS'));
+ assert.equal((await h.run()).hasAcceptedResult,true);assert((await h.glassur()).migration.catalog);
+ assert.deepEqual(h.calls,calls);assert.deepEqual(calls,[compactPath,repositoryPath,legacyComponentsPath,pagesRegistryPath]);
+ assert.equal(h.swaps(),0);
+});
+
+test('Loading rejects a complete startup index with an invalid hash',async t=>{
+ const h=fixture(t,{built:true,delivery:()=>Response.json(Object.assign({},embedded,{dataId:'0'.repeat(64)}))});
+ const buildId=createHash('sha256').update(fs.readFileSync(path.join(__dirname,'../dist/build-inputs.json'))).digest('hex');
+ await h.send({type:'apollo-resource-request',requestId:'startup-bad-hash',buildId});
+ await until(()=>h.posts.some(m=>m.type==='apollo-resource-result'&&m.requestId==='startup-bad-hash'));
+ const reply=h.posts.find(m=>m.type==='apollo-resource-result'&&m.requestId==='startup-bad-hash');assert.equal(reply?.error,'AUDIT_ATHENA_INDEX_INVALID');assert.equal(h.swaps(),0);
+});
+
+test('compiled startup does not hold a serial host handler while waiting for its data replies',async t=>{
+ const h=fixture(t,{built:true,serialized:true,delivery:pathname=>{
+  if(pathname===compactPath)return Response.json(embedded);
+  assert.equal(pathname,legacyComponentsPath);return Response.json(startupRegistry());
+ }});
+ await h.preload();
+ const buildId=createHash('sha256').update(fs.readFileSync(path.join(__dirname,'../dist/build-inputs.json'))).digest('hex');
+ const request=h.send({type:'apollo-resource-request',requestId:'serial-startup',buildId});
+ const returned=await Promise.race([request.then(()=>true),new Promise(resolve=>setTimeout(()=>resolve(false),300))]);
+ assert.equal(returned,true,'Bootstrap must release the host callback so data responses can enter');
+ await until(()=>h.posts.some(m=>m.type==='apollo-resource-result'&&m.requestId==='serial-startup'));
+ const result=h.posts.find(m=>m.type==='apollo-resource-result'&&m.requestId==='serial-startup');assert.equal(result.error,undefined);
+ const progress=h.posts.filter(m=>m.type==='apollo-resource-progress'&&m.requestId==='serial-startup');
+ assert(progress.some(m=>m.stage==='athena-verify'));assert(progress.some(m=>m.stage==='glassur-verify'));
+ assert(progress.every((m,i)=>m.buildId===buildId&&m.sequence>0&&(!i||m.sequence>progress[i-1].sequence)));
+ assert.equal((await h.run()).hasAcceptedResult,true);assert.deepEqual(h.calls,[compactPath,legacyComponentsPath]);
+});
+
+for(const mode of ['geometry','extra','theme','target','explicit','lost','unknown','late edit','batch','mismatch',
+ 'unrelated change','unrelated removal','mixed additions','per instance','invalid map','late conflict'])test('Corporate availability before first swap: '+mode,async t=>{
+ const h=fixture(t);
+ const parent={id:'3:1',type:'FRAME',visible:true,parent:h.page,height:500,name:'Shared',explicitVariableModes:{},resolvedVariableModes:{theme:'corp'}};
+ const first=Object.assign(h.instance,{parent,resolvedVariableModes:{theme:'corp',colors:'day'},explicitVariableModes:{}});
+ const second=Object.assign({},first,{id:'1:3',name:'Other',resolvedVariableModes:{theme:'corp',colors:'day'}});
+ let secondMain=await first.getMainComponentAsync();
+ second.getMainComponentAsync=async()=>secondMain;
+ second.swapComponent=main=>{secondMain=main;};
+ parent.children=[first,second];h.page.children=[parent];h.page.selection=[parent];
+ h.figma.getNodeByIdAsync=async id=>[parent,first,second].find(n=>n.id===id)||null;
+ if(mode==='unknown')delete second.resolvedVariableModes;
+ if(mode==='unrelated change'||mode==='unrelated removal')parent.resolvedVariableModes.other='day';
+ if(mode==='per instance')second.resolvedVariableModes.other='night';
+ const result=await captureWhileReadingLibrary(h,()=>{
+  parent.height++;
+  if(mode==='unrelated change')parent.resolvedVariableModes.other='night';
+  if(mode==='unrelated removal')delete parent.resolvedVariableModes.other;
+  if(mode==='mixed additions')parent.resolvedVariableModes={theme:'corp',colors:'day',other:'night'};
+  if(mode==='per instance'||mode==='late conflict')parent.resolvedVariableModes.other='day';
+  if(mode==='invalid map')parent.resolvedVariableModes.other=null;
+  if(mode==='lost')parent.resolvedVariableModes={};
+  if(['extra','target','unknown','late edit','batch','mismatch'].includes(mode))parent.resolvedVariableModes={theme:'corp',colors:mode==='mismatch'?'night':'day'};
+  if(mode==='theme')parent.resolvedVariableModes={theme:'other'};
+  if(mode==='explicit')parent.explicitVariableModes={theme:'other'};
+  if(mode==='target')first.resolvedVariableModes={theme:'other'};
+  h.observeChange({nodeChanges:[{type:'PROPERTY_CHANGE',node:parent,id:parent.id,properties:['height']}]});
+ });
+ assert(result.hasAcceptedResult,result.lastAttempt.error);
+ const rows=result.originalPayload.visibleViews.themization;
+ assert.equal(rows.length,2);
+ const stale=rows.filter(row=>result.staleActionIds?.includes(row.actions[0].id)).map(row=>row.nodeId);
+ const both=['theme','lost','explicit','mismatch','invalid map'].includes(mode);
+ assert.deepEqual(stale,both?[first.id,second.id]:mode==='target'?[first.id]:['unknown','per instance'].includes(mode)?[second.id]:[]);
+ const checks=result.trace.sessions[0].native.events.filter(event=>event.event==='component-mode-check');
+ if(mode==='per instance')assert.deepEqual(checks.map(e=>[e.nodeId,e.outcome,e.reason,e.total,e.checked]),[
+  [first.id,'kept','unrelated-modes',1,0],[second.id,'blocked','mode-conflict',1,1],
+ ]);
+ if(mode==='mixed additions')assert(checks.some(e=>e.outcome==='kept'&&e.reason==='matching-modes'&&e.total===2&&e.checked===1));
+ if(mode==='invalid map')assert(checks.some(e=>e.outcome==='blocked'&&e.reason==='mode-map-unavailable'));
+ if(mode==='late edit')parent.explicitVariableModes={theme:'other'};
+ if(mode==='late conflict')parent.resolvedVariableModes.colors='night';
+ if(mode==='batch'){
+  assert.equal(await h.ui.replaceAllCorporate(result.runId),true);
+  assert.equal((await first.getMainComponentAsync()).key,targetKey);
+  assert.equal(secondMain.key,targetKey);
+  return;
+ }
+ const available=rows.find(row=>!stale.includes(row.nodeId));
+ if(available){
+  await h.ui.action(available.actions[0].id);
+  await until(()=>!h.ui.busy());
+  assert.equal(h.swaps()+Number(secondMain.key===targetKey),mode.startsWith('late ')?0:1);
+ }
+});
+
+test('a separate edit during a failed swap prevents global Undo and stops the batch',async t=>{
+ const h=fixture(t),pair=corpButtonFixture(h,'lose-icon');
+ const sibling={id:'1:8',type:'FRAME',name:'Neighbor',parent:h.page,visible:true,children:[]};
+ h.page.children.push(sibling);
+ const swap=h.instance.swapComponent;
+ h.instance.swapComponent=function(main){
+  swap.call(this,main);
+  sibling.name='Independent edit';
+  h.observeChange({nodeChanges:[{type:'PROPERTY_CHANGE',id:sibling.id,node:sibling,properties:['name']}]});
+ };
+ const result=await h.run();
+ assert.equal(await h.ui.replaceAllCorporate(result.runId),false);
+ await until(()=>!h.ui.busy());
+ assert.equal(pair.stats().swaps,1);
+ assert.equal(pair.stats().undos,0);
+ assert.equal(sibling.name,'Independent edit');
+ const trace=h.ui.snapshot().trace.sessions.flatMap(s=>s.native?.events||[]);
+ assert(trace.some(e=>e.event==='component-swap-failed'&&e.outcome==='unverified'));
+});
+
+test('Corporate availability before first swap: geometry on a shared frame with seven nested direct replacements',async t=>{
+ const h=fixture(t);
+ const frame={id:'3:1',parent:h.page,name:'Shared',type:'FRAME',height:400,visible:true,explicitVariableModes:{},resolvedVariableModes:{theme:'corp'}};
+ const group={...frame,id:'3:2',parent:frame,name:'Group'};
+ const sibling={...frame,id:'3:3',parent:frame,name:'Sibling',children:[],resolvedVariableModes:{other:'day'}};
+ const source=await h.instance.getMainComponentAsync();
+ const instances=Array.from({length:7},(_,index)=>{
+  let current=source;
+  return {...h.instance,id:'1:'+(index+2),parent:group,explicitVariableModes:{},resolvedVariableModes:{theme:'corp'},
+   getMainComponentAsync:async()=>current,swapComponent(main){current=main;}};
+ });
+ h.page.children=h.page.selection=[frame];frame.children=[group,sibling];group.children=instances;
+ h.figma.getNodeByIdAsync=async id=>[frame,group,sibling,...instances].find(n=>n.id===id)||null;
+ const result=await captureWhileReadingLibrary(h,()=>{
+  for(const node of [sibling,group]){
+   node.height++;frame.height++;
+   frame.resolvedVariableModes={theme:'corp',other:'day'};
+   h.observeChange({nodeChanges:[node,frame].map(n=>({type:'PROPERTY_CHANGE',node:n,id:n.id,properties:['height']}))});
+  }
+ });
+ assert(result.hasAcceptedResult,result.lastAttempt.error);
+ assert.equal(result.originalPayload.visibleViews.themization.length,7);
+ assert.deepEqual(result.staleActionIds||[],[]);
+ const checks=result.trace.sessions[0].native.events.filter(event=>event.event==='component-mode-check');
+ assert.equal(checks.length,7);
+ assert(checks.every(e=>e.stage==='publish'&&e.outcome==='kept'&&e.reason==='unrelated-modes'));
+ assert.equal(await h.ui.replaceAllCorporate(result.runId),true);
+ for(const instance of instances)assert.equal((await instance.getMainComponentAsync()).key,targetKey);
+});
+
+for(const mode of ['owned','live root','foreign','unrelated','topology','stale child','wrong main','other field'])test('Nested Tag recheck after a rendered mainComponent notification: '+mode,async t=>{
+ let captures=0;
+ const h=fixture(t,{index(){
+  if(++captures===2){
+   const id=mode==='unrelated'?'I3:1;6:2;5:12':'I3:1;6:2;5:1';
+   const properties=mode==='topology'?['mainComponent','children']:['mainComponent','width','height','effectStyleId'];
+   if(mode==='other field')properties.push('componentProperties');
+   const node=mode==='foreign'?{id,type:'INSTANCE',parent:sibling}:mode==='live root'?tag:undefined;
+   h.observeChange({nodeChanges:[{id,node,type:'PROPERTY_CHANGE',properties}]});
+   if(mode==='stale child')tag.children=[];
+   if(mode==='wrong main')tag.getMainComponentAsync=async()=>legacy;
+  }
+  return getFixtureIndex();
+ }});
+ const legacy=await h.instance.getMainComponentAsync();
+ const group={id:'3:1',name:'Group',parent:h.page,type:'INSTANCE',visible:true,componentProperties:{},
+  getMainComponentAsync:async()=>({...legacy,key:externalKey,parent:null})};
+ const tag=Object.assign(h.instance,{id:'I3:1;6:3',parent:group});
+ const label={id:'I3:1;6:2;5:1;9:4',name:'Label',visible:true,type:'TEXT',characters:'Example',parent:tag,fontName:{family:'Inter',style:'Regular'}};
+ tag.children=[label];group.children=[tag];
+ let secondMain=legacy;
+ const sibling={...tag,id:'3:2',parent:h.page,children:[],getMainComponentAsync:async()=>secondMain,swapComponent(next){secondMain=next;}};
+ h.page.children=h.page.selection=[group,sibling];
+ h.figma.getNodeByIdAsync=async id=>[group,tag,label,sibling].find(node=>node.id===id)||null;
+ const result=await h.run();
+ assert.equal(result.originalPayload.visibleViews.themization.length,2);
+ const owned=mode==='owned'||mode==='live root';
+ const success=await h.ui.replaceAllCorporate(result.runId);
+ const recheck=h.posts.find(m=>m.type==='v3-audit-result'&&m.requestId!==result.runId);
+ assert.equal(recheck?.sourceChange?.reason,owned?'swap-branch-unobserved':'outside-observation');
+ assert.equal(success,owned);
+ assert.equal(secondMain.key,owned?targetKey:legacyKey);
+ assert.equal(h.ui.snapshot().originalPayload.mutationAvailable,owned);
+});
+
+for(const mode of ['retained','reset','two icons','ambiguous','foreign','wrong placeholder','lost icon',
+ 'conflicting id','two unknown paths','renamed target','one named sibling','wrong renamed default'])test('Input numbered addon preserves the selected icon: '+mode,async t=>{
+ const route=require('../src/v3-audit/corporate-core-migrations.json').find(r=>r.targetName==='[D] Input'&&r.sourceName.includes('[Corporate]'));
+ const [from,to]=Object.entries(route.variants)[0];
+ const payload=structuredClone(embedded.payload),rows=payload.components.rows;
+ rows[route.sourceKey]={...rows[rows[legacyKey].componentKey],name:route.sourceName};
+ rows[from]={...rows[legacyKey],componentKey:route.sourceKey};
+ const h=fixture(t,{index:()=>createOfflineAuditIndex(payload,embedded.dataId)}),root=h.instance;
+ const main=(key,parent)=>({id:key,key,type:'COMPONENT',name:key,remote:true,children:[],parent:parent?{type:'COMPONENT_SET',key:parent}:null});
+ const source=main(from,route.sourceKey),target=main(to,route.targetKey);
+ const placeholder=main('placeholder'),addon=main('addon'),foreign=main('different'),fallback=main('default');
+ const arrow=main('arrow'),calendar=main('calendar');
+ let current=source,undos=0;
+ function part(id,name,component,icon=fallback){
+  let selected=component;
+  const layer={id,name,visible:true,type:'INSTANCE',componentProperties:{},children:[],getMainComponentAsync:async()=>selected,
+   swapComponent(next){
+    if(mode==='lost icon'&&next===arrow)return;
+    selected=next;
+    if(next===addon)this.children=[part(id+';9:1','Icon',fallback)];
+   }};
+  if(component===addon)layer.children=[part(id+';9:1','Icon',icon)];
+  return layer;
+ }
+ const slots=(id,children)=>({id,type:'FRAME',name:'RightAddons',visible:true,children});
+ source.children=[slots('5:1',[part('5:2','RightAddon2',placeholder),part('5:3','RightAddon1',placeholder)])];
+ target.children=[slots('6:1',[part('6:2',mode==='ambiguous'?'RightAddon1':'RightAddon2',placeholder),
+  part('6:3','RightAddon1',mode==='wrong placeholder'||mode==='wrong renamed default'?foreign:placeholder)])];
+ const two=mode==='two icons'||mode==='two unknown paths';
+ const right=part(mode==='two unknown paths'||mode==='one named sibling'?'I1:2;7:3':'I1:2;5:3','🔩 Addon',addon,arrow);
+ const other=two?part(mode==='two unknown paths'?'I1:2;7:2':'I1:2;5:2','🔩 Addon',addon,calendar):part('I1:2;5:2','RightAddon2',placeholder);
+ const original=slots('I1:2;5:1',[other,right]);
+ root.children=[original];root.overrides=original.children.filter(n=>n.name==='🔩 Addon').map(n=>({id:n.id,overriddenFields:['mainComponent']}));
+ root.componentProperties={};root.getMainComponentAsync=async()=>current;
+ root.swapComponent=next=>{
+  current=next;
+  const selected=mode==='retained'?addon:mode==='foreign'?foreign:placeholder;
+  const renamed=mode==='renamed target'||mode==='wrong renamed default';
+  const first=part(mode==='conflicting id'?'I1:2;6:2':'I1:2;6:3',renamed?'🔩 Addon':'RightAddon1',selected,arrow);
+  root.children=[slots('I1:2;6:1',[part(mode==='conflicting id'?'I1:2;6:3':'I1:2;6:2','RightAddon2',placeholder),first])];
+ };
+ h.figma.importComponentByKeyAsync=async key=>key===from?source:target;
+ h.figma.commitUndo=()=>{};
+ h.figma.triggerUndo=()=>{undos++;current=source;root.children=[original];};
+ const audit=await h.run();
+ const action=audit.originalPayload.visibleViews.themization[0].actions[0];
+ const accepted=await h.ui.action(action.id);
+ await until(()=>!h.ui.busy());
+ const ok=['retained','reset','two icons','renamed target','one named sibling'].includes(mode);
+ assert.equal(accepted,ok,JSON.stringify(h.posts.findLast(m=>m.trace?.firstFailure)?.trace.firstFailure));
+ assert.equal(undos,ok?0:1);assert.equal(current,ok?target:source);
+ const [second,first]=root.children[0].children;
+ assert.equal(await first.getMainComponentAsync(),addon);
+ assert.equal(await first.children[0].getMainComponentAsync(),arrow);
+ if(two)assert.equal(await second.children[0].getMainComponentAsync(),calendar);
+ else assert.equal(await second.getMainComponentAsync(),placeholder);
+});
+
+test('Corporate batch keeps both page actions after the last top stroke notification',async t=>{
+ let captures=0;
+ const h=fixture(t,{index(){
+  if(++captures===6)h.observeChange({nodeChanges:[
+   {id:last.id,node:last,type:'PROPERTY_CHANGE',properties:['mainComponent','width','height','strokeRightWeight','strokeLeftWeight','strokeBottomWeight','fills','stokeTopWeight','strokes','opacity','name','componentProperties']},
+   {id:'I'+last.id+';9:1;9:2',type:'PROPERTY_CHANGE',properties:['componentProperties']},
+  ]});
+  return getFixtureIndex();
+ }});
+ const source=await h.instance.getMainComponentAsync();
+ const instances=Array.from({length:5},(_,i)=>{
+  let main=source;
+  return {...h.instance,id:'1:'+(i+2),getMainComponentAsync:async()=>main,swapComponent(next){main=next;}};
+ });
+ const last=Object.assign(instances[4],{width:260,height:56,strokeTopWeight:1,strokeBottomWeight:1,
+  strokeLeftWeight:1,strokeRightWeight:1,fills:[],strokes:[]});
+ h.page.children=h.page.selection=instances;
+ const theme={id:'theme',key:'theme-key',name:'Theme',remote:true,modes:[{modeId:'promo',name:'Promo'},{modeId:'corp',name:'Corp'}]};
+ const font={id:'font',key:'font-key',name:'Font',remote:true,modes:[{modeId:'system',name:'System (SF)'},{modeId:'alfa',name:'AlfaSans'}]};
+ h.page.explicitVariableModes={theme:'promo',font:'system'};
+ h.page.setExplicitVariableModeForCollection=(collection,mode)=>{h.page.explicitVariableModes[collection.id]=mode;};
+ h.figma.variables.getVariableCollectionByIdAsync=async id=>[theme,font].find(c=>c.id===id)??null;
+ const result=await h.run();
+ assert.equal(result.originalPayload.visibleViews.themization.length,5);
+ const success=await h.ui.replaceAllCorporate(result.runId);
+ const final=h.ui.snapshot();
+ assert.equal(final.originalPayload.visibleViews.themization.length,0);
+ assert.equal(final.originalPayload.mutationAvailable,true,final.sourceChange?.reason);
+ assert.equal(success,true);
+ assert.equal(final.operation.message,'Заменено 5 из 5.');
+ for(const kind of ['theme','font']){
+  const current=h.ui.snapshot();
+  const action=current.originalPayload.baseChecks.find(b=>b.id===kind).actions[0];
+  assert(!current.staleActionIds?.includes(action.id));
+  assert(await h.ui.action(action.id));
+  await until(()=>!h.ui.busy());
+ }
+ assert.deepEqual(h.page.explicitVariableModes,{theme:'corp',font:'alfa'});
+});
+
+for(const field of ['stokeTopWeight','strokeTopWeight'])test('Top stroke notifications compare the actual observed value: '+field,async t=>{
+ const h=fixture(t),node=h.instance,guard=()=>{};
+ node.strokeTopWeight=1;
+ const observation=createV3SourceObservation();
+ await observation.beginTraversal([node],guard);
+ await observation.snapshot.prepareNodes([node]);
+ const event={nodeChanges:[{id:node.id,node,type:'PROPERTY_CHANGE',properties:[field]}]};
+ observation.queueCaptureChange(event);
+ assert.deepEqual(await observation.finishCapture(guard),new Map());
+ assert.equal(await observation.unchanged(event,true),true);
+ assert.deepEqual(await observation.impacts(event),new Map());
+ node.strokeTopWeight=2;
+ const changed=new Map([[node.id,new Set(['strokeTopWeight'])]]);
+ observation.queueCaptureChange(event);
+ assert.deepEqual(await observation.finishCapture(guard),changed);
+ assert.deepEqual(await observation.impacts(event),changed);
+ assert.equal(await observation.unchanged(event,true),false);
+});
+
+test('Top stroke notification without observed strokeTopWeight cannot authorize a write',async t=>{
+ const h=fixture(t);
+ const result=await captureWhileReadingLibrary(h,()=>{
+  h.observeChange({nodeChanges:[{id:h.instance.id,node:h.instance,type:'PROPERTY_CHANGE',properties:['stokeTopWeight']}]});
+ });
+ assert.equal(result.sourceChange.reason,'unobserved-property');
+ assert.equal(result.originalPayload.mutationAvailable,false);
 });

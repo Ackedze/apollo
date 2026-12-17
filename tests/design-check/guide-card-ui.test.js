@@ -45,7 +45,7 @@ test('one disclosure retains the question of each recommendation without empty o
 });
 
 
-test('pattern captions, examples, lists and real usage survive the presentation without invented titles',()=>{
+test('pattern captions, examples and lists survive while technical answer details stay hidden',()=>{
  const dom=new JSDOM('<div id="root"></div>',{runScripts:'dangerously'});dom.window.eval(bundle);const d=dom.window.document;
  const rule='**Условие.**\n\n- Сохраняй 48 dp.\n- Не теряй исключение.\n\n🍏 [Пример](https://example.test/ios)\n\nПаттерн: «Хаптик», v.1.4';
  const footer='*Токены: всего 1 200 · вход 1 000 (из них кеш: 800) · выход 200.*';
@@ -56,10 +56,10 @@ test('pattern captions, examples, lists and real usage survive the presentation 
  assert.deepEqual([...d.querySelectorAll('.apollo-answer-rule li')].map(li=>li.textContent.replace('–','').trim()),['Сохраняй 48 dp.','Не теряй исключение.']);
  assert.equal(d.querySelector('.apollo-answer-rule a').href,'https://example.test/ios');
  assert.equal(d.querySelector('.apollo-answer-source').textContent,'Паттерн: «Хаптик», v.1.4');
- const details=d.querySelector('.apollo-answer-details');assert.equal(details.open,false);
- assert(details.textContent.includes('всего 1 200'));assert(details.textContent.includes('Агент: Codex'));
+ assert.equal(d.querySelectorAll('.apollo-answer-details').length,0);
+ assert(!d.querySelector('.apollo-answer-blocks').textContent.includes('всего 1 200'));
+ assert(!d.querySelector('.apollo-answer-blocks').textContent.includes('Агент: Codex'));
  assert.equal(d.querySelectorAll('.apollo-answer-rule .md-em').length,0);
- details.querySelector('summary').click();assert.equal(details.open,true);
  close();dom.window.close();
 });
 

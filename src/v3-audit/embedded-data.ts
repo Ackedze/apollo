@@ -165,6 +165,7 @@ export function createOfflineAuditIndex(input: OfflineIndexInput, dataId: string
       const targetKey = own(bundled.variants, key)!;
       const channel = bundled.platform === 'Desktop + MobileWeb' ? platform : bundled.platform;
       const cached = find(targetKey);
+      const axes = cached.state === 'found' ? parseVariantName(cached.variantName) : {};
       const reference: LibraryComponent = cached.state === 'found' ? cached.reference : {
         key: bundled.targetKey, name: bundled.targetName, names: [bundled.targetName],
         displayName: bundled.targetName, status: 'current', role: bundled.role,
@@ -175,6 +176,7 @@ export function createOfflineAuditIndex(input: OfflineIndexInput, dataId: string
         migration: {
           sourceFamilyKey: bundled.sourceKey, targetFamilyKey: bundled.targetKey,
           publishedSourceKey: bundled.publishedSourceKey,
+          expectedVariant: Object.keys(axes).length ? axes : undefined,
           nested: bundleNested.get(channel)!, bundled: true as const,
         },
       };
@@ -195,7 +197,7 @@ export function createOfflineAuditIndex(input: OfflineIndexInput, dataId: string
   let variantsByFamily: Map<string, Array<{key:string; name:string}>> | undefined;
   const tagFamilies = new Map<string, string[]>();
   const choiceCache = new Map<string, ComponentReplacementChoice[]>();
-  function replacementChoices(key: string, platform: AuditChannel): readonly ComponentReplacementChoice[] {
+  function replacementChoices(key: string, platform: AuditChannel, reportTie?: (keys: string[]) => void): readonly ComponentReplacementChoice[] {
     if (!bundleChannels.has(platform)) return [];
     const source = find(key);
     if (source.state !== 'found' || !source.variantName || !source.reference.name?.includes('[Corporate]') ||
@@ -204,7 +206,7 @@ export function createOfflineAuditIndex(input: OfflineIndexInput, dataId: string
     if (!channel || !bundleNested.has(channel)) return [];
     const cacheKey = channel + ':' + key;
     const cached = choiceCache.get(cacheKey);
-    if (cached) return cached;
+    if (cached && !reportTie) return cached;
     const choices: ComponentReplacementChoice[] = [];
     choiceCache.set(cacheKey, choices);
 
@@ -261,6 +263,7 @@ export function createOfflineAuditIndex(input: OfflineIndexInput, dataId: string
       })) : variantsByFamily.get(targetFamilyKey) ?? [];
       let best: {score:number; choice:ComponentReplacementChoice} | undefined;
       let ambiguous = false;
+      let tied: string[] | undefined;
       for (const candidate of candidates) {
         const props = parseVariantName(candidate.name);
         const indexed = useVerified ? null : find(candidate.key);
@@ -279,6 +282,10 @@ export function createOfflineAuditIndex(input: OfflineIndexInput, dataId: string
         } else if (!variantPropertiesEqual(sourceProperties, props)) continue;
         // Prefer retaining the selected/disabled states before differences in shape or controls.
         const score = changes.reduce((total, change) => total + (own(tagChangeCost,change.property) ?? 1), 0);
+        if (reportTie && best) {
+          if (score < best.score) tied = undefined;
+          if (score === best.score) (tied ??= [best.choice.key]).push(candidate.key);
+        }
         if (!tag && best) { ambiguous = true; break; }
         if (best && (score > best.score || score === best.score && candidate.key >= best.choice.key)) continue;
         if (useVerified) delete props.View;
@@ -287,6 +294,7 @@ export function createOfflineAuditIndex(input: OfflineIndexInput, dataId: string
           nested:bundleNested.get(channel)!, expectedVariant:props,
         }}};
       }
+      if (tied) reportTie?.(tied);
       if (best && !ambiguous) choices.push(best.choice);
     }
     return choices.sort((a,b)=>a.name.localeCompare(b.name));
@@ -355,7 +363,10 @@ export function createOfflineAuditIndex(input: OfflineIndexInput, dataId: string
 
 export type OfflineAuditIndex = ReturnType<typeof createOfflineAuditIndex>;
 
-export async function readOfflineAuditIndex(value: unknown, guard: () => void) {
+export async function readOfflineAuditIndex(value: unknown, guard: () => void,
+  onTiming?: (stage:'parse'|'hash'|'index',durationMs:number) => void,
+  hashText?: (text:string) => Promise<string>) {
+  let started=Date.now();
   const reply = value as { source?: unknown; text?: unknown } | null;
   if (!reply || (reply.source !== 'proxy' && reply.source !== 'repository') ||
     typeof reply.text !== 'string' || reply.text.length > 32 * 1024 * 1024) throw Error('AUDIT_ATHENA_INDEX_INVALID');
@@ -375,10 +386,15 @@ export async function readOfflineAuditIndex(value: unknown, guard: () => void) {
       row.loaded > row.expected || !Array.isArray(row.gaps)) throw Error('AUDIT_ATHENA_INDEX_INVALID');
     return { platform, loaded:row.loaded, expected:row.expected, unclassified:row.unclassified };
   });
-  if (await sha256Hex(JSON.stringify(input), guard) !== data.dataId) throw Error('AUDIT_ATHENA_INDEX_INVALID');
+  onTiming?.('parse',Date.now()-started);started=Date.now();
+  const canonical=JSON.stringify(input);
+  guard();
+  if (await (hashText?hashText(canonical):sha256Hex(canonical,guard)) !== data.dataId) throw Error('AUDIT_ATHENA_INDEX_INVALID');
+  onTiming?.('hash',Date.now()-started);started=Date.now();
   guard();
   try {
     const index = createOfflineAuditIndex(input, data.dataId);
+    onTiming?.('index',Date.now()-started);
     const summary = { source:reply.source, dataId:index.dataId, coverage,
       styleCatalogs:input.styleCatalogs.length, tokenCatalogs:input.tokenCatalogs.length };
     return { index, summary };

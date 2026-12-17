@@ -1,3 +1,4 @@
+const { openPersonalGeneration } = require('../generation-navigation.fixture.cjs');
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -112,11 +113,12 @@ async function run() {
       }
       designCheckController = ApolloDesignCheck.createDesignCheckController({ tabs: ApolloDesignCheck.tabDefinitions });
       designCheckController.selectTab('changes');
+      designCheckController.setGenerationAvailable(true);
       designCheckView = ApolloDesignCheck.mountDesignCheck(document.getElementById('app'), designCheckController, nodes);
     });
     await page.locator('#preserved-setup').click(); await page.locator('#preserved-audit').click();
     assert.equal(await page.locator('#preserved-generation').isHidden(), true); checks++;
-    await page.getByRole('button', { name: 'Генерация', exact: true }).click();
+    await openPersonalGeneration(page);
     await page.locator('#preserved-generation').click();
     assert.equal(await page.evaluate(() => slotClicks), 3); checks++;
     await page.getByRole('button', { name: 'Проверка', exact: true }).click();

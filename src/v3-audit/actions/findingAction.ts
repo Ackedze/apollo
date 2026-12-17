@@ -4,13 +4,14 @@ import { applyVariableBindingAction } from './variableBindingAction';
 import { FindingActionRegistry } from '../remediation/findingActionRegistry';
 import { isComponentFindingAction } from '../remediation/types';
 
-export type VerifiedComponentSwap={rootId:string;targetKey:string;descendantIds:ReadonlySet<string>;restored?:true};
+export type VerifiedComponentSwap={rootId:string;targetKey:string;descendantIds:ReadonlySet<string>;restored?:true;beforeUndoDescendantIds?:ReadonlySet<string>};
 export type ComponentSwapPropertyDiagnostic={name:string;type:ComponentPropertyType;reason:'ambiguous-property'|'missing-property'|'binding-changed'|'value-changed'};
 export type ComponentSwapDiagnostic={reason:string;nodeId:string;fields:string[];callsite:string;properties?:ComponentSwapPropertyDiagnostic[]};
 export type ComponentSwapFailure=ComponentSwapDiagnostic&{stage:string;outcome:'blocked'|'restored'|'not-applied'|'unverified'};
 export type MutationControl={
   assertCurrent():void;
   beforeWrite():void;
+  canUndoComponentSwap?():boolean;
   verifyBeforeWrite?():Promise<void>;
   recordComponentSwap?(swap:VerifiedComponentSwap):void;
   startComponentSwapPhase?(stage:string):(outcome:'success'|'error')=>void;

@@ -312,7 +312,7 @@ function Content({client,state,id,stage,tab}:{
   </>;
 }
 
-export function TaskPassportSkill({client}:{client:PassportClient}) {
+export function TaskPassportSkill({client,onOpen}:{client:PassportClient;onOpen?:(button:HTMLButtonElement)=>void}) {
   const state = useSyncExternalStore(client.subscribe,client.getState);
   const [open,setOpen] = useState(false);
   const [tab,setTab] = useState<Tab>(tabs[0]);
@@ -357,7 +357,10 @@ export function TaskPassportSkill({client}:{client:PassportClient}) {
 
   return <>
     <button ref={card} className="apollo-skill-card apollo-passport-card" type="button" aria-haspopup="dialog"
-      aria-labelledby={id+'-card'} aria-describedby={id+'-agent '+id+'-description'} onClick={() => {if (!hasResult) void client.checkForm(); setOpen(true);}}>
+      aria-labelledby={id+'-card'} aria-describedby={id+'-agent '+id+'-description'} onClick={event => {
+        if (onOpen) onOpen(event.currentTarget);
+        else { if (!hasResult) void client.checkForm(); setOpen(true); }
+      }}>
       <span className="apollo-skill-copy">
         <span className="apollo-skill-title"><strong id={id+'-card'}>Паспорт задачи</strong>
           <span className="apollo-skill-agent-label" id={id+'-agent'}>Агент</span></span>

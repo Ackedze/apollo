@@ -45,6 +45,7 @@ body { min-width: 0; }
 .design-check-shell .md-th:first-child, .design-check-shell .md-td:first-child { width: auto; overflow-wrap: normal; }
 .design-check-shell .md-th:first-child .md-code-inline, .design-check-shell .md-td:first-child .md-code-inline { white-space: nowrap; }
 .design-check-shell .md-reference { text-decoration: underline dotted; text-underline-offset: 3px; }
+.design-check-shell .md-reference-button { appearance:none; border:0; padding:0; background:transparent; color:inherit; font:inherit; cursor:pointer; text-decoration-line:underline; text-decoration-style:solid; text-underline-offset:3px; }
 .design-check-chat-unread { position: absolute; top: -4px; right: -4px; min-width: 18px; height: 18px; padding: 0 4px; display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; border: 2px solid #fff; border-radius: 999px; background: #d92323; color: #fff; font: 700 10px/1 Inter, system-ui, sans-serif; pointer-events: none; }
 .design-check-shell .agent-composer-input:focus-visible { outline: 2px solid #1f73ea; outline-offset: -3px; }
 .design-check-shell button:focus-visible { outline: 2px solid #1f73ea; outline-offset: 2px; }

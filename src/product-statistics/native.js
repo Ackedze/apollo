@@ -27,15 +27,11 @@ function createProductStatisticsBridge({ api, storage, post, hash, maxBytes = 4 
     return value;
   };
   async function execute(m) {
-    if (m.operation === 'alfa-keys') return await storage.getAsync(ALFA_KEYS) || { dev: '', prod: '' };
+    if (m.operation === 'alfa-keys') return { prod: (await storage.getAsync(ALFA_KEYS))?.prod || '' };
     if (m.operation === 'save-alfa-keys') {
-      const keys = {};
-      for (const name of ['dev', 'prod']) {
-        const key = m.keys?.[name];
-        if (typeof key !== 'string' || !/^[\x21-\x7e]{0,4096}$/.test(key.trim())) throw Error('ALFA_KEYS_INVALID');
-        keys[name] = key.trim();
-      }
-      await storage.setAsync(ALFA_KEYS, keys);
+      const key = m.keys?.prod;
+      if (typeof key !== 'string' || !/^[\x21-\x7e]{0,4096}$/.test(key.trim())) throw Error('ALFA_KEYS_INVALID');
+      await storage.setAsync(ALFA_KEYS, { prod: key.trim() });
       return true;
     }
     if (m.operation === 'pending') {

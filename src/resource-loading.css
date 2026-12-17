@@ -1,0 +1,23 @@
+.apollo-resource-loading { box-sizing:border-box; position:fixed; inset:0; z-index:10000; display:flex; padding:8px; background:#f2f3f5; color:#030306e0; font:400 14px/20px "Apollo Alfa",Arial,sans-serif; }
+.apollo-resource-loading[hidden] { display:none; }
+.apollo-resource-loading:focus { outline:none; }
+.apollo-resource-panel { box-sizing:border-box; display:flex; flex:1; flex-direction:column; align-items:center; gap:12px; min-width:0; min-height:0; padding:8px; border-radius:36px; overflow:hidden; background:#fff; }
+.apollo-resource-body { display:flex; flex:1; align-items:center; justify-content:center; width:100%; min-height:0; }
+.apollo-resource-stage { display:flex; flex-direction:column; align-items:center; gap:24px; width:calc(100% - 40px); max-width:728px; text-align:center; }
+.apollo-resource-stage>img { display:block; flex:none; width:162px; height:166px; }
+.apollo-resource-copy { display:flex; flex-direction:column; gap:10px; width:100%; overflow-wrap:anywhere; }
+.apollo-resource-loading h1 { margin:0; color:#030306e0; font:400 18px/24px "Apollo Alfa",Arial,sans-serif; letter-spacing:-.36px; }
+.apollo-resource-loading p { margin:0; color:#0404138c; font:400 14px/20px "Apollo Alfa",Arial,sans-serif; letter-spacing:-.08px; }
+.apollo-resource-loading-actions { box-sizing:border-box; display:flex; flex:none; align-items:center; gap:8px; min-height:74px; max-width:100%; padding:12px; border:1px solid #edeef0; border-radius:99px; background:#ffffffe0; box-shadow:0 4px 24px #0000000d; backdrop-filter:blur(2px); }
+.apollo-resource-loading button { display:flex; align-items:center; justify-content:center; min-height:48px; padding:12px 20px; border:0; border-radius:99px; background:#f2f3f5; color:#030306e0; font:400 16px/20px "Apollo Alfa",Arial,sans-serif; letter-spacing:-.08px; cursor:pointer; white-space:nowrap; }
+.apollo-resource-loading button[hidden] { display:none; }
+.apollo-resource-loading #apollo-resource-retry { background:#18181b; color:#fff; }
+.apollo-resource-loading button:hover:not(:disabled) { background:#e7e8ea; }
+.apollo-resource-loading #apollo-resource-retry:hover { background:#333; }
+.apollo-resource-loading .apollo-resource-indicator { box-sizing:border-box; width:48px; min-width:48px; height:48px; padding:8px; background:#0f19371a; backdrop-filter:blur(40px); cursor:default; }
+.apollo-resource-loading button:focus-visible { outline:2px solid #1769d2; outline-offset:3px; }
+#design-check-root[data-resource-reveal] .design-check-background { animation:apollo-panel-reveal 1.022s cubic-bezier(.2,0,0,1) both; }
+#design-check-root[data-resource-reveal] :is(.apollo-topbar,.apollo-audit-footer,.apollo-skill-footer,.apollo-overview-caption,.apollo-overview-scope) { animation:apollo-controls-reveal 1.022s cubic-bezier(.2,0,0,1) both; }
+@keyframes apollo-panel-reveal { from { margin-top:-64px; } to { margin-top:0; } }
+@keyframes apollo-controls-reveal { from { opacity:0; } to { opacity:1; } }
+@media(prefers-reduced-motion:reduce) { .apollo-resource-indicator .chrome-inline-loader,#design-check-root[data-resource-reveal] .design-check-background,#design-check-root[data-resource-reveal] :is(.apollo-topbar,.apollo-audit-footer,.apollo-skill-footer,.apollo-overview-caption,.apollo-overview-scope) { animation:none; } }

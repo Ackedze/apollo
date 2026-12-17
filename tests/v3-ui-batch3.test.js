@@ -10,7 +10,7 @@ const compiled=esbuild.buildSync({stdin:{resolveDir:app,loader:'tsx',contents:`
  export{mountDesignCheck,createDesignCheckController}from'./src/design-check';
  import'./src/design-check/legacy.css';import'./src/design-check/finding-card.css';
  export function mount(node,props){const root=createRoot(node);const render=p=>root.render(p.findings?<V3Findings {...p.findings}/>:p.menu?<FindingActionMenu {...p.menu}/>:<AuditToast message="Перепроверяем область..." persistent={p.persistent}><Button type="secondary" size="compact" label="Остановить" disabled={p.disabled} onPress={()=>{}}/></AuditToast>);render(props);return{render,close:()=>root.unmount()};}
- `},bundle:true,write:false,outfile:'fixture.js',loader:{'.module.css':'local-css'},platform:'browser',format:'iife',globalName:'QA',define:{'process.env.NODE_ENV':'"production"'}});
+ `},bundle:true,write:false,outfile:'fixture.js',loader:{'.module.css':'local-css','.svg':'dataurl'},platform:'browser',format:'iife',globalName:'QA',define:{'process.env.NODE_ENV':'"production"'}});
 const js=compiled.outputFiles.find(file=>file.path.endsWith('.js')).text,css=compiled.outputFiles.find(file=>file.path.endsWith('.css')).text;
 function fixture(){return new JSDOM('<style>'+css+'</style><div id="root"></div>',{runScripts:'outside-only',pretendToBeVisual:true,url:'https://synthetic.test',beforeParse(w){Object.defineProperty(w,'innerWidth',{value:800});}});}
 function category(result,id){return buildV3Groups(result).groups.flatMap(group=>group.categories).find(group=>group.id===id);}

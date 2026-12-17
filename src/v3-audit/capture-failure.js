@@ -25,7 +25,7 @@ function readCaptureFailure(value){
   reason:value.reason,exceptionName:value.exceptionName,context:value.context};
 }
 function captureFailureDetails(error){return error&&(typeof error==='object'||typeof error==='function')?failures.get(error):undefined;}
-function createCaptureDiagnostics(){
+function createCaptureDiagnostics(measurements){
  let last={operation:'collect-original',nodeId:null};
  function mark(operation,nodeId){last={operation,nodeId};return last;}
  function failure(error,at,context){
@@ -42,7 +42,14 @@ function createCaptureDiagnostics(){
  }
  return {
   read(operation,nodeId,work){const at=mark(operation,nodeId);try{return work();}catch(error){throw failure(error,at,'exception');}},
-  async readAsync(operation,nodeId,work){const at=mark(operation,nodeId);try{return await work();}catch(error){throw failure(error,at,'exception');}},
+  async readAsync(operation,nodeId,work){
+   const at=mark(operation,nodeId),started=Date.now();
+   try{return await work();}catch(error){throw failure(error,at,'exception');}
+   finally{if(measurements){
+    const row=measurements[operation]??={count:0,totalMs:0,maxMs:0};const duration=Math.max(0,Date.now()-started);
+    row.count++;row.totalMs+=duration;if(duration>=row.maxMs){row.maxMs=duration;row.nodeId=nodeId;}
+   }}
+  },
   fail(error){return failure(error,last,'last-read');},
  };
 }
@@ -55,6 +62,20 @@ const imageMessages=new Map([
 const imageReasons=new Set(Array.from(imageMessages.values()).concat(['image-unavailable','proof-unavailable','transform-unavailable']));
 const nodeId=value=>typeof value==='string'&&/^[A-Za-z0-9_:;-]{1,200}$/.test(value);
 function imageFailureReason(message){return imageMessages.get(message)||'image-unavailable';}
+function readTextReadDiagnostic(value){
+ if(!value||!nodeId(value.scopeNodeId))return null;
+ const out={scopeNodeId:value.scopeNodeId,timings:{}};
+ const count=n=>Number.isSafeInteger(n)&&n>=0;
+ for(const key of ['preparationMs','initialNotificationsMs','verificationMs','resultPreparationMs','nativeOperationMs'])if(count(value[key]))out[key]=value[key];
+ for(const key of ['dataRequestMs','originalCollectionMs','componentContextMs','totalCaptureMs'])if(count(value.timings?.[key]))out.timings[key]=value.timings[key];
+ if(value.timings?.operations){
+  out.timings.operations={};
+  for(const [key,row]of Object.entries(value.timings.operations))if(operations.has(key)&&['count','totalMs','maxMs'].every(field=>count(row?.[field])))
+   out.timings.operations[key]={count:row.count,totalMs:row.totalMs,maxMs:row.maxMs,nodeId:nodeId(row.nodeId)?row.nodeId:null};
+ }
+ const failure=readCaptureFailure(value.failure);if(failure)out.failure=failure;
+ return out;
+}
 function readImageDiagnostic(value){
  if(!value||!nodeId(value.scopeNodeId)||!['image-proof','image-export'].includes(value.operation)||!imageReasons.has(value.reason))return null;
  const result={scopeNodeId:value.scopeNodeId,operation:value.operation,reason:value.reason};
@@ -64,4 +85,4 @@ function readImageDiagnostic(value){
  }
  return result;
 }
-module.exports={createCaptureDiagnostics,captureFailureDetails,readCaptureFailure,readImageDiagnostic,imageFailureReason};
+module.exports={createCaptureDiagnostics,captureFailureDetails,readCaptureFailure,readImageDiagnostic,imageFailureReason,readTextReadDiagnostic};

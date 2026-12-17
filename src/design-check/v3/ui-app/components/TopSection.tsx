@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef,
 import { createPortal } from 'react-dom';
 import type { GenerationExampleCaptureRequest, PageTypeId } from "../types";
 import { Button } from "./Button";
-import { GenerationExampleModal } from "./GenerationExampleModal";
 import { layoutBounds, layoutViewport } from "../../../window-layout";
 import { ContractDataModal, type ContractData } from "../../../ContractDataModal";
 import { OptionList } from "./OptionList";
@@ -39,6 +38,7 @@ type TopSectionProps = {
   onProxyRefresh?: () => Promise<void>;
   onAlfaHubOpen?: () => void;
   onStatisticsOpen?: () => void;
+  onGenerationOpen?: () => void;
   auditControlsVisible?: boolean;
   pageTypeInSettings?: boolean;
   overlayScope?: string;
@@ -191,6 +191,7 @@ export function TopSection({
   onProxyRefresh,
   onStatisticsOpen,
   onAlfaHubOpen,
+  onGenerationOpen,
   auditControlsVisible = true,
   pageTypeInSettings = false,
   overlayScope,
@@ -213,7 +214,6 @@ export function TopSection({
   onPageTypeChange,
   onShellAuditToggle,
   onConnectCatalogsToggle,
-  onExampleCapture,
 }: TopSectionProps): React.JSX.Element {
   const settingsButtonRef = useRef<HTMLButtonElement>(null);
   const settingsRootRef = useRef<HTMLDivElement | null>(null);
@@ -226,7 +226,6 @@ export function TopSection({
   const [pickerOpen, setPickerOpen] = useState(false);
   const [workshopOpen, setWorkshopOpen] = useState(false);
   const closeSettingsPicker = useCallback(() => { setPickerOpen(false); setWorkshopOpen(false); }, []);
-  const [exampleModalOpen, setExampleModalOpen] = useState(false);
   const [dataOpen, setDataOpen] = useState(false);
   const [selectedPickerLabel, setSelectedPickerLabel] = useState(pickerLabel);
   useEffect(() => { if (!controlAvailability.pickerLabel) setPickerOpen(false); }, [controlAvailability.pickerLabel]);
@@ -254,7 +253,6 @@ export function TopSection({
       setSettingsOpen(false);
       setPickerOpen(false);
       setWorkshopOpen(false);
-      setExampleModalOpen(false);
     }
   }, [actionLoading]);
 
@@ -470,6 +468,10 @@ export function TopSection({
             onClick={() => { setSettingsOpen(false); setDataOpen(true); }}>
             <span className={styles.settingsActionTitle}>Посмотреть данные</span>
           </button>}
+          {onGenerationOpen && <button type="button" className={styles.settingsAction}
+            onClick={() => { setSettingsOpen(false); onGenerationOpen(); }}>
+            <span className={styles.settingsActionTitle}>Генерация</span>
+          </button>}
         </div>
       ) : null}
     </div>
@@ -511,25 +513,6 @@ export function TopSection({
       {settingsHost ? createPortal(<>{platformHost === undefined && platformControl}{settingsControl}</>, settingsHost) : null}
       {platformHost ? createPortal(platformControl, platformHost) : null}
       {dataOpen && readContractData && <ContractDataModal readData={readContractData} returnFocus={settingsButtonRef} onClose={() => setDataOpen(false)} />}
-      {exampleModalOpen ? (
-        <GenerationExampleModal
-          initialPlatform={
-            toGenerationExamplePlatform(selectedOption.id)
-          }
-          disabled={actionLoading}
-          onClose={() => setExampleModalOpen(false)}
-          onSubmit={(request) => onExampleCapture?.(request)}
-        />
-      ) : null}
     </>
   );
-}
-
-function toGenerationExamplePlatform(
-  pickerId: string,
-): GenerationExampleCaptureRequest['platform'] {
-  if (pickerId === 'mobile-web') return 'mobile-web';
-  if (pickerId === 'ios') return 'ios';
-  if (pickerId === 'android') return 'android';
-  return 'desktop';
 }

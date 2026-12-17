@@ -42,7 +42,7 @@ async function run(){
     await page.evaluate(()=>document.fonts.ready);
     await page.getByRole('button',{name:'Тулзы',exact:true}).click();
     assert.equal(await page.getByRole('button',{name:'Тулзы',exact:true}).getAttribute('aria-pressed'),'true');
-    assert.deepEqual(await page.getByRole('navigation',{name:'Разделы Apollo'}).getByRole('button').evaluateAll(nodes=>nodes.map(n=>n.getAttribute('aria-label'))),['Проверка','Генерация','Открыть чат с Apollo','Тулзы']);
+    assert.deepEqual(await page.getByRole('navigation',{name:'Разделы Apollo'}).getByRole('button').evaluateAll(nodes=>nodes.map(n=>n.getAttribute('aria-label'))),['Проверка','Открыть чат с Apollo','Тулзы']);
     await page.getByRole('button',{name:'Тулзы',exact:true}).evaluate(node=>Promise.all(node.getAnimations({subtree:true}).map(animation=>animation.finished)));
     assert.equal(await page.getByRole('button',{name:'Тулзы',exact:true}).getAttribute('aria-pressed'),'true');
     assert.equal(await page.getByRole('button',{name:'Переназвать слои',exact:true}).isEnabled(),true);

@@ -1,3 +1,4 @@
+const { openPersonalGeneration } = require('./generation-navigation.fixture.cjs');
 // Actual unchanged build settings; real bundled UI/main, synthetic native API only.
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
@@ -40,7 +41,7 @@ async function run(){
    await page.getByText('На текущей странице не выбран явный режим Corp.',{exact:true}).scrollIntoViewIfNeeded();
    await page.mouse.move(0,0);await page.screenshot({path:path.join(out,'screenshots','native-theme-'+width+'.png')});
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);checks++;
-   await page.getByRole('navigation',{name:'Разделы Apollo'}).getByRole('button',{name:'Генерация',exact:true}).click();assert.equal(await page.locator('#generation-panel').isVisible(),true);checks++;
+   await openPersonalGeneration(page);assert.equal(await page.locator('#generation-panel').isVisible(),true);checks++;
    await page.getByRole('button',{name:'Открыть чат с Apollo'}).click();assert.equal(await page.getByRole('region',{name:'Чат с Apollo',exact:true}).isVisible(),true);checks++;
    await page.getByRole('button',{name:'Проверка',exact:true}).click();await page.getByText('На текущей странице не выбран явный режим Corp.',{exact:true}).waitFor();checks++;
    // A true page-mode change marks the snapshot stale and keeps every native category visible.
@@ -75,7 +76,7 @@ async function run(){
    // An ordinary FRAME has no componentKey and still permits the independent document request.
    const plainFrame=f.node('Обычный FRAME');assert.equal(plainFrame.type,'FRAME');assert.equal(plainFrame.key,undefined);checks+=2;
    f.page.selection=[plainFrame];f.emit('selectionchange');
-   await page.getByRole('navigation',{name:'Разделы Apollo'}).getByRole('button',{name:'Генерация',exact:true}).click();
+   await openPersonalGeneration(page);
    holdDiagnostic=true;await page.locator('#native-diagnostic').click();
    await page.getByText('Читаем выделение…',{exact:true}).waitFor();assert.ok(heldDiagnostic);checks++;
    assert.equal(await page.locator('#audit').isDisabled(),true);assert.equal(await page.locator('#native-diagnostic').isDisabled(),true);assert.equal(await page.locator('#generation-prepare').isDisabled(),true);assert.equal(await page.locator('#generation-spec-file').isDisabled(),true);checks+=4;

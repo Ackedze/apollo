@@ -5,8 +5,12 @@ import type { AnswerBlock } from './controller';
 const labels = { hig: 'HIG', material2: 'Material 2', material3: 'Material 3' };
 const patternCaption = (text: string) => /^Паттерн: «([^»\n]+)», (v\.[\w.-]+)$/u.exec(text.split(/\n\s*\n/).at(-1) || '');
 // Only a standalone, trailing footer emitted by Proxy is moved to details.
-const isUsageFooter = (block: AnswerBlock) => block.kind === 'text' && !block.questionHeading
-  && /^\*Токены: (?:всего [\d\s\u00a0\u202f]+ · вход [\d\s\u00a0\u202f]+(?: \(из них кеш: [\d\s\u00a0\u202f]+\))? · выход [\d\s\u00a0\u202f]+\.|агент не передал полный расход\.)\*$/u.test(block.text);
+const isUsageText = (text: string) => /^\*Токены: (?:всего [\d\s\u00a0\u202f]+ · вход [\d\s\u00a0\u202f]+(?: \(из них кеш: [\d\s\u00a0\u202f]+\))? · выход [\d\s\u00a0\u202f]+\.|агент не передал полный расход\.)\*$/u.test(text);
+const isUsageFooter = (block: AnswerBlock) => block.kind === 'text' && !block.questionHeading && isUsageText(block.text);
+function withoutUsageFooter(text: string) {
+  const paragraphs = text.split(/\n\s*\n/u);
+  return isUsageText(paragraphs.at(-1) || '') ? paragraphs.slice(0, -1).join('\n\n') : text;
+}
 
 // Presentation only: keep the original question and dialogue unchanged for RAG.
 function displayQuestion(value: string) {
@@ -78,13 +82,12 @@ function patternSeparators(blocks: AnswerBlock[]) {
   return indexes;
 }
 
-export function AssistantAnswer({ text, blocks, provenance }: { text: string; blocks?: AnswerBlock[]; provenance?: React.ReactNode }) {
-  const usage = blocks?.length && isUsageFooter(blocks[blocks.length - 1]) ? blocks[blocks.length - 1].text : null;
-  const content = usage ? blocks!.slice(0, -1) : blocks;
+export function AssistantAnswer({ text, blocks }: { text: string; blocks?: AnswerBlock[] }) {
+  const content = blocks?.length && isUsageFooter(blocks[blocks.length - 1]) ? blocks.slice(0, -1) : blocks;
   const guides = (content || []).filter((block): block is Extract<AnswerBlock, { kind: 'guide' }> => block.kind === 'guide');
   const separators = patternSeparators(content || []);
   return <div className="apollo-answer-blocks">
-    {!content ? <MarkdownMessage text={text} /> : content.map((block, index) => {
+    {!content ? <MarkdownMessage text={withoutUsageFooter(text)} /> : content.map((block, index) => {
       if (block.kind !== 'text') return null;
       if (block.questionHeading) {
         const nextHeading = content.findIndex((item, next) => next > index && item.kind === 'text' && item.questionHeading);
@@ -107,10 +110,6 @@ export function AssistantAnswer({ text, blocks, provenance }: { text: string; bl
         <h4 className="apollo-guide-recommendations__family">{labels[block.family]}</h4>
         <GuideText text={block.text} />
       </div>)}</div>
-    </details>}
-    {(provenance || usage) && <details className="apollo-answer-details">
-      <summary>Детали ответа <span aria-hidden="true">⌄</span></summary>
-      <div className="apollo-answer-details__content">{usage && <MarkdownMessage text={usage} />}{provenance}</div>
     </details>}
   </div>;
 }

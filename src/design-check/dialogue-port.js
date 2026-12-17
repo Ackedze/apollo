@@ -28,6 +28,19 @@ function createExistingDialoguePort({ request, endpoint, createSessionId, readSt
       const body = await response.json();
       return { available: response.ok && body.ok === true, version: typeof body.proxy?.version === 'string' ? body.proxy.version : null, busy: proxyBusy(body), ...(dialogueCancellation(body) ? { cancelScope: 'server-request' } : {}) };
     },
+    async readSource(token, { signal } = {}) {
+      if (typeof token !== 'string' || !/^[A-Za-z0-9_-]{16,4096}\.[A-Za-z0-9_-]{43}$/u.test(token)) throw new TypeError('Unsupported Ask source token.');
+      const response = await request(new URL('/v1/ask/sources/' + encodeURIComponent(token), url).href, { method: 'GET', signal });
+      const body = await response.json();
+      if (!response.ok || body.success !== true) throw Object.assign(new Error(body.error || 'Не удалось открыть документ источника.'), { code: body.code || null });
+      const source = body.source;
+      if (body.schemaVersion !== 'apollo.ask-source.v1' || !source || typeof source.path !== 'string' || source.path.length > 1000
+        || typeof source.title !== 'string' || !source.title || source.title.length > 240
+        || typeof source.markdown !== 'string' || !source.markdown || source.markdown.length > 2 * 1024 * 1024
+        || typeof source.sha256 !== 'string' || !/^[a-f0-9]{64}$/u.test(source.sha256))
+        throw new Error('Apollo Proxy вернул некорректный документ источника.');
+      return { path: source.path, title: source.title, markdown: source.markdown, sha256: source.sha256 };
+    },
     async send({ source, question, dialogue, dialoguePlatform, context, signal }) {
       if (!['langflow', 'codex'].includes(source) || typeof question !== 'string' || !question.trim() || question.length > 8000
         || dialoguePlatform !== undefined && !['Desktop', 'MobileWeb', 'iOS', 'Android'].includes(dialoguePlatform)
@@ -48,13 +61,13 @@ function createExistingDialoguePort({ request, endpoint, createSessionId, readSt
       const body = await response.json();
       if (!response.ok || body.success !== true) {
         if (response.status === 429 && (body.code === 'APOLLO_AGENT_BUSY' || /^AI-агент уже обрабатывает другой запрос Apollo\./u.test(body.error || ''))) throw busyError();
-        throw new Error(body.error || `Apollo proxy error ${response.status}`);
+        throw Object.assign(new Error(body.error || `Apollo proxy error ${response.status}`), { code: typeof body.code === 'string' ? body.code : null });
       }
       if (dialoguePlatform !== undefined && body.dialogueLibrary !== (['iOS', 'Android'].includes(dialoguePlatform) ? 'abm' : 'ab'))
         throw new Error('Apollo Proxy не подтвердил библиотеку выбранной платформы. Обнови Proxy и повтори запрос.');
       if (body.source !== undefined && body.source !== source) throw new Error('Источник ответа агента не совпал с запросом.');
       if (body.provider !== undefined && !['codex', 'claude', 'alfagen'].includes(body.provider)) throw new Error('Прокси вернул неизвестный AI-агент.');
-      if (typeof body.result !== 'string' || !body.result.trim()) throw new Error('Агент вернул пустой ответ.');
+      if (typeof body.result !== 'string' || !body.result.trim()) throw Object.assign(new Error('Агент вернул пустой ответ.'), { code: 'APOLLO_EMPTY_ANSWER' });
       let answerBlocks;
       if (body.answerBlocks !== undefined) {
         if (!Array.isArray(body.answerBlocks) || !body.answerBlocks.length || body.answerBlocks.length > 256
@@ -66,7 +79,17 @@ function createExistingDialoguePort({ request, endpoint, createSessionId, readSt
         answerBlocks = body.answerBlocks.map(block => block.kind === 'guide'
           ? {kind:'guide',family:block.family,text:block.text, ...(block.question !== undefined ? {question:block.question} : {})} : {kind:'text',text:block.text, ...(block.questionHeading ? {questionHeading:true} : {})});
       }
-      return { dialogueLibrary: ['ab','abm'].includes(body.dialogueLibrary) ? body.dialogueLibrary : undefined, answerBlocks, text: body.result, source: body.source || source, returnedSource: body.source ?? null, provider: body.provider ?? null, knowledgeRelease: body.knowledgeRelease ?? null };
+      let answerSources;
+      if (body.answerSources !== undefined) {
+        if (!Array.isArray(body.answerSources) || body.answerSources.length > 32
+          || body.answerSources.some(item => !item || item.kind !== 'markdown' || typeof item.target !== 'string' || !item.target || item.target.length > 1000
+            || typeof item.title !== 'string' || !item.title || item.title.length > 240
+            || typeof item.token !== 'string' || !/^[A-Za-z0-9_-]{16,4096}\.[A-Za-z0-9_-]{43}$/u.test(item.token))
+          || new Set(body.answerSources.map(item => item.target)).size !== body.answerSources.length)
+          throw new Error('Apollo Proxy вернул некорректные источники ответа.');
+        answerSources = body.answerSources.map(item => ({ kind: 'markdown', target: item.target, title: item.title, token: item.token }));
+      }
+      return { dialogueLibrary: ['ab','abm'].includes(body.dialogueLibrary) ? body.dialogueLibrary : undefined, answerBlocks, answerSources, text: body.result, source: body.source || source, returnedSource: body.source ?? null, provider: body.provider ?? null, knowledgeRelease: body.knowledgeRelease ?? null };
     } };
 }
 module.exports = { createExistingDialoguePort, proxyBusy, dialogueCancellation };

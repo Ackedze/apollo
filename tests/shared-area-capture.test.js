@@ -67,7 +67,7 @@ test('area scan preserves real main/set names in its existing identity read',asy
  const ts=require('typescript'),box={exports:{}};vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(__dirname,'../src/area-scan.ts'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText,{module:box,exports:box.exports,require:()=>require('../src/document-audit/reads'),Date,setTimeout,clearTimeout});
  const f=fixture(),scan=await box.exports.scanArea([f.root],()=>{});assert.equal(f.counts.identity,1);assert.equal(scan.selection.components[0].componentName,'Observed component');
 });
-test('built main routes contract audit into shared native pattern capture; no HTTP or model call',async()=>{
+test('built main keeps contract audit without the retired Pilot capture or extra PNG reads',async()=>{
  const {postactionScene}=require('./postaction-scoped.fixture.cjs'),f=postactionScene(),key='a'.repeat(40);let exports=0,identities=0;
  f.source=JSON.parse(JSON.stringify(f.source).replaceAll('host-key',key));f.actual.main.key=key;f.latest.key=key;f.actual.variantProperties={};f.page.selection=[f.actual];
  f.actual.exportAsync=async()=>{exports++;return Buffer.alloc(64,1);};const read=f.actual.getMainComponentAsync;f.actual.getMainComponentAsync=async()=>{identities++;return read();};
@@ -76,10 +76,9 @@ test('built main routes contract audit into shared native pattern capture; no HT
  const request=(id,operation,captureId=null)=>f.api.ui.onmessage({type:'progressbar-native-request',requestId:id,operation,captureId,nodeId:null});
  try{
   await f.api.ui.onmessage({type:'load-contract',source:f.source});await f.api.ui.onmessage({type:'audit',requestId:'shared-main-audit'});const result=await wait('shared-main-audit','audit-result');assert.ok(result.audit.auditId);assert.equal(exports,0);
-  const before=identities;await request('pattern:main','capture');const first=await wait('pattern:main','progressbar-native-result');assert.equal(first.error,undefined);assert.equal(first.result.captureId,result.audit.auditId);assert.equal(identities,before);assert.equal(exports,1);assert.equal(first.result.nodes[0].component.key,key);assert.equal(first.result.nodes[0].component.name,f.actual.main.name);
-  await request('pattern:again','capture');const second=await wait('pattern:again','progressbar-native-result');assert.equal(second.result.captureId,result.audit.auditId);assert.equal(exports,1);assert.equal(identities,before);
-  await request('pattern:verify','verify',result.audit.auditId);assert.equal((await wait('pattern:verify','progressbar-native-result')).result,true);assert.ok(identities>before,'freshness still reads actual native identity');
-  f.actual.opacity=.1;await request('pattern:stale','capture');assert.ok((await wait('pattern:stale','progressbar-native-result')).error);assert.equal(exports,1);
+  const before=identities;await request('pattern:main','capture');await new Promise(resolve=>setTimeout(resolve,10));
+  assert.equal(f.messages.some(m=>m.type==='progressbar-native-result'),false);
+  assert.equal(identities,before);assert.equal(exports,0);
  }finally{f.emit('close');}
 });
 

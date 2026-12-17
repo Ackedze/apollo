@@ -12,6 +12,7 @@ const { createCaptureDiagnostics } = require('../capture-failure');
 
 type ResolveComponentKey = (node: SceneNode) => Promise<string | null>;
 export type TextFrameScope={scopeNodeId:string;collected:number;included:number;excludedNodeIds:string[];uncertainGeometry:Array<{nodeId:string;reason:string}>};
+export type TextReadTimings={dataRequestMs?:number;originalCollectionMs?:number;componentContextMs?:number;totalCaptureMs?:number;operations?:Record<string,{count:number;totalMs:number;maxMs:number;nodeId:string|null}>};
 
 export async function collectApolloTextFacts(
   roots: readonly SceneNode[],
@@ -22,10 +23,11 @@ export async function collectApolloTextFacts(
   scopes?: ApolloTextScope[],
   useOriginalCollector = false,
   frameTextScopes?:TextFrameScope[],
+  timings?:TextReadTimings,
 ): Promise<ApolloTextFact[]> {
   const facts: ApolloTextFact[] = [];
   const checkpoint = createCooperativeYield(throwIfCancelled);
-  const reads = createCaptureDiagnostics();
+  const reads = createCaptureDiagnostics(timings?(timings.operations??={}):undefined);
 
   const seen = new Set<string>();
   const identities = new Map<string, Promise<{key: string | null; name: string}>>();
@@ -166,12 +168,15 @@ export async function collectApolloTextFacts(
     }
     throwIfCancelled();
     let result;
+    const originalStarted=Date.now();
     try {
       result=JSON.parse(await collectTexts({async getNodeByIdAsync(id:string){
         throwIfCancelled();return facade(selected.get(id)??null);
       }},roots.map(root=>root.id)));
-    }catch(error){throw reads.fail(error);}
+    }catch(error){throw reads.fail(error);}finally{if(timings)timings.originalCollectionMs=Math.max(0,Date.now()-originalStarted);}
     throwIfCancelled();
+    const contextStarted=Date.now();
+    try{
     for(const screen of result.screens) {
       const root=selected.get(screen.id);
       if(!root||root.name!==screen.name||Math.round(root.width)!==screen.width)throw Error('AUDIT_SOURCE_CHANGED');
@@ -196,6 +201,7 @@ export async function collectApolloTextFacts(
     }
     throwIfCancelled();
     return facts;
+    }finally{if(timings)timings.componentContextMs=Math.max(0,Date.now()-contextStarted);}
   }
 
   for (const root of roots) {

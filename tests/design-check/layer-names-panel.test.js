@@ -1,6 +1,6 @@
 const test=require('node:test'),assert=require('node:assert/strict'),path=require('node:path'),esbuild=require('esbuild'),{JSDOM}=require('jsdom');
 const app=path.resolve(__dirname,'../..');
-const outputs=esbuild.buildSync({stdin:{contents:`import React from 'react';import {createRoot} from 'react-dom/client';import {flushSync} from 'react-dom';import {SkillsPanel} from './src/skills/layer-names/SkillsPanel';import {mountDesignCheck,createDesignCheckController,tabDefinitions} from './src/design-check';export function mountNavigation(node){const controller=createDesignCheckController({tabs:tabDefinitions});const view=mountDesignCheck(node,controller);return{getState:controller.getState,destroy(){view.unmount();controller.destroy();}};}export function mount(node,client){const root=createRoot(node);flushSync(()=>root.render(<SkillsPanel client={client}/>));return()=>flushSync(()=>root.unmount());}export function update(fn){flushSync(fn);}`,resolveDir:app,loader:'jsx'},bundle:true,write:false,outfile:path.join(app,'tests/skills-panel.bundle.js'),loader:{'.module.css':'local-css'},platform:'browser',format:'iife',globalName:'SkillUi',define:{'process.env.NODE_ENV':'"production"'}}).outputFiles;
+const outputs=esbuild.buildSync({stdin:{contents:`import React from 'react';import {createRoot} from 'react-dom/client';import {flushSync} from 'react-dom';import {SkillsPanel} from './src/skills/layer-names/SkillsPanel';import {mountDesignCheck,createDesignCheckController,tabDefinitions} from './src/design-check';export function mountNavigation(node){const controller=createDesignCheckController({tabs:tabDefinitions});const generation=document.createElement('div');const view=mountDesignCheck(node,controller,{generation});return{getState:controller.getState,setGenerationAvailable:controller.setGenerationAvailable,destroy(){view.unmount();controller.destroy();}};}export function mount(node,client){const root=createRoot(node);flushSync(()=>root.render(<SkillsPanel client={client}/>));return()=>flushSync(()=>root.unmount());}export function update(fn){flushSync(fn);}`,resolveDir:app,loader:'jsx'},bundle:true,write:false,outfile:path.join(app,'tests/skills-panel.bundle.js'),loader:{'.module.css':'local-css','.svg':'dataurl'},platform:'browser',format:'iife',globalName:'SkillUi',define:{'process.env.NODE_ENV':'"production"'}}).outputFiles;
 const js=outputs.find(f=>f.path.endsWith('.js')).text,css=outputs.find(f=>f.path.endsWith('.css')).text;
 const tick=()=>new Promise(resolve=>setTimeout(resolve,0));
 function harness(initial={}){
@@ -158,15 +158,23 @@ test('select-all reflects none, mixed and all, includes optional only on explici
   h.set({status:'done',result:{complete:true,verified:true,changes:p.changes}});assert.equal(h.d.querySelectorAll('input[type=checkbox]').length,0);
  }finally{h.destroy();}
 });
-test('Skills is the last top navigation action and keeps existing mode and chat transitions',async()=>{
+test('Generation is absent from navigation and only available from settings with owner access',async()=>{
  const dom=new JSDOM('<div id="root"></div>',{runScripts:'outside-only',pretendToBeVisual:true}),w=dom.window,d=w.document;let shell;
  try{
   w.eval(js+'\nwindow.SkillUi=SkillUi;');shell=w.SkillUi.mountNavigation(d.querySelector('#root'));await tick();
   const buttons=Array.from(d.querySelectorAll('nav[aria-label="Разделы Apollo"] > button'));
-  assert.deepEqual(buttons.map(b=>b.getAttribute('aria-label')),['Проверка','Генерация','Открыть чат с Apollo','Тулзы']);
-  const [design,generation,chat,tools]=buttons;
+  assert.deepEqual(buttons.map(b=>b.getAttribute('aria-label')),['Проверка','Открыть чат с Apollo','Тулзы']);
+  const [design,chat,tools]=buttons;
+  const settings=d.querySelector('button[aria-label="Открыть настройки Apollo"]');
+  const generationButton=()=>Array.from(d.querySelectorAll('#apollo-settings button')).find(button=>button.textContent==='Генерация');
+  settings.click();await tick();assert.equal(generationButton(),undefined);
+  assert.equal(d.querySelector('[aria-label="Генерация интерфейса"]'),null);
   tools.click();await tick();assert.equal(shell.getState().mode,'skills');assert.equal(tools.getAttribute('aria-pressed'),'true');
+  shell.setGenerationAvailable(true);await tick();
+  settings.click();await tick();const generation=generationButton();assert.ok(generation);
   generation.click();await tick();assert.equal(shell.getState().mode,'generation');
+  assert.equal(d.querySelector('#apollo-settings'),null);
+  assert.equal(d.activeElement,d.querySelector('[aria-label="Генерация интерфейса"]'));
   chat.click();await tick();assert.equal(shell.getState().chat.open,true);
   tools.click();await tick();assert.equal(shell.getState().chat.open,false);assert.equal(shell.getState().mode,'skills');
   design.click();await tick();assert.equal(shell.getState().mode,'check');assert.equal(shell.getState().view,'audit');

@@ -58,15 +58,17 @@ function createProductStatisticsClient({ send, request = fetch, now = Date.now, 
     } catch (e) { remaining = true; error = e.message; }
     finally { flushing = false; notify({ error }); if (remaining || unsaved.size) retry(); }
   }
-  function begin(featureId, operation, { parentId = null, platform = null, isTest = false, skillVersion = null, dataVersion = null } = {}) {
+  function begin(featureId, operation, { parentId = null, platform = null, isTest = false, skillVersion = null, dataVersion = null, ask = null } = {}) {
     const id = uuid(), start = now(), startedAt = new Date(start).toISOString(); let finished = false;
+    let reaction = null;
+    let askDetails = featureId === 'ask' && ask ? { schema_version: 1, kind: 'question', question: ask.question, answer_id: null, outcome: null, unanswered: [], sources: [], sources_complete: true } : null;
     // Capture native context at the start; selection/page changes later must not rewrite the event.
     const context = rpc('context').catch(() => ({ figma_file_key: null, figma_file_name: null, page_id: null, user_id: null, user_name: null }));
-    function event(type,status,metrics,findings = [],batchIndex = null) {
-      return context.then(c => Object.assign({}, c, { payload: { schema_version: 1, event_id: uuid(), operation_id: id, parent_operation_id: parentId,
+    function event(type,status,metrics,findings = [],batchIndex = null, askValue = askDetails) {
+      return context.then(c => Object.assign({}, c, { payload: Object.assign({ schema_version: 1, event_id: uuid(), operation_id: id, parent_operation_id: parentId,
         feature: p.FEATURES[featureId], feature_id: featureId, skill_version: skillVersion, plugin_version: pluginVersion, proxy_version: null, data_version: dataVersion,
-        event_type: type, source: 'plugin', operation, status, started_at: startedAt, occurred_at: new Date(now()).toISOString(), duration_ms: type === 'operation.started' ? null : Math.max(0,now()-start),
-        platform, is_test: isTest, metrics, batch_index: batchIndex, findings } }));
+        event_type: type, source: 'plugin', operation, status, started_at: startedAt, occurred_at: new Date(now()).toISOString(), duration_ms: type === 'operation.started' || type.startsWith('ask.') ? null : Math.max(0,now()-start),
+        platform, is_test: isTest, metrics, batch_index: batchIndex, findings }, askValue ? { ask: askValue } : {}) }));
     }
     void event('operation.started','running',{}).then(enqueue);
     const activity = {
@@ -79,8 +81,29 @@ function createProductStatisticsClient({ send, request = fetch, now = Date.now, 
           'x-apollo-statistics-context': encodeURIComponent(JSON.stringify({ context: c, feature_id: featureId, operation, started_at: startedAt, platform, is_test: isTest, plugin_version: pluginVersion })) };
       },
       agent() {},
-      finish(status = 'completed', metrics = {}, findings = [], completedVersion = null) {
+      feedback(value) {
+        if (!finished || askDetails?.answer_id !== id || reaction || !['up','down'].includes(value)) return false;
+        reaction = value;
+        void event('ask.feedback','completed',{},[],null,{ schema_version:1, kind:'feedback', answer_id:id, reaction:value }).then(enqueue);
+        return true;
+      },
+      action(kind, url = null) {
+        if (!finished || askDetails?.answer_id !== id || !['copy','source','help'].includes(kind)) return false;
+        if (kind !== 'copy' && askDetails.sources_complete && !askDetails.sources.some(source => source.url === url && source.kind === kind)) return false;
+        void event('ask.action','completed',{},[],null,{ schema_version:1, kind:'action', answer_id:id, action:kind, url:kind === 'copy' ? null : url }).then(enqueue);
+        return true;
+      },
+      finish(status = 'completed', metrics = {}, findings = [], completedVersion = null, askResult = null) {
         if (finished) return; finished = true; active.delete(id);
+        let answerParts = null;
+        if (askDetails) askDetails = Object.assign({}, askDetails, { outcome: status === 'cancelled' ? 'cancelled' : status === 'interrupted' ? 'interrupted' : 'unknown' }, askResult || {});
+        if (askDetails && Object.prototype.hasOwnProperty.call(askDetails, 'answer_text')) {
+          if (['completed','partial'].includes(status) && askDetails.answer_id === id) {
+            answerParts = p.splitAnswer(askDetails.answer_text);
+            askDetails.answer_parts = answerParts ? answerParts.length : 0;
+          }
+          delete askDetails.answer_text;
+        }
         skillVersion = completedVersion || skillVersion;
         const proxyVersion = readProxyVersion();
         const batches = []; let batch = [];
@@ -88,10 +111,23 @@ function createProductStatisticsClient({ send, request = fetch, now = Date.now, 
         if (batch.length) batches.push(batch);
         const finalMetrics = Object.assign({}, metrics, { findings_total: findings.length, detail_batches: batches.length });
         void event('operation.finished',status,finalMetrics).then(result => {
+          // Admit the terminal first; a large body must not consume its remaining queue slot.
+          if (answerParts && unsaved.size + answerParts.length + 1 > 1024) {
+            answerParts = null; result.payload.ask.answer_parts = 0;
+            notify({ error: 'STATISTICS_MEMORY_FULL' });
+          }
           enqueue(result);
-          if (status !== 'completed' || isTest ||
-              !((featureId === 'ux-writer-v2' && ['check','recheck'].includes(operation)) ||
-                (['task-passport','text-reviewer'].includes(featureId) && operation === 'create'))) return;
+          if (answerParts) answerParts.forEach((text,index) => {
+            enqueue(Object.assign({}, result, { payload: Object.assign({}, result.payload, {
+              event_id: uuid(), event_type: 'ask.answer', status: 'completed', duration_ms: null, metrics: {}, batch_index: null, findings: [],
+              ask: { schema_version:1, kind:'answer', answer_id:id, part_index:index, part_count:answerParts.length, text }
+            }) }));
+          });
+          const textCheck = featureId === 'ux-writer-v2' && ['check','recheck'].includes(operation);
+          const editorialCreation = ['task-passport','text-reviewer'].includes(featureId) && operation === 'create';
+          const sendToAlfaHub = textCheck && ['completed','partial'].includes(status)
+            || editorialCreation && status === 'completed';
+          if (isTest || !sendToAlfaHub) return;
           const hubEvent = Object.assign({}, result, { payload: Object.assign({}, result.payload, { proxy_version: proxyVersion }) });
           void rpc('alfa-keys').then(keys => deliverAlfaHub(hubEvent, keys, request, timeoutMs))
             .then(alfaHub => notify({ alfaHub }), () => notify({ alfaHub: { error: 'storage' } }));

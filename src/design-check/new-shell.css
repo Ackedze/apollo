@@ -119,6 +119,9 @@
 .apollo-new .design-check-generation-screen,.apollo-new .design-check-chat-screen { border-radius:36px; background:transparent; }
 .apollo-new .design-check-chat-header { padding:12px 20px; }
 .apollo-new .agent-chat-panel { font-family:inherit; }
+.apollo-new .design-check-chat-empty { position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); width:392px; max-width:calc(100% - 40px); padding:0; display:flex; flex-direction:column; gap:10px; text-align:center; }
+.apollo-new .design-check-chat-empty h2 { margin:0; font-size:18px; line-height:24px; font-weight:400; letter-spacing:-.36px; color:#030306e0; }
+.apollo-new .design-check-chat-empty p { margin:0; font-size:14px; line-height:20px; letter-spacing:-.08px; color:#0404138c; }
 .apollo-new .agent-composer { box-sizing:border-box; width:auto; margin:0 12px 12px; padding:12px; border:1px solid #edeef0; border-radius:99px; flex:0 0 auto; min-height:74px; background:rgba(255,255,255,.88); backdrop-filter:blur(2px); box-shadow:0 4px 24px rgba(0,0,0,.05); overflow:visible; }
 .apollo-new .agent-composer-input { font-family:inherit; }
 .apollo-new button:focus-visible,.apollo-new summary:focus-visible { outline:2px solid #1769d2; outline-offset:2px; }
@@ -161,8 +164,8 @@
 .apollo-sources summary { cursor:pointer; }
 .apollo-sources .v4-legacy .card { border:0; padding:12px 0; }
 .apollo-message-field { display:flex; align-items:flex-start; flex:1; min-width:0; min-height:48px; border-radius:24px; background:#f2f3f5; }
-.apollo-new .design-check-chat-screen .agent-composer { flex:0 0 auto; background:rgba(255,255,255,.88); border-radius:99px; }
-.apollo-new .design-check-chat-screen .agent-composer-input { box-sizing:border-box; flex:1; width:0; min-width:0; height:48px; min-height:48px; max-height:144px; padding:14px 20px; border-radius:24px; font:400 14px/20px "Apollo Alfa",sans-serif; background:transparent; caret-color:#18181b; }
+.apollo-new .design-check-chat-screen .agent-composer { flex:0 0 auto; background:rgba(255,255,255,.88); border-radius:32px; }
+.apollo-new .design-check-chat-screen .agent-composer-input { box-sizing:border-box; flex:1; width:0; min-width:0; height:48px; min-height:48px; max-height:144px; padding:14px 20px; border-radius:24px; font:400 16px/20px "Apollo Alfa",sans-serif; background:transparent; caret-color:#18181b; }
 .apollo-new .design-check-chat-screen .agent-input-addon { position:static; flex:0 0 36px; width:36px; height:48px; padding:12px 12px 12px 0; box-sizing:border-box; border:0; background:transparent; }
 .apollo-new .agent-input-addon img { display:block; }
 .apollo-new .agent-input-addon.is-stop svg { background:#212124; color:white; fill:currentColor; border-radius:50%; }
@@ -224,13 +227,6 @@
 .apollo-new .apollo-guide-recommendations__source { font-size:13px; line-height:20px; margin-top:8px; }
 .apollo-new .apollo-guide-recommendations__source { display:flex; align-items:baseline; gap:4px; }
 .apollo-new .apollo-guide-recommendations__source > span { color:var(--apollo-muted); }
-.apollo-new .apollo-answer-details { margin:16px 0 0; font:400 12px/18px "Apollo Alfa",sans-serif; color:var(--apollo-muted); }
-.apollo-new .apollo-answer-details > summary { display:flex; align-items:center; gap:6px; width:max-content; max-width:100%; list-style:none; cursor:pointer; }
-.apollo-new .apollo-answer-details > summary::-webkit-details-marker { display:none; }
-.apollo-new .apollo-answer-details[open] > summary span { transform:rotate(180deg); }
-.apollo-new .apollo-answer-details__content { padding-top:10px; overflow-wrap:anywhere; }
-.apollo-new .apollo-answer-details__content .design-check-provenance { margin:0; font-size:12px; line-height:18px; }
-
 .apollo-new .apollo-answer-pattern .md-p,.apollo-new .apollo-answer-pattern .md-list { font-size:14px; line-height:20px; }
 .apollo-new .apollo-answer-examples { margin-top:10px; }
 .apollo-new .apollo-answer-examples .md-p { font-size:14px; line-height:20px; }
@@ -243,6 +239,28 @@
 .apollo-new .apollo-chat-waiting { margin:16px 0; color:var(--apollo-muted); font:400 14px/20px "Apollo Alfa",sans-serif; }
 
 .apollo-new .apollo-answer-inline-guide { margin:0 0 24px; font-size:14px; line-height:20px; }
+
+.apollo-skill-dialog.apollo-ask-source-dialog { position:fixed; inset:8px; margin:0; width:calc(var(--apollo-layout-width, 100vw) - 16px); height:calc(var(--apollo-layout-height, 100dvh) - 16px); max-width:none; max-height:none; min-width:0; padding:0; border:0; border-radius:36px; background:#fff; box-shadow:none; overflow:hidden; }
+.apollo-skill-dialog.apollo-ask-source-dialog::backdrop { background:rgba(0,0,0,.6); }
+.apollo-ask-source-dialog .apollo-skill-header { flex:0 0 82px; min-height:82px; padding:28px 76px 28px 28px; }
+.apollo-ask-source-dialog .apollo-skill-close svg { display:block; width:20px; height:20px; }
+.apollo-ask-source-dialog .apollo-ask-source-scroll { box-sizing:border-box; flex:1 1 auto; width:100%; min-height:0; overflow:auto; overscroll-behavior:contain; padding:0 28px 28px; scrollbar-width:thin; scrollbar-color:#c6c8ce #fff; }
+.apollo-ask-source-dialog .apollo-ask-source-scroll:focus { outline:none; }
+.apollo-ask-source-dialog .apollo-ask-source-document-meta { display:flex; flex-wrap:wrap; width:100%; gap:8px 20px; margin:0 0 24px; color:#62626b; font:400 13px/20px "Apollo Alfa",sans-serif; }
+.apollo-ask-source-dialog .apollo-ask-source-document-meta:empty { display:none; }
+.apollo-ask-source-dialog .apollo-ask-source-document-meta a { color:#18181b; text-decoration:underline; text-underline-offset:3px; }
+.apollo-ask-source-dialog .apollo-ask-source-document { width:100%; }
+.apollo-ask-source-dialog .apollo-ask-source-document .md-list { margin:0; padding:0; list-style:none; list-style-type:none; }
+.apollo-ask-source-dialog .apollo-ask-source-document .md-block--h1 { padding:32px 0 16px; }
+.apollo-ask-source-dialog .apollo-ask-source-document .md-block--h2 { padding:24px 0 12px; }
+.apollo-ask-source-dialog .apollo-ask-source-document .md-block--h3 { padding:16px 0 8px; }
+.apollo-ask-source-dialog .apollo-ask-source-document .markdown-root > .md-block:first-child { padding-top:0; }
+.apollo-ask-source-dialog .md-rule-heading { position:relative; width:max-content; max-width:100%; cursor:help; }
+.apollo-ask-source-dialog .md-rule-heading:focus-visible { outline:2px solid #2a77ef; outline-offset:4px; border-radius:4px; }
+.apollo-ask-source-dialog .md-rule-tooltip { position:absolute; z-index:20; bottom:calc(100% + 4px); left:0; box-sizing:border-box; width:max-content; max-width:min(520px,calc(var(--apollo-layout-width, 100vw) - 72px)); padding:8px 12px; border-radius:8px; background:#212124; box-shadow:0 6px 20px rgba(0,0,0,.16); color:#fff; font:400 12px/16px "Apollo Alfa",sans-serif; letter-spacing:0; overflow-wrap:anywhere; visibility:hidden; opacity:0; pointer-events:none; }
+.apollo-ask-source-dialog .md-rule-heading:hover .md-rule-tooltip,.apollo-ask-source-dialog .md-rule-heading:focus .md-rule-tooltip { visibility:visible; opacity:1; }
+.apollo-ask-source-dialog .apollo-ask-source-error button { min-height:36px; margin-top:8px; padding:8px 16px; border:0; border-radius:10px; background:#f2f3f5; color:#18181b; font:500 14px/20px "Apollo Alfa",sans-serif; cursor:pointer; }
+.apollo-ask-source-dialog .md-link { color:inherit; text-decoration:underline; text-underline-offset:3px; }
 
 .apollo-new .apollo-guide-recommendations__source .md-p { font-size:13px; line-height:20px; }
 

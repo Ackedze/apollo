@@ -35,16 +35,18 @@ test('text/PNG timing summary survives trace eviction by focus and replacement i
   if(url.endsWith('/runs'))return ok({run:{...base,status:'running',nativeRead:tickets[0]}});
   posts++;return ok({run:posts===1?{...base,status:'running',nativeRead:tickets[1]}:{...base,status:'completed',validation}});
  }});
+ const detail={scopeNodeId:'card',nativeOperationMs:0,preparationMs:0,timings:{originalCollectionMs:20,componentContextMs:5,operations:{'read-main-component':{count:2,totalMs:5,maxMs:4,nodeId:'text'},secret:{count:1,totalMs:1,maxMs:1}}},secret:'must-not-copy'};
  const reply=(request,extra={})=>f.client.accept({type:'v3-audit-operation-result',schemaVersion:p.BRIDGE,requestId:request.requestId,runId:'timing',...extra});
  try{
   f.start('timing');f.reply('timing',{runId:'timing',dataId:null,deferredScopes:[scope],textTargets:[],textReport:{reportId:'initial',scan:{durationMs:1},facts:{texts:[],scopes:[]}}});await tick();
-  reply(f.sent.find(m=>m.type==='v3-audit-read-texts'),{capture:complete,textCapture:{scopeNodeId:'card',status:'available',report:{...complete.textReport,scan:{durationMs:37}}}});await tick();
+  reply(f.sent.find(m=>m.type==='v3-audit-read-texts'),{textReadDiagnostic:detail,capture:complete,textCapture:{scopeNodeId:'card',status:'available',report:{...complete.textReport,scan:{durationMs:37}}}});await tick();
   reply(f.sent.find(m=>m.type==='v3-audit-read-screens'),{textScreens:[{scopeNodeId:'card',image:testPng}]});await tick();
   reply(f.sent.find(m=>m.type==='v3-audit-verify'));await tick();
   const before=f.client.textDiagnostic().nativeReadSummary;
   assert.equal(before.runId,'timing');assert.equal(before.discoveryDurationMs,1);assert.equal(before.reads.length,2);
   assert.deepEqual(before.frameTextScopes,complete.frameTextScopes);
   assert.deepEqual(before.reads.map(r=>[r.kind,r.scopeNodeId,r.outcome]),[['ux-screen-texts','card','completed'],['ux-screen-images','card','completed']]);
+  assert.equal(before.reads[0].details.timings.originalCollectionMs,20);assert.equal(before.reads[0].details.timings.componentContextMs,5);assert.equal(before.reads[0].details.timings.operations['read-main-component'].nodeId,'text');assert(!JSON.stringify(before).includes('secret'));assert(before.reads[0].submitDurationMs>=0);assert(before.reads[0].nativeRoundTripOverheadMs>=0);
   assert.equal(before.reads[0].collectionDurationMs,37);assert(before.reads.every(r=>Number.isFinite(r.durationMs)&&r.durationMs>=0));
   const focusing=f.client.focus('timing','v3-focus-0');reply(f.sent.find(m=>m.type==='v3-audit-focus'));assert.equal(await focusing,true);
   const applying=f.client.replaceTexts(['text']);reply(f.sent.find(m=>m.type==='v3-audit-text-replace'),{stale:false,mutationStarted:true,textReplacements:[{nodeId:'text',text:'Новый текст'}]});assert.equal(await applying,true);
@@ -831,7 +833,9 @@ test('UX Writer reports only accepted finding counts and safe source-change fact
   const report=f.client.textDiagnostic();
   assert.deepEqual(report.lastAttempt.findingSummary,{info:1,error:1,warning:1,unverified:1,
    categories:{'гигиена макета':{info:1,error:1,warning:1}},sources:{'scripts/check.py':{info:1,error:1,warning:1}}});
-  assert.ok(!JSON.stringify(report).includes(privateValue));
+  assert.ok(!JSON.stringify(report.lastAttempt).includes(privateValue));
+  assert.equal(report.result.findings[0].before,privateValue);
+  assert.equal(report.result.findings[0].message,privateValue);
 
   startResult('changed');await tick();
   const barrier=f.sent.find(message=>message.type==='v3-audit-verify'&&message.runId==='changed');
@@ -886,4 +890,41 @@ test('editorial diagnostics keep reviewed host steps, context codes and role fai
   assert.deepEqual(readEditorialRunDetails({},skillId),{});
   assert.deepEqual(readEditorialRunDetails({editorialDiagnostics:{...diagnostic,schemaVersion:'future'}},skillId),{});
  }
+});
+
+test('failed later screen exports only its current checkpoint and never enables replacements',async()=>{
+ const capture=captured('partial');capture.textReport.facts.texts[0].scopeNodeId='card';capture.textReport.facts.scopes=[{nodeId:'card',name:'Synthetic'}];
+ const partialValidation={skillId:'ux-writer-v2',coverage:{status:'partial',screens:1,texts:1},coverageGaps:[],findings:[{nodeId:'text',priority:'warning',category:'Типографика',message:'Исправить',replacement:'Новый текст',sources:[source]}]};
+ const f=setup({request:async()=>ok({run:{id:'partial-remote',status:'failed',error:{code:'UX_WRITER_RESPONSE_INVALID'},partialValidation}})});
+ try{
+  f.start('partial');f.reply('partial',capture);await tick();
+  assert.equal(f.client.getState().texts.result,null);assert.equal(await f.client.replaceTexts(['text']),false);
+  const diag=f.client.textDiagnostic();assert.equal(diag.result.status,'failed');assert.equal(diag.result.coverage.status,'partial');
+  assert.equal(diag.result.findings[0].before,'Тест');assert.equal(diag.result.findings[0].screenId,'card');assert.deepEqual(diag.result.findings[0].sources,[source]);
+  assert.deepEqual(f.client.snapshot('texts').partialPayload.validation,partialValidation);
+  f.start('new');assert.equal(f.client.textDiagnostic().result,undefined);
+ }finally{f.client.close();}
+});
+
+test('provider diagnostics preserve unknown usage, typed failure and safe timings without raw responses',()=>{
+ const {readEditorialRunDetails}=require('../src/skills/shared/editorial-diagnostics');
+ const call={phase:'role_assignment',status:'failed',scopeNodeIds:['1:1'],index:1,attempt:1,durationMs:30,provider:'openrouter',model:'synthetic',
+  inputTokens:10,cachedInputTokens:null,outputTokens:0,cost:0.001,costSource:'provider',finishReason:'length',choicePresent:true,contentPresent:true,refusalPresent:false,
+  failure:{code:'UX_WRITER_RESPONSE_INVALID',reason:'PROVIDER_FINISH_LENGTH',raw:'sk-secret'},raw:'sk-secret'};
+ const input={schemaVersion:'apollo.editorial-run-diagnostics.v1',skillId:'ux-writer-v2',phase:'role_assignment',status:'failed',providerCalls:[call],
+  spans:[{phase:'capture',status:'completed',scopeNodeIds:['1:1'],durationMs:20}],totalScreens:2,screens:[{scopeNodeId:'1:1',status:'completed',texts:1},{scopeNodeId:'1:2',status:'failed',code:'UX_WRITER_RESPONSE_INVALID',reason:'sk-secret'}]};
+ const view=readEditorialRunDetails({editorialDiagnostics:input},'ux-writer-v2').editorialDiagnostics;
+ assert.equal(view.providerCalls[0].cachedInputTokens,null);assert.equal(view.providerCalls[0].outputTokens,0);assert.equal(view.providerCalls[0].durationMs,30);assert.equal(view.providerCalls[0].cost,0.001);assert.equal(view.providerCalls[0].failure.reason,'PROVIDER_FINISH_LENGTH');
+ assert.equal(view.spans[0].phase,'capture');assert.equal(view.totalScreens,2);assert.equal(view.screens.length,2);assert(!JSON.stringify(view).includes('sk-secret'));
+});
+
+test('composite editorial categories keep each tag and a single finding priority count',async()=>{
+ const validation={skillId:'ux-writer-v2',coverageGaps:[],coverage:{status:'partial',screens:11,totalScreens:11,visibilityVerifiedScreens:10,texts:186},findings:[
+ {nodeId:'text',priority:'error',category:'Редполитика; Паттерн',message:'One',replacement:null,sources:[source]},
+ {nodeId:'text',priority:'warning',category:'Орфография; Типографика · Орфография',message:'Two',replacement:null,sources:[source]}]};
+ const f=setup({request:async()=>ok({run:{id:'categories',status:'completed',validation,partialValidation:{...validation,coverage:{status:'partial',screens:10}}}})});
+ try{
+  f.start('categories');const cap=captured('categories');cap.textReport.facts.scopes=[{nodeId:'scope',name:'Synthetic'}];f.reply('categories',cap);await tick();const verify=f.sent.find(m=>m.type==='v3-audit-verify');assert(verify,JSON.stringify(f.client.textDiagnostic()));f.client.accept({type:'v3-audit-operation-result',schemaVersion:p.BRIDGE,requestId:verify.requestId,runId:'categories'});await tick();
+  const diag=f.client.textDiagnostic();assert.equal(diag.lastAttempt.findingSummary.error,1);assert.equal(diag.lastAttempt.findingSummary.warning,1);assert.deepEqual(diag.lastAttempt.findingSummary.categories,{'редполитика':{info:0,error:1,warning:0},'паттерны':{info:0,error:1,warning:0},'орфография':{info:0,error:0,warning:1},'типографика':{info:0,error:0,warning:1}});assert.equal(diag.result.coverage.screens,11);assert.equal(diag.result.coverage.visibilityVerifiedScreens,10);assert.equal(f.client.snapshot('texts').partialPayload,null);
+ }finally{f.client.close();}
 });

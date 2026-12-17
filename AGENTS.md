@@ -28,6 +28,16 @@ payload.text = text;
 
 ## Contribution Rules
 
+- When publishing or updating public audit data, publish **both** `athena-audit.json`
+  and `liquid-glass-registry.json` to Supabase Storage. Run
+  `node scripts/publish-audit-data.cjs <accepted-indexes-directory> <linked-supabase-project-directory>`.
+  It validates the pair with the native readers, uploads immutable gzip objects,
+  verifies public download/CORS/SHA, then updates `src/v3-audit/static-data.json`.
+  Rebuild and run `npm run validate` after this config changes. GitHub Pages alone
+  is no longer the plugin's external delivery channel. See README, “Обновление
+  файлов проверки в Supabase”. Keep previous version objects for existing clients
+  and rollback; never overwrite them or upload unrelated unpublished checkout WIP.
+
 - Changes to ComponentContract Editor or the shared component-contract core that
   affect contract reading must be recorded in the same task in
   `docs/ARCHITECTURE_BACKLOG.md`, under “Apollo: совместимость с ComponentContract Editor”.

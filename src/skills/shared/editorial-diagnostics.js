@@ -12,7 +12,7 @@ const editorialCheckDiagnosticReasons=new Set([
 const editorialFinalDiagnosticReasons=new Set([
  'FINAL_JSON_INVALID','FINAL_FINDINGS_INVALID','FINAL_FINDING_FIELD_INVALID','FINAL_PRIMARY_GROUP_REQUIRED',
  'FINAL_SOURCES_REQUIRED','FINAL_SOURCES_UNVERIFIED','FINAL_SCREEN_FINDINGS_INVALID','FINAL_SCREEN_FINDING_INVALID',
- 'FINAL_VALIDATION_FAILED',
+ 'FINAL_VALIDATION_FAILED','PROVIDER_NO_CHOICE','PROVIDER_REFUSAL','PROVIDER_FINISH_LENGTH','PROVIDER_FINISH_FILTER','PROVIDER_FINISH_OTHER','PROVIDER_CONTENT_MISSING',
 ]);
 const editorialFinalDiagnosticFields=new Set([
  'findings','screenFindings','nodeId','scopeNodeId','priority','category','message','replacement','group','sources',
@@ -38,12 +38,12 @@ function readEditorialDiagnostics(value){
   });
 }
 const schemaVersion='apollo.editorial-run-diagnostics.v1';
-const phases=new Set(['queued','preflight','prepare','approval','role_assignment','primary_check','provider','validation','context_gate','completed']);
+const phases=new Set(['queued','preflight','capture','prepare','approval','role_assignment','primary_check','provider','validation','context_gate','completed']);
 const statuses=new Set(['queued','running','awaiting_approval','analyzing','completed','failed','cancelled']);
 const stepStatuses=new Set(['started','completed','failed','cancelled','stopped']);
 const outcomes=new Set(['completed','complete','partial','draft','brief_insufficient','clarification_required','stopped','classic','fast_track_candidate']);
 const providers=new Set(['codex','claude','openrouter','alfagen']);
-const roleReasons=new Set(['role-assignment-count','role-assignment-entry','role-assignment-duplicate-node','role-assignment-missing-node']);
+const roleReasons=new Set(['role-assignment-count','role-assignment-entry','role-assignment-duplicate-node','role-assignment-missing-node','role-assignment-fields','role-assignment-platforms','role-assignment-resources','role-assignment-resources-platform','role-assignment-resources-default']);
 const rowReasons=new Set(['FINAL_FINDING_FIELD_INVALID','FINAL_PRIMARY_GROUP_REQUIRED','FINAL_SOURCES_REQUIRED','FINAL_SCREEN_FINDING_INVALID']);
 const reviewerFailureReasons=new Set([
  'OUTPUT_PROVIDER_RESPONSE','OUTPUT_NATIVE_ENVELOPE','OUTPUT_NATIVE_REVIEW_ACTION','OUTPUT_NATIVE_TEXT_REQUEST',
@@ -87,7 +87,7 @@ const version=/^\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?$/;
 const safeVersion=value=>typeof value==='string'&&value.length<=80&&version.test(value);
 const modelId=/^[a-z0-9][a-z0-9._/:@+-]{0,159}$/i;
 const roleFields=['roles','platforms','imageRequests','positionRoles','resources'];
-const roleRejections=new Set(['FIELD_MISSING','FIELD_NOT_ARRAY','UNKNOWN_NODE','INVALID_ROLE','DUPLICATE_NODE','MISSING_NODE','UNKNOWN_SCOPE','DUPLICATE_SCOPE','INVALID_PLATFORM','ROW_INVALID','INVALID_PATH']);
+const roleRejections=new Set(['FIELD_MISSING','FIELD_NOT_ARRAY','UNKNOWN_NODE','INVALID_ROLE','DUPLICATE_NODE','MISSING_NODE','UNKNOWN_SCOPE','DUPLICATE_SCOPE','INVALID_PLATFORM','ROW_INVALID','INVALID_PATH','PLATFORM_MISMATCH','DEFAULT_WITH_PROFILE']);
 const roleNode=value=>typeof value==='string'&&/^[A-Za-z0-9:;_-]{1,160}$/.test(value);
 const rolePath=value=>typeof value==='string'&&value.length<=240&&!value.split('/').includes('..')&&/^(?:(?:roles|patterns)\/[A-Za-z0-9_./-]+|references\/default|[A-Za-z0-9_][A-Za-z0-9_.-]*)\.md$/.test(value);
 function roleRows(field,value){
@@ -143,6 +143,26 @@ function readFrameTextScopes(value){
  }));
 }
 
+function readSpans(value,providerCalls=false){
+ if(!Array.isArray(value))return [];
+ return value.flatMap(item=>{
+  if(!phases.has(item?.phase)||!['started','running','completed','failed','cancelled','stopped'].includes(item.status))return [];
+  const row={phase:item.phase,status:item.status,scopeNodeIds:Array.isArray(item.scopeNodeIds)?item.scopeNodeIds.filter(roleNode):[]};
+  for(const key of ['startedAt','finishedAt'])if(typeof item[key]==='string'&&item[key].length<=40&&Number.isFinite(Date.parse(item[key])))row[key]=item[key];
+  for(const key of ['durationMs','index','attempt','inputChars','inputBytes','sharedPrefixChars'])if(isEditorialCount(item[key]))row[key]=item[key];
+  if(providerCalls){
+   if(providers.has(item.provider))row.provider=item.provider;
+   if(typeof item.model==='string'&&modelId.test(item.model)&&!/^sk-/i.test(item.model))row.model=item.model;
+   for(const key of ['inputTokens','cachedInputTokens','outputTokens'])row[key]=isEditorialCount(item[key])?item[key]:null;
+   row.cost=Number.isFinite(item.cost)&&item.cost>=0?item.cost:null;
+   if(row.cost!==null&&item.costSource==='provider')row.costSource='provider';
+   if(['stop','length','content_filter','tool_calls','error','cancelled','other'].includes(item.finishReason))row.finishReason=item.finishReason;
+   for(const key of ['choicePresent','contentPresent','refusalPresent'])if(typeof item[key]==='boolean')row[key]=item[key];
+   if(safeCode(item.failure?.code))row.failure={code:item.failure.code,...(editorialFinalDiagnosticReasons.has(item.failure.reason)?{reason:item.failure.reason}:{})};
+  }
+  return [row];
+ });
+}
 function editorialEnvelope(value,skillId){
  if(value?.schemaVersion!==schemaVersion||value.skillId!==skillId||
     !phases.has(value.phase)&&!statuses.has(value.status))return null;
@@ -150,6 +170,18 @@ function editorialEnvelope(value,skillId){
  if(phases.has(value.phase))out.phase=value.phase;
  if(statuses.has(value.status))out.status=value.status;
  if(outcomes.has(value.outcome))out.outcome=value.outcome;
+ if(skillId==='ux-writer-v2'){
+  if(Array.isArray(value.spans))out.spans=readSpans(value.spans);
+  if(Array.isArray(value.providerCalls))out.providerCalls=readSpans(value.providerCalls,true);
+  if(isEditorialCount(value.totalScreens))out.totalScreens=value.totalScreens;
+  if(Array.isArray(value.screens))out.screens=value.screens.flatMap(screen=>{
+   if(!roleNode(screen?.scopeNodeId)||!['reading','analyzing','completed','unavailable','failed','cancelled'].includes(screen.status))return [];
+   const row={scopeNodeId:screen.scopeNodeId,status:screen.status};
+   for(const key of ['index','total','texts'])if(isEditorialCount(screen[key]))row[key]=screen[key];
+   if(safeCode(screen.code))row.code=screen.code;
+   return [row];
+  });
+ }
  for(const key of ['skillVersion','proxyVersion']){
   if(safeVersion(value[key]))out[key]=value[key];
  }

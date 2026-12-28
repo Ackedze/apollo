@@ -4,7 +4,11 @@ const {createGlassurBridge,SCHEMA}=require('../src/skills/glassur/native');
 const {createGlassurClient}=require('../src/skills/glassur/client');
 const family='a'.repeat(40),old='b'.repeat(40),target='c'.repeat(40);
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
-async function idle(f){for(let i=0;i<200&&f.client.busy();i++)await tick();assert.equal(f.client.busy(),false);}
+async function idle(f){
+ // The scanner yields through a timer. Immediate turns can finish before that timer fires.
+ for(let i=0;i<200&&f.client.busy();i++)await new Promise(resolve=>setTimeout(resolve,1));
+ assert.equal(f.client.busy(),false);
+}
 function fixture(options={}){
  const messages=[],nodes=new Map();let client,bridge,externalBusy=false,allowMutation=true,imports=0,undos=0,mutations=0,executeCount=0,key=old;
  const page={id:'page',type:'PAGE',selection:[],children:[]};

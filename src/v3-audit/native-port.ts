@@ -721,7 +721,21 @@ export function createV3NativePort(options:{post(message:any):void;readRevision(
     if(!node||node.removed||node.type==='PAGE'||node.type==='DOCUMENT'||parent?.id!==scope.pageId)throw Error('Проверенная область недоступна. Повтори проверку в Apollo.');
     roots.push(node as SceneNode);
    }
-   return {page:figma.currentPage,roots,candidates:scope.glyph26Review.candidates,servicePattern:scope.glyph26Review.servicePattern};
+   const review={page:figma.currentPage,roots,candidates:scope.glyph26Review.candidates,servicePattern:scope.glyph26Review.servicePattern};
+   if(platform!=='Desktop'||!scope.offlineIndex)return review;
+   // Only reuse the accepted audit for preview. A notification makes even a shared ancestor suspect.
+   const current=()=>!scope.invalidated&&!scope.capturePartial&&!scope.notificationSerial&&
+    !scope.notifications.size&&options.readRevision()===scope.revision;
+   const readMain=async(node:InstanceNode)=>{
+    guard();
+    if(current()&&scope.observation.observedNode(node.id)){
+     const main=await scope.observation.snapshot.getMainComponent(node);
+     guard();
+     if(current()&&main&&!main.removed)return main;
+    }
+    return node.getMainComponentAsync();
+   };
+   return Object.assign(review,{readMain});
   },
   observeChange(event:NodeChangeEvent){
    for(const scope of accepted.values())if(event.nodeChanges?.some(change=>scope.liquidGlassWatch?.has(change.id)))queueLiquidGlassSync(scope);

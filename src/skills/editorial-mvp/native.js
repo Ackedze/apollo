@@ -3,7 +3,7 @@ const SESSION = /^[a-z\d-]{1,100}$/i;
 function createEditorialMvpNative(api, post, startOriginal) {
   let active = null;
   let pending = 0;
-  let compact = false;
+  let hostWidth = 800;
   function close() {
     if (!active) return;
     for (const listener of active.listeners) api.off('selectionchange', listener);
@@ -22,7 +22,8 @@ function createEditorialMvpNative(api, post, startOriginal) {
         if (active === entry) post({ type: 'editorial-mvp-event', session, message });
       },
       getPosition: () => api.ui.getPosition(),
-      // The editor's resize message also updates its focus geometry. The host owns the window.
+      get hostWidth() { return hostWidth; },
+      // Apollo owns the window, so resize requests from the embedded editor stay local to it.
       resize() {},
     };
     const originalApi = {
@@ -46,7 +47,6 @@ function createEditorialMvpNative(api, post, startOriginal) {
     try {
       startOriginal(originalApi, '');
       entry.receive = ui.onmessage;
-      if (compact && entry.receive) void entry.receive({ type: 'resize-window', compact });
     } catch (_) {
       close();
       post({ type: 'editorial-mvp-unavailable', session });
@@ -55,12 +55,7 @@ function createEditorialMvpNative(api, post, startOriginal) {
 
   return {
     close,
-    setHostWidth(width) {
-      const nextCompact = width === 600;
-      if (compact === nextCompact) return;
-      compact = nextCompact;
-      if (active?.receive) void active.receive({ type: 'resize-window', compact });
-    },
+    setHostWidth(width) { hostWidth = width; },
     accept(data) {
       if (!['editorial-mvp-open', 'editorial-mvp-close', 'editorial-mvp-request'].includes(data?.type)) return false;
       const { session, message } = data;

@@ -179,6 +179,7 @@ function createReglyphEngine({api, catalogs, detection, post, assertActive = () 
 
   // Re-read only the title context; review candidates still avoid an icon rescan.
   async function reviewHasServices(scope) {
+    if (isDesktop()) return false;
     const headerSets = new Set(rules('serviceHeaderSets').map(header => header.key));
     if (!headerSets.size) return false;
     const checked = new Map();
@@ -237,11 +238,21 @@ function createReglyphEngine({api, catalogs, detection, post, assertActive = () 
   async function component(key) {
     const cached = components.get(key);
     if (cached && !cached.removed) return cached;
-    if (localComponentPage !== figma.currentPage.id) {
-      localComponentPage = figma.currentPage.id;
-      localComponents = new Map(figma.currentPage.findAllWithCriteria({ types: ['COMPONENT'] }).map(n => [n.key, n]));
+    let local;
+    if (isDesktop()) {
+      // Desktop targets come from one published library. Only its own file needs a local lookup.
+      const icon = indexCatalog().targetIcons.get(key);
+      if (figma.fileKey && icon?.nodeId && icon.url?.startsWith('https://www.figma.com/design/' + figma.fileKey + '/')) {
+        const node = await figma.getNodeByIdAsync(icon.nodeId);
+        if (node?.type === 'COMPONENT' && node.key === key && !node.removed) local = node;
+      }
+    } else {
+      if (localComponentPage !== figma.currentPage.id) {
+        localComponentPage = figma.currentPage.id;
+        localComponents = new Map(figma.currentPage.findAllWithCriteria({ types: ['COMPONENT'] }).map(n => [n.key, n]));
+      }
+      local = localComponents.get(key);
     }
-    const local = localComponents.get(key);
     const result = local || await bounded(figma.importComponentByKeyAsync(key), 5000, 'Компонент библиотеки не ответил.');
     components.set(key, result);
     return result;
@@ -430,13 +441,13 @@ function createReglyphEngine({api, catalogs, detection, post, assertActive = () 
     send('selection', { count: figma.currentPage.selection.length });
   }
 
-  async function scan(scope = captureScope()) {
+  async function scan(scope = captureScope(), readMain) {
     scanningScope = scope;
-    try { await scanScope(scope); }
+    try { await scanScope(scope, readMain); }
     finally { scanningScope = null; }
   }
 
-  async function scanScope(scope) {
+  async function scanScope(scope, readMain) {
     snapshot = null;
     pendingSelection = null;
     inspectionSelection = null;
@@ -453,7 +464,10 @@ function createReglyphEngine({api, catalogs, detection, post, assertActive = () 
     const {old, observed, knownInfo, excludedUnknownKeys, mappings, candidates, targets, targetIcons} = indexCatalog();
     const mains = new Map(), protectedParents = new Map(), hiddenProtectedParents = new Map();
     const mainOf = node => {
-      if (!mains.has(node.id)) mains.set(node.id, bounded(node.getMainComponentAsync(), 5000, 'Не удалось прочитать компонент.'));
+      if (!mains.has(node.id)) {
+        const operation = desktop && readMain ? readMain(node) : node.getMainComponentAsync();
+        mains.set(node.id, bounded(operation, 5000, 'Не удалось прочитать компонент.'));
+      }
       return mains.get(node.id);
     };
     const found = new Map();
@@ -876,7 +890,7 @@ function createReglyphEngine({api, catalogs, detection, post, assertActive = () 
           if(node.type!=='INSTANCE'||!containsNode(scope,node))throw new Error('Иконки изменились после ревью. Повтори проверку в Apollo.');
           scope.reviewNodes.push(node);scope.expectedKeys.set(node.id,candidate.key);
         }
-        await scan(scope);
+        await scan(scope, review.readMain);
       } else if (msg.type === 'scan') {
         if (msg.scenarioId && msg.scenarioId !== 'default') throw new Error('Для сервисов используй эталонный экран из паттерна «Уважаемые экраны».');
         if (msg.confirmationToken !== undefined) throw new Error('Проверяемая область изменилась. Повторите проверку.');

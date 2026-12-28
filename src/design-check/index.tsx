@@ -1,6 +1,7 @@
 import {AlfaHubKeys, StatisticsDiagnostics} from '../product-statistics/StatisticsConnection';
 import {SkillCheckGate} from '../skills/shared/SkillCheckGate';
 import {AuditToast} from './AuditToast';
+import {WindowSizeControls} from './WindowSizeControls';
 import {Button} from './v3/ui-app/components/Button';
 import {V3Findings} from '../v3-audit/V3Findings';
 import {TextAudit} from '../v3-audit/TextAudit';
@@ -35,7 +36,7 @@ const skillIcons = require("../skills/layer-names/assets");
 const textToolTitle = 'Проверка текстов';
 type Controller = ReturnType<typeof createDesignCheckController>;
 type EditorialMvp = { open: (skill: 'ux-writer' | 'task-passport' | 'text-reviewer', opener: HTMLButtonElement) => Promise<void> };
-type DataOptions = { productStatisticsClient?: any; resizeWindow?: (compact: boolean) => Promise<void>; v3Client?:any; patternAuditClient?: any; taskPassportClient?: any; textReviewerClient?: React.ComponentProps<typeof TextReviewerSkill>['client']; editorialMvp?: EditorialMvp; figmaAuditClient?: any; skillsClient?: any; reglyphClient?: any; glassurClient?:any; statisticsClient?: any; auditStatisticsClient?: any; readContractData?: () => Promise<import('./ContractDataModal').ContractData> };
+type DataOptions = { productStatisticsClient?: any; resizeWindow?: (compact: boolean) => Promise<void>; resizeWidth?: (width: number) => Promise<void>; v3Client?:any; patternAuditClient?: any; taskPassportClient?: any; textReviewerClient?: React.ComponentProps<typeof TextReviewerSkill>['client']; editorialMvp?: EditorialMvp; figmaAuditClient?: any; skillsClient?: any; reglyphClient?: any; glassurClient?:any; statisticsClient?: any; auditStatisticsClient?: any; readContractData?: () => Promise<import('./ContractDataModal').ContractData> };
 type Slots = { setup?: HTMLElement; audit?: HTMLElement; auditDiagnostics?: HTMLElement; generation?: HTMLElement; patterns?: HTMLElement; texts?: HTMLElement };
 const readReasonLabels:Record<string,string>={'access-denied':'нет доступа','not-found-or-unpublished':'не найден или не опубликован',network:'ошибка соединения',timeout:'таймаут','invalid-response':'некорректный ответ',unavailable:'источник недоступен',cancelled:'чтение отменено',unknown:'причина не определена'};
 
@@ -176,34 +177,6 @@ function AuditResultsDialog({title, onClose, toast, categories, children}: {
     {children}
     {toast}
   </dialog>, document.body);
-}
-
-function WindowSizeButton({resizeWindow}: {resizeWindow: (compact: boolean) => Promise<void>}) {
-  const [compact, setCompact] = useState(false);
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState(false);
-  async function toggleSize() {
-    if (pending) return;
-    const nextCompact = !compact;
-    setPending(true);
-    setError(false);
-    try {
-      await resizeWindow(nextCompact);
-      setCompact(nextCompact);
-    } catch {
-      setError(true);
-    } finally {
-      setPending(false);
-    }
-  }
-  return <div className="apollo-window-resize">
-    <Button label={compact ? "Вернуть обычный размер Apollo" : "Уменьшить окно Apollo"}
-      title={compact ? "Вернуть 800 px" : "Уменьшить до 600 px"} type="secondary" singleIcon
-      icon={<span className="apollo-nav-icon" aria-hidden="true"
-        style={{maskImage: `url(${compact ? assets.expandWindow : assets.shrinkWindow})`}} />}
-      disabled={pending} onPress={() => void toggleSize()} />
-    {error && <AuditToast message="Не удалось изменить размер окна Apollo." error />}
-  </div>;
 }
 
 function DesignCheckShell({ controller, slots, dataOptions }: { controller: Controller; slots: Slots; dataOptions: DataOptions }) {
@@ -416,7 +389,7 @@ function DesignCheckShell({ controller, slots, dataOptions }: { controller: Cont
       </nav>
       <div className="apollo-settings-host">
         <div ref={setPlatformHost} />
-        {dataOptions.resizeWindow && <WindowSizeButton resizeWindow={dataOptions.resizeWindow} />}
+        {dataOptions.resizeWindow && <WindowSizeControls resizeWindow={dataOptions.resizeWindow} resizeWidth={dataOptions.resizeWidth} />}
       </div>
     </header>
     {alfaHubOpen&&<AlfaHubKeys client={dataOptions.productStatisticsClient} onClose={()=>{setAlfaHubOpen(false);settingsHost?.querySelector<HTMLButtonElement>('button')?.focus();}}/>}

@@ -1,5 +1,5 @@
 import { runV3Audit, captureV3Texts, type V3AuditRunOptions } from './entry';
-import type { OfflineAuditIndex } from './embedded-data';
+import type { ComponentExclusion, OfflineAuditIndex } from './embedded-data';
 import type { createAuditDataClient } from './data-client';
 import type { FindingActionRegistry } from './remediation/findingActionRegistry';
 import type { AuditSceneSnapshot } from './source-observation';
@@ -55,7 +55,7 @@ export function createV3AuditBridge(options:{
   onGuard?(guard:()=>void):void;
   onBusy?(busy:boolean):void;
   findingActions?:FindingActionRegistry;
-  prepareRoots?(roots:SceneNode[],guard:()=>void,isSharedKey?:OfflineAuditIndex['isSharedShellComponent']):Promise<SceneNode[]|void>;
+  prepareRoots?(roots:SceneNode[],guard:()=>void,exclude?:ComponentExclusion):Promise<SceneNode[]|void>;
   assertPublishReady?():void;
   finish?(guard:()=>void,publish:()=>void):Promise<void>;
   prepareResult?(result:any,context:{guard:()=>void;rootIds:string[];pageId:string;revision:unknown}):Promise<void>;
@@ -93,14 +93,14 @@ export function createV3AuditBridge(options:{
         retainTextScreenReader:options.retainTextScreenReader,
         onTextImageUnavailable:options.onTextImageUnavailable,
         assertCurrent:guard,onProgress:progress=>{guard();options.post({type:'v3-audit-progress',schemaVersion:SCHEMA,requestId:work.requestId,progress});}};
-      let offlineIndex;
+      let offlineIndex:OfflineAuditIndex|undefined;
       if(message.kind==='components'&&options.offlineIndex){
         runOptions.onProgress({stage:'data',message:'Подключаем данные проверки…'});
         offlineIndex=await options.offlineIndex();guard();
         runOptions.liquidGlass=options.liquidGlass?.();
       }
-      const isSharedKey=message.shellAuditEnabled?undefined:offlineIndex?.isSharedShellComponent;
-      runOptions.selection=await options.prepareRoots?.(roots,guard,isSharedKey)??roots;guard();
+      const exclude=offlineIndex?(key:string)=>offlineIndex.componentExclusion(key,message.shellAuditEnabled):undefined;
+      runOptions.selection=await options.prepareRoots?.(roots,guard,exclude)??roots;guard();
       const result=await (async()=>{
         if(offlineIndex) return runV3Audit(Object.assign(runOptions,{offlineIndex,snapshot:options.snapshot,componentTimings:options.componentTimings}));
         if(!options.data)throw Error('AUDIT_DATA_UNAVAILABLE');

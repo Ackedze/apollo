@@ -117,3 +117,25 @@ test('resize response must match the requested compact state', async () => {
   client.accept({type:'design-check-ui-result',schemaVersion:UI_SCHEMA,requestId:request.requestId,operation:'resize',result:{width:800,height:860,scale:1}});
   await assert.rejects(full,/неверные значения/);
 });
+
+test('width requests preserve the last successful preset height and reject invalid dimensions', async () => {
+  const sizes = [];
+  let rejectCompact = true;
+  let bridge;
+  const client = createUiClient(message => bridge.accept(message));
+  bridge = createUiMainBridge({
+    resize(width, height) {
+      if (rejectCompact && height === 645) throw Error('resize denied');
+      sizes.push([width, height]);
+    },
+    post: message => client.accept(message),
+  });
+  await assert.rejects(client.resize(true), /resize denied/);
+  assert.deepEqual(await client.resizeWidth(700), { width: 700, height: 860 });
+  rejectCompact = false;
+  await client.resize(true);
+  assert.deepEqual(await client.resizeWidth(730), { width: 730, height: 645 });
+  for (const width of [599, 801, 650.5, '650']) await assert.rejects(client.resizeWidth(width));
+  await client.resize(false);
+  assert.deepEqual(sizes, [[700, 860], [600, 645], [730, 645], [800, 860]]);
+});

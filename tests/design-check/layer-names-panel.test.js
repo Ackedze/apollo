@@ -24,12 +24,12 @@ function plan(){return{changes:Array.from({length:15},(_,i)=>({nodeId:'n'+i,oldN
 test('catalog opens a labelled modal without starting, selection gates start, close and Escape restore focus',async()=>{
  const h=harness();try{
   assert.equal(h.d.querySelectorAll('.apollo-skill-card').length,1);
-  assert.equal(h.button('Переназвать слои').disabled,false);
-  assert.equal(h.button('Переназвать слои').getAttribute('aria-haspopup'),'dialog');
-  const cardStyle=h.w.getComputedStyle(h.button('Переназвать слои'));assert.equal(cardStyle.height,'200px');assert.equal(cardStyle.borderRadius,'24px');
-  await h.click('Переназвать слои');const dialog=h.d.querySelector('dialog');
+  assert.equal(h.button('Переименовать слои и фреймы').disabled,false);
+  assert.equal(h.button('Переименовать слои и фреймы').getAttribute('aria-haspopup'),'dialog');
+  const cardStyle=h.w.getComputedStyle(h.button('Переименовать слои и фреймы'));assert.equal(cardStyle.height,'200px');assert.equal(cardStyle.borderRadius,'24px');
+  await h.click('Переименовать слои и фреймы');const dialog=h.d.querySelector('dialog');
   assert.equal(h.calls.start,0);assert.equal(dialog.open,true);assert.equal(dialog.parentElement,h.d.body);
-  assert.equal(h.d.getElementById(dialog.getAttribute('aria-labelledby')).textContent,'Переназвать слои');
+  assert.equal(h.d.getElementById(dialog.getAttribute('aria-labelledby')).textContent,'Переименовать слои и фреймы');
   assert.match(dialog.textContent,/Выбери область и запусти проверку/);assert.equal(h.button('Проверить названия').disabled,true);
   const invitation=dialog.querySelector('.apollo-shared-stage.is-idle'),caption=invitation.querySelector('.apollo-shared-stage-copy>p'),description=invitation.querySelector('.apollo-shared-stage-description');
   assert.equal(caption.textContent,'Предложу понятные названия по содержимому слоёв, а ты выберешь, какие применить');
@@ -39,24 +39,24 @@ test('catalog opens a labelled modal without starting, selection gates start, cl
   h.set({validSelection:true});assert.equal(h.button('Проверить названия').disabled,false);
   h.set({available:false});assert.equal(h.button('Проверить названия').disabled,true);
   assert.match(dialog.textContent,/Дождись завершения другой операции Apollo/);
-  await h.click('Закрыть навык');assert.equal(h.d.querySelector('dialog'),null);assert.equal(h.d.activeElement,h.button('Переназвать слои'));
-  await h.click('Переназвать слои');h.d.querySelector('dialog').dispatchEvent(new h.w.Event('cancel',{cancelable:true}));await tick();
-  assert.equal(h.d.querySelector('dialog'),null);assert.equal(h.calls.cancel,0);assert.equal(h.d.activeElement,h.button('Переназвать слои'));
+  await h.click('Закрыть навык');assert.equal(h.d.querySelector('dialog'),null);assert.equal(h.d.activeElement,h.button('Переименовать слои и фреймы'));
+  await h.click('Переименовать слои и фреймы');h.d.querySelector('dialog').dispatchEvent(new h.w.Event('cancel',{cancelable:true}));await tick();
+  assert.equal(h.d.querySelector('dialog'),null);assert.equal(h.calls.cancel,0);assert.equal(h.d.activeElement,h.button('Переименовать слои и фреймы'));
  }finally{h.destroy();}
 });
 test('explicit start, close/reopen during analysis, and clickable Stop preserve the current run contract',async()=>{
  const h=harness({validSelection:true});try{
-  await h.click('Переназвать слои');await h.click('Проверить названия');assert.equal(h.calls.start,1);
+  await h.click('Переименовать слои и фреймы');await h.click('Проверить названия');assert.equal(h.calls.start,1);
   assert.equal(h.d.querySelector('main').getAttribute('aria-busy'),'true');assert.equal(h.button('Остановить').disabled,false);
   h.set({status:'reading-context',run:{readCount:7}});assert.match(h.d.querySelector('[role=status]').textContent,/Изучено подробно слоёв: 7/);
   await h.click('Закрыть навык');assert.equal(h.calls.cancel,0);assert.equal(h.state.status,'reading-context');
-  await h.click('Переназвать слои');assert.equal(h.calls.start,1);assert.equal(h.state.run.readCount,7);
+  await h.click('Переименовать слои и фреймы');assert.equal(h.calls.start,1);assert.equal(h.state.run.readCount,7);
   await h.click('Остановить');assert.equal(h.calls.cancel,1);assert.equal(h.d.querySelector('dialog').open,true);assert.ok(h.button('Проверить названия'));
  }finally{h.destroy();}
 });
 test('three-column preview keeps choices, focus, apply and undo without a report action',async()=>{
  const p=plan(),h=harness({status:'preview',validSelection:true,plan:p,selected:p.changes.slice(0,5).map(c=>c.nodeId),snapshot:{snapshotId:'snapshot'}});try{
-  await h.click('Переназвать слои');assert.equal(h.calls.start,0);
+  await h.click('Переименовать слои и фреймы');assert.equal(h.calls.start,0);
   assert.deepEqual(Array.from(h.d.querySelectorAll('th')).map(n=>n.textContent),['Было','Стало','Почему']);
   assert.equal(h.d.querySelectorAll('tbody tr').length,15);const boxes=()=>Array.from(h.d.querySelectorAll('tbody input[type=checkbox]'));
   assert.equal(boxes().filter(n=>n.checked).length,5);assert.equal(boxes()[14].checked,false);
@@ -65,7 +65,7 @@ test('three-column preview keeps choices, focus, apply and undo without a report
   assert.equal(h.w.getComputedStyle(h.d.querySelector('main')).overflow,'auto');assert.equal(h.d.querySelector('main').tabIndex,0);
   assert.equal(h.w.getComputedStyle(h.d.querySelector('footer')).position,'absolute');assert.equal(h.w.getComputedStyle(h.d.querySelector('footer')).bottom,'8px');
   boxes()[0].click();await tick();assert.equal(boxes()[0].checked,false);
-  await h.click('Закрыть навык');await h.click('Переназвать слои');assert.equal(boxes()[0].checked,false);assert.equal(h.calls.start,0);
+  await h.click('Закрыть навык');await h.click('Переименовать слои и фреймы');assert.equal(boxes()[0].checked,false);assert.equal(h.calls.start,0);
   h.d.querySelector('.apollo-rename-focus').click();assert.deepEqual(h.calls.focus,['n0']);
   h.set({selected:[]});assert.equal(h.button('Переименовать выбранные слои: 0').disabled,true);
   h.set({selected:['n0'],available:false});assert.equal(h.button('Переименовать выбранные слои: 1').disabled,true);
@@ -84,7 +84,7 @@ test('three-column preview keeps choices, focus, apply and undo without a report
 });
 test('empty, failure and partial write states keep useful feedback and guarded retry/undo',async()=>{
  const h=harness({validSelection:true});try{
-  await h.click('Переназвать слои');h.set({status:'empty',snapshot:{observedCount:42}});assert.match(h.d.querySelector('main').textContent,/Названия в порядке/);assert.match(h.d.querySelector('main').textContent,/42/);
+  await h.click('Переименовать слои и фреймы');h.set({status:'empty',snapshot:{observedCount:42}});assert.match(h.d.querySelector('main').textContent,/Названия в порядке/);assert.match(h.d.querySelector('main').textContent,/42/);
   await h.click('Новая проверка');assert.equal(h.calls.start,1);
   h.set({status:'error',error:'Макет изменился. Повторите анализ.',run:{readCount:3}});
   assert.match(h.d.querySelector('[role=alert]').textContent,/Макет изменился/);assert.match(h.d.querySelector('main').textContent,/Изучено подробно слоёв: 3/i);
@@ -97,7 +97,7 @@ test('empty, failure and partial write states keep useful feedback and guarded r
 });
 test('floating footer uses its own intrinsic width and table reserves at most two action rows',async()=>{
  const h=harness({status:'done',validSelection:true,result:{complete:true,verified:true,changes:[{nodeId:'n0',oldName:'Frame',newName:'Секция'}]}});try{
-  await h.click('Переназвать слои');const style=node=>h.w.getComputedStyle(node),footer=style(h.d.querySelector('footer')),actions=style(h.d.querySelector('.apollo-skills-actions'));
+  await h.click('Переименовать слои и фреймы');const style=node=>h.w.getComputedStyle(node),footer=style(h.d.querySelector('footer')),actions=style(h.d.querySelector('.apollo-skills-actions'));
   assert.equal(footer.width,'max-content','width on the footer prevents shrink-to-fit to half of the dialog');
   assert.equal(footer.maxWidth,'calc(100% - 16px)');assert.equal(footer.left,'50%');assert.equal(footer.transform,'translateX(-50%)');
   const rules=Array.from(h.d.styleSheets[0].cssRules),reserveAt=max=>{
@@ -109,14 +109,14 @@ test('floating footer uses its own intrinsic width and table reserves at most tw
   const buttonHeight=Math.max(...Array.from(h.d.querySelectorAll('footer button')).map(b=>parseFloat(style(b).minHeight))),gap=parseFloat(actions.gap),padding=parseFloat(actions.paddingTop)+parseFloat(actions.paddingBottom)+parseFloat(actions.borderTopWidth)+parseFloat(actions.borderBottomWidth),bottom=parseFloat(footer.bottom);
   const needed=rows=>rows*buttonHeight+(rows-1)*gap+padding+bottom;
   assert.equal(h.d.querySelectorAll('footer button').length,2);assert.equal(needed(1),82);assert.equal(needed(2),138);
-  assert.ok(parseFloat(style(h.d.querySelector('main')).paddingBottom)>=needed(1));
+  assert.ok(parseFloat(style(h.d.querySelector('main')).marginBottom)>=needed(1),'rename rows scroll above the footer');
   assert.ok(reserveAt(799)>=needed(2),'middle widths reserve wrapped done actions');
   assert.ok(reserveAt(500)>=needed(2),'compact widths reserve both done actions');
  }finally{h.destroy();}
 });
 test('centered mascot and one current stage follow capture, context, registration and writes',async()=>{
  const h=harness({validSelection:true});try{
-  await h.click('Переназвать слои');await h.click('Проверить названия');
+  await h.click('Переименовать слои и фреймы');await h.click('Проверить названия');
   const progress=()=>h.d.querySelector('.apollo-shared-stage'),current=()=>progress().querySelector('.apollo-shared-stage-copy>p').textContent,style=node=>h.w.getComputedStyle(node);
   assert.equal(current(),'Читаем выделенные слои…');
   assert.doesNotMatch(h.d.querySelector('main').textContent,/Выбери область/);
@@ -133,7 +133,7 @@ test('centered mascot and one current stage follow capture, context, registratio
   assert.doesNotMatch(progress().textContent,/Проход|Изучено|Собираем|Сверяем/);
   assert.match(h.d.querySelector('[role=status]').textContent,/Изучено подробно слоёв: 7/);
   assert.match(h.d.querySelector('[role=status]').textContent,/Проход анализа: 2/);
-  await h.click('Закрыть навык');await h.click('Переназвать слои');assert.equal(h.calls.start,1);assert.equal(current(),'Уточняем содержимое слоёв…');
+  await h.click('Закрыть навык');await h.click('Переименовать слои и фреймы');assert.equal(h.calls.start,1);assert.equal(current(),'Уточняем содержимое слоёв…');
   h.set({status:'registering'});assert.equal(current(),'Проверяем актуальность предложений…');
   assert.doesNotMatch(progress().textContent,/%|осталось|секунд/i);
   await h.click('Остановить');assert.match(current(),/^Предложу понятные названия/);assert.equal(progress().querySelector('.apollo-shared-stage-description').textContent,'Выбери область и запусти проверку');assert(progress().classList.contains('is-idle'));
@@ -144,7 +144,7 @@ test('centered mascot and one current stage follow capture, context, registratio
 });
 test('select-all reflects none, mixed and all, includes optional only on explicit choice and preserves row choices',async()=>{
  const p=plan(),recommended=p.changes.slice(0,5).map(c=>c.nodeId),h=harness({status:'preview',validSelection:true,plan:p,selected:recommended});try{
-  await h.click('Переназвать слои');const all=()=>h.d.querySelector('thead input'),rows=()=>Array.from(h.d.querySelectorAll('tbody input'));
+  await h.click('Переименовать слои и фреймы');const all=()=>h.d.querySelector('thead input'),rows=()=>Array.from(h.d.querySelectorAll('tbody input'));
   assert.equal(all().getAttribute('aria-label'),'Выбрать все предложения');assert.equal(all().disabled,false);assert.equal(all().checked,false);assert.equal(all().indeterminate,true);
   assert.equal(rows().filter(n=>n.checked).length,5);assert.equal(h.calls.toggle.length,0);assert.equal(h.calls.apply,0);
   all().click();await tick();assert.equal(all().checked,true);assert.equal(all().indeterminate,false);assert.ok(rows().every(n=>n.checked));
@@ -152,7 +152,7 @@ test('select-all reflects none, mixed and all, includes optional only on explici
   all().click();await tick();assert.equal(all().checked,false);assert.equal(all().indeterminate,false);assert.ok(rows().every(n=>!n.checked));
   assert.equal(h.button('Переименовать выбранные слои: 0').disabled,true);
   rows()[14].click();await tick();assert.equal(all().indeterminate,true);assert.equal(all().checked,false);assert.equal(rows()[14].checked,true);
-  await h.click('Закрыть навык');await h.click('Переназвать слои');assert.equal(all().indeterminate,true);assert.equal(rows()[14].checked,true);
+  await h.click('Закрыть навык');await h.click('Переименовать слои и фреймы');assert.equal(all().indeterminate,true);assert.equal(rows()[14].checked,true);
   all().click();await tick();assert.equal(h.state.selected.length,15);assert.equal(all().indeterminate,false);assert.equal(h.calls.start,0);assert.equal(h.calls.apply,0);assert.equal(h.calls.focus.length,0);
   h.set({plan:{changes:[]},selected:[]});assert.equal(all().disabled,true);assert.equal(all().indeterminate,false);assert.equal(all().checked,false);
   h.set({status:'done',result:{complete:true,verified:true,changes:p.changes}});assert.equal(h.d.querySelectorAll('input[type=checkbox]').length,0);

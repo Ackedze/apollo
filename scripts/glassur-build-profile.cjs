@@ -13,7 +13,13 @@ function glassurBuildProfile(root,enabled){
  }}]:[];
  const manifest=enabled?Object.assign({},JSON.parse(fs.readFileSync(path.join(root,'manifest.json'),'utf8')),
   {name:'Apollo (Глазурь)',id:'apollo-glassur-local-development',main:'code.js',ui:'ui.html'}):null;
- if(manifest)manifest.networkAccess=Object.assign({},manifest.networkAccess,{allowedDomains:manifest.networkAccess.allowedDomains.map(domain=>domain.replace('http://localhost:3001',endpoint))});
+ if(manifest){
+  const network=manifest.networkAccess;
+  const storage=require('../src/v3-audit/static-data.json').files['athena-audit.json'].url;
+  network.allowedDomains=network.allowedDomains.map(domain=>domain.replace('http://localhost:3001',endpoint));
+  network.allowedDomains.push(new URL('../',storage).href);
+  network.reasoning+=' Download the public audit files from Supabase Storage when Proxy is unavailable.';
+ }
  return {endpoint,directory,plugins,manifest};
 }
 module.exports={glassurBuildProfile};

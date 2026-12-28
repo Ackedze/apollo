@@ -42,7 +42,8 @@ const compatibility = require('./compatibility').createCompatibilityClient({ req
 const canDeliverStatistics=async()=>Date.now()>=retryStatisticsHealthAt&&(await compatibility.refresh()).available;
 const productStatisticsClient=require('./product-statistics/client').createProductStatisticsClient({send:value=>parent.postMessage({pluginMessage:value},'*'),pluginVersion:require('../package.json').version,readProxyVersion:compatibility.proxyVersion});
 const editorialMvp = typeof __APOLLO_EDITORIAL_MVP__ !== 'undefined' && __APOLLO_EDITORIAL_MVP__
-  ? require('./skills/editorial-mvp/ui').createEditorialMvpUi(value => send(value), createOpaqueId, resourceLoading.ready, productStatisticsClient, () => designCheck.getState().settings.pickerLabel) : null;
+  ? require('./skills/editorial-mvp/ui').createEditorialMvpUi(value => send(value), createOpaqueId, resourceLoading.ready, productStatisticsClient,
+      () => designCheck.getState().settings.pickerLabel, BASE, require('./v3-audit/utils/sha256').sha256Hex) : null;
 let productAskActivity=null;let productToolActivity=null;const productToolParents=new Map();
 function toolStatistics(kind){
  const legacy=tokenJournalClient.begin(kind),feature=kind.startsWith('reglyph')?'reglyph':'layer-names',operation=kind.endsWith('apply')||kind.endsWith('replace')?'apply':kind.endsWith('undo')?'undo':'scan';
@@ -81,6 +82,10 @@ const designCheck = createDesignCheckController({ onChatOperation:(platform,ques
   onAudit:input=>v3Client.start(input)
 });
 v3Client=require('./v3-audit/ui-client').createV3UiClient({send,request:(url,options)=>fetch(url,options),endpoint:BASE,statistics:auditStatisticsClient,telemetry:productStatisticsClient,
+ bundledAudit:__APOLLO_BUNDLED_AUDIT__ ? {
+  'athena-audit.json':()=>require('./v3-audit/public/athena-audit.json.gz'),
+  'liquid-glass-registry.json':()=>require('./v3-audit/public/liquid-glass-registry.json.gz'),
+ } : null,
  hashText:require('./v3-audit/utils/sha256').sha256Hex,
   onResourceProgress:file=>resourceLoading.reportNative(file),
   readNativeReadVersion:compatibility.editorialNativeReadVersion,
@@ -376,14 +381,15 @@ landingUi=require('./landing/ui').mountLanding({telemetry:productStatisticsClien
 async function readContractData() {
   const [auditData,generation] = await Promise.allSettled([v3Client.readData(),contractData.read()]);
   const state = v3Client.getState();
+  const index = state.result?.athenaIndex;
   return Object.assign({}, generation.status === 'fulfilled' ? generation.value : {rows:[],sources:{}}, {
-    athenaIndex:state.result?.athenaIndex||null,
+    athenaIndex:__APOLLO_BUNDLED_AUDIT__ && index?.source==='repository' ? Object.assign({},index,{source:'bundled'}) : index||null,
     auditDataLoadedId:state.texts.capture?.dataId||null,
     auditData:auditData.status==='fulfilled'?auditData.value:null,
     auditDataError:auditData.status==='rejected'?'Данные проверки текстов в Proxy недоступны.':'',
   });
 }
-mountDesignCheck($('design-check-root'), designCheck, { setup: $('legacy-setup'), audit: $('result'), auditDiagnostics: $('audit-diagnostics'), generation: $('generation-panel') }, { v3Client, readContractData, resizeWindow, skillsClient: layerNamesClient, reglyphClient, glassurClient, figmaAuditClient, patternAuditClient, taskPassportClient, textReviewerClient, editorialMvp, statisticsClient:tokenJournalClient, auditStatisticsClient, productStatisticsClient });
+mountDesignCheck($('design-check-root'), designCheck, { setup: $('legacy-setup'), audit: $('result'), auditDiagnostics: $('audit-diagnostics'), generation: $('generation-panel') }, { v3Client, readContractData, resizeWindow, resizeWidth: uiClient.resizeWidth, skillsClient: layerNamesClient, reglyphClient, glassurClient, figmaAuditClient, patternAuditClient, taskPassportClient, textReviewerClient, editorialMvp, statisticsClient:tokenJournalClient, auditStatisticsClient, productStatisticsClient });
 void designCheck.restorePreferences();
 designCheck.subscribe(()=>landingUi?.refresh());
 window.addEventListener('pagehide',()=>{v3Client.close();landingUi?.close();taskPassportClient?.cancel();textReviewerClient?.cancel();});
@@ -397,10 +403,19 @@ window.addEventListener('online',()=>{void tokenJournalClient.flush();});
 void designCheck.refreshProxyStatus();
 
 void resourceLoading.start(async report => {
+  const proxy = editorialMvp && compatibility.refresh();
   for (const [id, file] of [['apollo-resource-mascot','mascot-neutral.png']]) {
     report(file); await document.getElementById(id).decode();
   }
   report('fonts.css'); await loadUiFonts(document);
-  if (editorialMvp) { report('ui.html.gz'); await editorialMvp.prepare(); }
+  if (editorialMvp) {
+    report('ui.html.gz');
+    await editorialMvp.prepare();
+    if ((await proxy).available) {
+      report('Распознавание текста · русский и английский');
+      // Only UX Writer needs the pair. A later explicit open can retry it.
+      await editorialMvp.prepareOcr().catch(() => {});
+    }
+  }
 });
 window.addEventListener('pagehide',()=>resourceLoading.close());

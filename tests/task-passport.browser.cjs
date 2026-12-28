@@ -184,8 +184,8 @@ async function run() {
     });
     await page.setContent(html);
     await page.getByRole('navigation',{name:'Разделы Apollo'}).getByRole('button',{name:'Тулзы',exact:true}).click();
-    const namesCard = page.getByRole('button',{name:'Переназвать слои',exact:true});
-    const namesDialog = page.getByRole('dialog',{name:'Переназвать слои',exact:true});
+    const namesCard = page.getByRole('button',{name:'Переименовать слои и фреймы',exact:true});
+    const namesDialog = page.getByRole('dialog',{name:'Переименовать слои и фреймы',exact:true});
     await namesCard.click();
     await namesDialog.getByRole('button',{name:'Проверить названия',exact:true}).click();
     await namesDialog.getByRole('button',{name:'Остановить',exact:true}).waitFor();

@@ -49,7 +49,7 @@ export interface CustomStyleCollectionOptions {
 
 type PaintReason = 'fill' | 'stroke';
 type GradientTokenStatus =
-  | { status: 'active' | 'unknown' }
+  | { status: 'active' | 'excluded' | 'unknown' }
   | { status: 'local' | 'deprecated' | 'scheduled'; resource: AuditResource & { id: string; key: string } };
 
 export type ResolveGradientToken = (id: string) => Promise<GradientTokenStatus>;
@@ -98,7 +98,7 @@ export async function collectStyleFindings(
             const status = !stop || binding && (binding.type !== 'VARIABLE_ALIAS' || !binding.id)
               ? { status: 'unknown' } as const
               : binding ? await resolveGradientToken(binding.id) : null;
-            if (status?.status === 'active') continue;
+            if (status?.status === 'active' || status?.status === 'excluded') continue;
             const gradientStop: GradientStopLocation = {
               paintIndex,
               stopIndex: stop ? stopIndex : null,
@@ -567,7 +567,7 @@ async function hasCustomPaints(
     if (paint.type !== 'SOLID') continue;
     const tokenInfo = getTokenAliasInfo(paint, options.tokenLabelMap);
     if (tokenInfo.aliasKey) {
-      if (!tokenInfo.label) return true;
+      if (!tokenInfo.label) return !styleId || !(await options.resolveStyleMetadata(styleId))?.excluded;
       continue;
     }
     if (!styleId) return true;

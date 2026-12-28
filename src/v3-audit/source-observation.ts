@@ -1,4 +1,5 @@
 import type {VerifiedComponentSwap} from './actions/findingAction';
+import type {ComponentExclusion} from './embedded-data';
 import {createCooperativeYield,designTraversalBudget,forEachWithConcurrency} from './utils/promisePool';
 import {getDetachedLibraryComponentKey} from './services/detachedComponentSource';
 const {nodeEvidence}=require('../document-audit/notification-proof');
@@ -111,6 +112,16 @@ export function createV3SourceObservation(kind:'components'|'texts'='components'
  const textQueries:Array<{root:SceneNode&ChildrenMixin;predicate:(node:SceneNode)=>boolean;ids:string[]}>=[];
  const textReads=new Map<string,{node:TextNode;root:SceneNode;read:{layer:string;text:string;x:number;y:number;opacity:number}}>();
  const excluded=new Set<string>();
+ let excludedCoreHelpers=false;
+ function excludeByKey(node:SceneNode,key:string|null|undefined,exclude:ComponentExclusion){
+  const reason=key&&exclude(key);
+  if(reason==='core-helpers')excludedCoreHelpers=true;
+  if(reason)excluded.add(node.id);
+  return excluded.has(node.id);
+ }
+ function requireIncludedRoots(included:SceneNode[],roots:SceneNode[]){
+  if(!included.length&&roots.length)throw Error(excludedCoreHelpers?'AUDIT_CORE_HELPERS_SCOPE_EXCLUDED':'AUDIT_SHARED_SCOPE_EXCLUDED');
+ }
  const hidden=new Set<string>();
  const rootIds=new Set<string>();
  let traversalCapture=false;
@@ -825,7 +836,7 @@ export function createV3SourceObservation(kind:'components'|'texts'='components'
    guard();return roots;
   },
   paintPreimage(id:string){const node=nodes.get(id)?.node;return node?read(node).value:null;},
-  async beginTraversal(roots:SceneNode[],guard:()=>void,isSharedKey?:(key:string)=>boolean,readMain?:(node:InstanceNode)=>Promise<ComponentNode|null>){
+  async beginTraversal(roots:SceneNode[],guard:()=>void,exclude?:ComponentExclusion,readMain?:(node:InstanceNode)=>Promise<ComponentNode|null>){
    traversalCapture=true;
    const checkpoint=createCooperativeYield(guard,undefined,designTraversalBudget);
    const readNativeMain=readMain??((node:InstanceNode)=>node.getMainComponentAsync());
@@ -852,13 +863,12 @@ export function createV3SourceObservation(kind:'components'|'texts'='components'
     return pending;
    }
    snapshot.shouldSkipShared=async node=>{
-    if(!isSharedKey)return false;
+    if(!exclude)return false;
     if(excluded.has(node.id))return true;
     const key=node.type==='INSTANCE'?(await main(node)).instance?.main.key:
      node.type==='COMPONENT'||node.type==='COMPONENT_SET'?node.key:getDetachedLibraryComponentKey(node);
     guard();
-    if(key&&isSharedKey(key))excluded.add(node.id);
-    return excluded.has(node.id);
+    return excludeByKey(node,key,exclude);
    };
    async function capture(node:BaseNode){
     if(nodes.has(node.id))return;
@@ -883,7 +893,7 @@ export function createV3SourceObservation(kind:'components'|'texts'='components'
     rootIds.add(root.id);included.push(root);
     for(const ancestor of lineage.slice(0,-1))await capture(ancestor);
    }
-   if(!included.length&&roots.length)throw Error('AUDIT_SHARED_SCOPE_EXCLUDED');
+   requireIncludedRoots(included,roots);
    snapshot.prepareNodes=async candidates=>{
     await forEachWithConcurrency(candidates,8,async node=>{
      await checkpoint();
@@ -894,12 +904,12 @@ export function createV3SourceObservation(kind:'components'|'texts'='components'
    };
    return included;
   },
-  async prepare(roots:SceneNode[],guard:()=>void,verifyBeforeUse=true,isSharedKey?:(key:string)=>boolean){
+  async prepare(roots:SceneNode[],guard:()=>void,verifyBeforeUse=true,exclude?:ComponentExclusion){
    if(textOnly)for(const root of roots)textRoots.add(root.id);
    const checkpoint=createCooperativeYield(guard),expanded=new Set<string>();
    const instances=new Map<string,Awaited<ReturnType<typeof readInstance>>>();
    let included=roots;
-   if(!textOnly&&isSharedKey){
+   if(!textOnly&&exclude){
     const checked=new Set<string>();
     snapshot.shouldSkipShared=async(node:SceneNode)=>{
      if(checked.has(node.id))return excluded.has(node.id);
@@ -913,8 +923,7 @@ export function createV3SourceObservation(kind:'components'|'texts'='components'
       key=node.type==='COMPONENT'||node.type==='COMPONENT_SET'?node.key:getDetachedLibraryComponentKey(node);
      }
      checked.add(node.id);
-     if(key&&isSharedKey(key))excluded.add(node.id);
-     return excluded.has(node.id);
+     return excludeByKey(node,key,exclude);
     };
     included=[];
     for(const root of roots){
@@ -928,7 +937,7 @@ export function createV3SourceObservation(kind:'components'|'texts'='components'
      while(ancestry.length&&!await snapshot.shouldSkipShared(ancestry[ancestry.length-1]))ancestry.pop();
      if(!ancestry.length)included.push(root);
     }
-    if(!included.length&&roots.length)throw Error('AUDIT_SHARED_SCOPE_EXCLUDED');
+    requireIncludedRoots(included,roots);
    }
    const stack=included.map(node=>({node:node as BaseNode,descend:true}));
    while(stack.length){

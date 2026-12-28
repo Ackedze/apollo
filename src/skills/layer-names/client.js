@@ -3,12 +3,14 @@ const {createOpaqueId} = require('../../design-check/opaque-id');
 const {readDiagnostics} = require('./diagnostics');
 const b = require('./batch-protocol');
 const {activity}=require('../../token-journal-protocol');
+const {localFrames,frameProblem,frameDraft,agentPlan,frameRequest}=require('./frames');
 function createLayerNamesClient({send,request=(url,options)=>fetch(url,options),endpoint='http://localhost:3001/skills/layer-names',isBusy=()=>false,onChange=()=>{},onOperation=()=>null,beforeOperation}) {
   const listeners=new Set(),pending=new Map(),identity=createOpaqueId();
   let sequence=0,revision=0,abort=null,activeRun=null,selectionKey=null,batchAttempt=null,analysisActivity=null;
   const batchByNode=new Map();
   let state={status:'idle',snapshot:null,plan:null,result:null,run:null,batch:null,batchIndex:0,batchChecked:0,diagnostics:null,diagnosticsAt:0,startedAt:0,selected:[],error:'',validSelection:false,available:true};
-  const busy=()=>['reading','planning','reading-context','registering','applying','undoing'].includes(state.status);
+  const analysing=()=>['reading','planning','reading-context','registering','agent-check','agent-send'].includes(state.status);
+  const busy=()=>analysing() || ['applying','undoing'].includes(state.status);
   function emit(patch){state=Object.assign({},state,patch);for(const listener of listeners)listener();onChange();}
   function rpc(operation,payload){
     const requestId='layer-names-'+identity+'-'+(++sequence);
@@ -140,16 +142,105 @@ function createLayerNamesClient({send,request=(url,options)=>fetch(url,options),
     const plan=state.plan||{changes:[]};
     emit({status:plan.changes.length?'preview':'empty',plan,selected:plan.changes.filter(c=>c.category==='recommended').map(c=>c.nodeId)});
   }
+  const frameView=()=>state.plan.changes.length?'preview':'empty';
+  function showFrames(plan,source) {
+    if(!p.planValid(plan,state.snapshot))throw Error('Проверь предложенные названия фреймов.');
+    emit({status:plan.changes.length?'preview':'empty',plan,source,draft:null,error:'',edits:{},
+      selected:plan.changes.filter(c=>c.category==='recommended').map(c=>c.nodeId)});
+  }
+  async function selectScope(all,agent,visual){
+    const draft={...frameDraft(state.frames,all),agent,visual};
+    const {targets,data}=draft, {snapshotId}=state.snapshot;
+    const loading=visual && !draft.problem;
+    emit({status:'confirm',draft,loading,imageCount:0});
+    if(!loading)return;
+    // Changing scope, switching to text or leaving the preview discards late exports.
+    const active=()=>state.status==='confirm' && state.draft===draft;
+    const images=[];
+    try{
+      for(const {nodeId} of targets){
+        if(!active())return;
+        const result=await rpc('frame-image',{snapshotId,nodeId,count:targets.length});
+        if(!active())return;
+        if(result?.snapshotId!==snapshotId || result.nodeId!==nodeId || !result.url?.startsWith('data:image/png;base64,'))
+          throw Error('Снимок не соответствует фрейму. Повтори проверку.');
+        if(typeof Image!=='undefined'){
+          const image=new Image();
+          image.src=result.url;
+          try{await image.decode();}catch(_){throw Error('Не удалось открыть PNG. Выбери «Только текст» или повтори проверку.');}
+          if(!active())return;
+        }
+        images.push({id:data.screens[images.length].id,url:result.url});
+        emit({imageCount:images.length});
+      }
+      const checked=await rpc('check-frames',{snapshotId});
+      if(checked?.snapshotId!==snapshotId)throw Error('Повтори проверку фреймов.');
+      if(active())emit({loading:false,draft:{...draft,data:{...data,images}}});
+    }catch(error){
+      if(active())emit({loading:false,draft:{...draft,problem:error.message}});
+    }
+  }
+  async function smartNames(confirm=false){
+    if(!state.frames || isBusy() || (confirm ? state.status!=='confirm'||state.loading||state.draft.problem : !['preview','empty'].includes(state.status)))return;
+    if(confirm && (!state.draft.targets.length || (state.draft.visual && state.draft.data.images?.length!==state.draft.targets.length)))return;
+    const revisionId=++revision,controller=new AbortController(),snapshotId=state.snapshot.snapshotId;
+    abort=controller;
+    const tracked=confirm?activity(onOperation,'layer-names-run'):null;
+    let outcome='completed';
+    emit({status:confirm?'agent-send':'agent-check',error:''});
+    const timer=setTimeout(()=>controller.abort(),confirm?130000:15000);
+    try{
+      if(beforeOperation)await beforeOperation();
+      if(revisionId!==revision)return;
+      const checked=await rpc('check-frames',{snapshotId});
+      if(revisionId!==revision)return;
+      if(checked?.snapshotId!==snapshotId)throw Error('Повтори проверку фреймов.');
+      if(!confirm){
+        const agent=await frameRequest(request,controller.signal);
+        const visual=agent.visual===true && ['codex','claude'].includes(agent.provider);
+        if(revisionId===revision)await selectScope(false,{...agent,visual},visual);
+        return;
+      }
+      const {agent,data,targets}=state.draft;
+      const requestId=Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('');
+      const body={version:data.images?2:1,provider:agent.provider,model:agent.model,requestId,revision:revisionId,consent:true,...data};
+      tracked?.agent();
+      const reply=await frameRequest(request,controller.signal,body);
+      if(revisionId!==revision)return;
+      const plan=agentPlan(body,reply,targets);
+      const checkedPlan=await rpc('register',{snapshotId,plan});
+      if(revisionId===revision)showFrames(checkedPlan,'agent');
+    }catch(error){
+      outcome='failed';
+      if(revisionId===revision)emit({status:frameView(),draft:null,error:['TypeError','SyntaxError','AbortError'].includes(error.name)
+        ? 'Нет ответа от Apollo Proxy. Проверь подключение и повтори запрос.':error.message});
+    }finally{
+      clearTimeout(timer);tracked?.finish(revision===revisionId?outcome:'cancelled');
+      if(revisionId===revision)abort=null;
+    }
+  }
+  function chosenFrames(){
+    return state.plan.changes.filter(c=>state.selected.includes(c.nodeId)).map(c=>Object.hasOwn(state.edits,c.nodeId)
+      ? {...c,newName:state.edits[c.nodeId],reason:'Исправлено вручную'} : c);
+  }
   async function start(options={}){
     if(busy() || isBusy())return;
     if(state.pendingMutation){await recoverMutation();return;}
-    if(beforeOperation){try{await beforeOperation();}catch(error){emit({error:error.message});return;}if(busy()||isBusy())return;}
+    if(!state.framesOnly && beforeOperation){try{await beforeOperation();}catch(error){emit({error:error.message});return;}if(busy()||isBusy())return;}
     const tracked=activity(onOperation,'layer-names-run');analysisActivity=tracked;let outcome='completed';
     const resume=!options.fresh && state.status==='error' && !state.result && state.batch;
     const revisionId=++revision,controller=new AbortController();abort=controller;
-    if(!resume){batchByNode.clear();emit({status:'reading',snapshot:null,batch:null,batchSkill:null,batchIndex:0,batchChecked:0,plan:null,result:null,undoBlocked:false,run:null,diagnostics:null,diagnosticsAt:0,startedAt:Date.now(),selected:[],error:''});}
+    if(!resume){batchByNode.clear();emit({status:'reading',snapshot:null,frames:null,draft:null,edits:{},batch:null,batchSkill:null,batchIndex:0,batchChecked:0,plan:null,result:null,undoBlocked:false,run:null,diagnostics:null,diagnosticsAt:0,startedAt:Date.now(),selected:[],error:''});}
     else emit({status:state.batch.status==='capturing'?'reading':'planning',result:null,run:null,diagnostics:null,diagnosticsAt:0,startedAt:Date.now(),selected:[],error:''});
     try{
+      if(state.framesOnly){
+        const {snapshot,details}=await rpc('capture-frames',{});if(revision!==revisionId)return;
+        const {frames,plan}=localFrames(snapshot,details);
+        emit({status:'registering',snapshot,frames});
+        const registered=await rpc('register',{snapshotId:snapshot.snapshotId,plan});
+        if(revision===revisionId)showFrames(registered,'local');
+        return;
+      }
       if(!resume){
         const snapshot=await rpc('capture',{});if(revision!==revisionId)return;
         if(b.manifestValid(snapshot))emit({batch:snapshot,snapshot});
@@ -196,9 +287,15 @@ function createLayerNamesClient({send,request=(url,options)=>fetch(url,options),
   }
   async function apply(){
     if(state.status!=='preview' || state.pendingMutation || !state.selected.length || isBusy())return;
+    const changes=state.framesOnly?chosenFrames():null;
+    if(changes && frameProblem(state.snapshot,changes))return;
     const tracked=activity(onOperation,'layer-names-apply');let outcome='completed';
     emit({status:'applying',error:'',undoBlocked:false});
     try{
+      if(changes && Object.keys(state.edits).length){
+        const registered=await rpc('register',{snapshotId:state.snapshot.snapshotId,plan:{changes}});
+        if(!p.planValid(registered,state.snapshot) || JSON.stringify(registered.changes)!==JSON.stringify(changes))throw Error('Проверь исправленные названия.');
+      }
       const result=state.batch?await mutateBatch('apply'):await rpc('apply',{snapshotId:state.snapshot.snapshotId,nodeIds:state.selected});
       if(!result || !Array.isArray(result.changes) || typeof result.verified!=='boolean')throw Error('Исход записи неизвестен. Проверьте слои и запустите новый анализ.');
       if(!result.verified)outcome='failed';
@@ -212,19 +309,28 @@ function createLayerNamesClient({send,request=(url,options)=>fetch(url,options),
     emit({status:'undoing',error:''});
     try{const result=state.batch?await mutateBatch('undo'):await rpc('undo',{});if(!result?.verified)outcome='failed';emit({status:'undone',result});}catch(error){outcome='failed';emit({status:state.result?previousStatus:'error',undoBlocked:true,error:error.message});}finally{tracked?.finish(outcome);}
   }
-  return {getState:()=>state,subscribe(listener){listeners.add(listener);return()=>listeners.delete(listener);},accept,busy,start,apply,undo,
+  return {getState:()=>state,subscribe(listener){listeners.add(listener);return()=>listeners.delete(listener);},accept,busy,start,apply,undo,smartNames,
+    scope(all){if(state.status==='confirm' && all!==state.draft.all)return selectScope(all,state.draft.agent,state.draft.visual);},
+    visual(enabled){if(state.status==='confirm' && state.draft.agent.visual && enabled!==state.draft.visual)return selectScope(state.draft.all,state.draft.agent,enabled);},
+    back(){if(state.status==='confirm')emit({status:frameView(),draft:null});},
+    frameProblem(){return state.framesOnly && state.status==='preview'?frameProblem(state.snapshot,chosenFrames()):'';},
+    edit(id,value){
+      if(state.status!=='preview' || !state.framesOnly || !state.plan.changes.some(c=>c.nodeId===id))return;
+      emit({edits:{...state.edits,[id]:value},selected:state.selected.includes(id)?state.selected:state.selected.concat(id),error:''});
+    },
     selection(message){
       const key=String(message.pageId||'')+':'+String(message.id||'');
-      if(['reading','planning','reading-context','registering'].includes(state.status) && (!message.valid || selectionKey!==null && key!==selectionKey)){
-        revision++;abort?.abort();void stopRemote(activeRun);activeRun=null;abort=null;emit({status:'error',selected:[],error:'Выделение изменилось. Повторите анализ.'});
+      if((analysing() || state.status==='confirm') && (!message.valid || selectionKey!==null && key!==selectionKey)){
+        revision++;abort?.abort();void stopRemote(activeRun);activeRun=null;abort=null;emit({status:'error',draft:null,selected:[],error:'Выделение изменилось. Повторите анализ.'});
       }
       selectionKey=key;emit({validSelection:message.valid===true});
     },
     refresh(){const available=!isBusy();if(state.available!==available)emit({available});},
     toggle(id){if(state.status==='preview' && state.plan.changes.some(c=>c.nodeId===id))emit({selected:state.selected.includes(id)?state.selected.filter(n=>n!==id):state.selected.concat(id)});},
     selectAll(selected){if(state.status==='preview')emit({selected:selected?state.plan.changes.map(c=>c.nodeId):[]});},
-    cancelView(){if(!busy() && !state.pendingMutation){revision++;emit({status:'idle',snapshot:null,batch:null,batchSkill:null,plan:null,result:null,run:null,diagnostics:null,startedAt:0,error:'',selected:[]});}},
-    cancel(){if(!['reading','planning','reading-context','registering'].includes(state.status))return Promise.resolve();revision++;abort?.abort();abort=null;const stopping=stopRemote(activeRun);activeRun=null;
+    cancelView(framesOnly=false){if(!busy() && !state.pendingMutation){revision++;emit({status:'idle',framesOnly,frames:null,draft:null,snapshot:null,batch:null,batchSkill:null,plan:null,result:null,run:null,diagnostics:null,startedAt:0,error:'',selected:[]});}},
+    cancel(){if(!analysing())return Promise.resolve();revision++;abort?.abort();abort=null;const stopping=stopRemote(activeRun);activeRun=null;
+      if(['agent-check','agent-send'].includes(state.status)){emit({status:frameView(),draft:null});return stopping;}
       if(state.batch){if(batchAttempt)void rpc('batch-pause',{sessionId:state.batch.sessionId,attemptId:batchAttempt}).catch(()=>null);batchAttempt=null;emit({status:'error',error:'Анализ остановлен. Проверенные пачки сохранены.',selected:[]});}
       else emit({status:'idle',snapshot:null,plan:null,run:null,diagnostics:null,startedAt:0,error:'',selected:[]});return stopping;},
     async focus(id){try{if(state.batch){const batchIndex=batchByNode.get(id);await rpc('batch-focus',{sessionId:state.batch.sessionId,batchIndex,token:await validateBatch('focus',batchIndex),nodeId:id});}else await rpc('focus',{snapshotId:state.snapshot.snapshotId,nodeId:id});}catch(error){emit({status:'error',error:error.message});}}

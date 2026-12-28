@@ -1,5 +1,6 @@
 const closeIcon = require('../layer-names/assets').close;
 const { createEditorialMvpTracking } = require('./statistics');
+const { restoreOcr } = require('./ocr');
 
 async function unpackEditorialMvp(asset) {
   const { alphabet, bytes } = asset.dataset;
@@ -27,19 +28,46 @@ async function unpackEditorialMvp(asset) {
   return new Response(stream).text();
 }
 
-function createEditorialMvpUi(send, createId, isReady = () => true, telemetry = null, readPlatform = () => null) {
+function createEditorialMvpUi(send, createId, isReady = () => true, telemetry = null, readPlatform = () => null, endpoint, hashText) {
   let active = null;
   let html;
+  let ocr, loading;
 
   function prepare() {
     if (!html) html = unpackEditorialMvp(document.getElementById('apollo-editorial-mvp-asset')).catch(error => { html = null; throw error; });
     return html;
   }
 
+  function prepareOcr() {
+    if (ocr) return ocr;
+    const controller = new AbortController();
+    loading = controller;
+    const timer = setTimeout(() => controller.abort(),5000);
+    ocr = prepare().then(source => restoreOcr(source,endpoint,controller.signal,hashText))
+      .catch(error => {
+        controller.abort();
+        if (loading === controller) ocr = null;
+        throw error;
+      }).finally(() => {
+        clearTimeout(timer);
+        if (loading === controller) loading = null;
+      });
+    return ocr;
+  }
+
+  function cancelOcr() {
+    if (!loading) return;
+    loading.abort();
+    loading = null;
+    ocr = null;
+  }
+  window.addEventListener('pagehide',cancelOcr);
+
   function close() {
     const entry = active;
     if (!entry) return;
     active = null;
+    if (entry.skill === 'ux-writer') cancelOcr();
     entry.statistics.close();
     if (entry.ready) send({ type: 'editorial-mvp-close', session: entry.session });
     entry.dialog.close();
@@ -49,7 +77,7 @@ function createEditorialMvpUi(send, createId, isReady = () => true, telemetry = 
 
   window.addEventListener('message', event => {
     const entry = active;
-    if (!entry?.frame || event.source !== entry.frame.contentWindow || !event.data) return;
+    if (!entry?.prepared || event.source !== entry.frame.contentWindow || !event.data) return;
     if (event.data.apolloEditorialReady === true && !entry.ready) {
       entry.ready = true;
       entry.header.hidden = true;
@@ -67,6 +95,7 @@ function createEditorialMvpUi(send, createId, isReady = () => true, telemetry = 
 
   return {
     prepare,
+    prepareOcr,
     async open(skill, opener) {
       if (!isReady()) return;
       if (active) return;
@@ -108,10 +137,15 @@ function createEditorialMvpUi(send, createId, isReady = () => true, telemetry = 
       dialog.showModal();
       dismiss.focus();
       try {
-        const prepared = await prepare();
-        if (active === entry) frame.srcdoc = prepared;
-      } catch (_) {
-        if (active === entry) status.textContent = 'Не удалось открыть проверку макетов. Закройте окно и попробуйте снова.';
+        const prepared = await (skill === 'ux-writer' ? prepareOcr() : prepare());
+        if (active !== entry) return;
+        entry.prepared = true;
+        frame.srcdoc = prepared;
+      } catch (error) {
+        if (active !== entry) return;
+        status.textContent = skill !== 'ux-writer' ? 'Не удалось открыть проверку макетов. Закройте окно и попробуйте снова.'
+          : error.message === 'OCR_UPDATE' ? 'Обновите Apollo Proxy и заново откройте UX Writer. Нужны файлы распознавания текста.'
+          : 'Не удалось загрузить файлы распознавания текста. Проверьте подключение к Apollo Proxy и заново откройте UX Writer.';
       }
     },
     accept(data) {

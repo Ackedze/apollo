@@ -1,6 +1,7 @@
 import type { StyleCatalog, TokenCatalog } from './reference/libraryTypes';
 import { validateAuditPolicyConfig } from './policies/auditPolicyConfig';
 import { isSharedShellRootKey } from './policies/shellComponentAuditPolicy';
+import { isCoreHelpersCatalog, isCoreHelpersLibrary } from './policies/componentAuditPolicy';
 import { validateRemediationConfig } from './remediation/remediationConfig';
 import type { LibraryComponent } from './reference/libraryTypes';
 import type { AuditChannel } from './services/channelAudit';
@@ -111,6 +112,15 @@ export function createOfflineAuditIndex(input: OfflineIndexInput, dataId: string
       !/^[a-f0-9]{64}$/.test(dataId)) throw Error('AUDIT_EMBEDDED_DATA_INVALID');
   const sourceById = new Map(input.sources.sources.map(source => [source.id, source]));
   const rows = input.components.rows;
+  const excludedTokens = new Set<string>();
+  for (const catalog of input.tokenCatalogs) {
+    if (!isCoreHelpersCatalog(catalog.meta)) continue;
+    for (const collection of catalog.collections ?? []) {
+      for (const variable of collection?.variables ?? []) {
+        if (variable.key) excludedTokens.add(variable.key);
+      }
+    }
+  }
   const inventoriesComplete = platforms.every(platform => {
     const item = input.manifest.coverage[platform];
     return item && Number.isSafeInteger(item.expected) && item.expected > 0 &&
@@ -321,17 +331,20 @@ export function createOfflineAuditIndex(input: OfflineIndexInput, dataId: string
     const target = find(targetKey);
     return target.state === 'found' && target.channels.includes(channel) && target.reference.status === 'current' ? target : null;
   }
-  function isSharedShellComponent(key: string): boolean {
-    if (isSharedShellRootKey(key)) return true;
-    const variant = own(rows, key);
-    if (variant?.type !== 'variant' || !isSharedShellRootKey(variant.componentKey)) return false;
-    const parent = own(rows, variant.componentKey);
-    return parent?.type === 'component' && !parent.conflicts?.length;
+  function componentExclusion(key: string, shellAuditEnabled: boolean) {
+    if (!shellAuditEnabled && isSharedShellRootKey(key)) return 'shared';
+    const row = own(rows, key);
+    const parent = row?.type === 'variant' ? own(rows, row.componentKey) : row;
+    if (parent?.type !== 'component' || parent.conflicts?.length) return null;
+    if (isCoreHelpersLibrary(parent.library)) return 'core-helpers';
+    return !shellAuditEnabled && row?.type === 'variant' && isSharedShellRootKey(row.componentKey)
+      ? 'shared' : null;
   }
   const policy = validateAuditPolicyConfig(input.policy);
   const remediations = validateRemediationConfig(input.remediations);
   const typographyChannelCache = new Map<string, readonly AuditChannel[] | undefined>();
   function typographyChannels(kind: 'styles' | 'tokens', key: string) {
+    if (kind === 'tokens' && excludedTokens.has(key)) return undefined;
     const id = kind + ':' + key;
     if (typographyChannelCache.has(id)) return typographyChannelCache.get(id);
     const sightings = own(input.resources[kind], key)?.observations;
@@ -353,15 +366,16 @@ export function createOfflineAuditIndex(input: OfflineIndexInput, dataId: string
     typographyChannelCache.set(id, channels);
     return channels;
   }
-  return { dataId, inventoriesComplete, find, replacement, replacementChoices, counterpart, isSharedShellComponent, policy, remediations,
+  return { dataId, inventoriesComplete, find, replacement, replacementChoices, counterpart, componentExclusion, policy, remediations,
     styleCatalogs: input.styleCatalogs, tokenCatalogs: input.tokenCatalogs,
     typographyChannels,
     styleStatus: (key:string) => own(input.resources.styles,key)?.status,
-    tokenStatus: (key:string) => own(input.resources.tokens,key)?.status,
+    tokenStatus: (key:string) => excludedTokens.has(key) ? 'excluded' as const : own(input.resources.tokens,key)?.status,
   };
 }
 
 export type OfflineAuditIndex = ReturnType<typeof createOfflineAuditIndex>;
+export type ComponentExclusion = (key: string) => ReturnType<OfflineAuditIndex['componentExclusion']>;
 
 export async function readOfflineAuditIndex(value: unknown, guard: () => void,
   onTiming?: (stage:'parse'|'hash'|'index',durationMs:number) => void,

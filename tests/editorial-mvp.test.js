@@ -22,13 +22,15 @@ function shippedMarkup() {
   return unpackEditorialMvp({ dataset: { bytes: asset[1], alphabet: asset[2] }, textContent: asset[3] });
 }
 
-test('shipping bytes preserve the offline OCR engine and the authored UI with only host and model bindings', async () => {
+test('shipping bytes preserve the authored UI and OCR engine, excluding only the two pinned languages', async () => {
   assert(input('dist/code.js').length + input('dist/ui.html').length <= 15_000_000);
   const shipped = await shippedMarkup();
   const original = gunzipSync(input('src/skills/editorial-mvp/upstream/ui.html.gz')).toString();
   const ocr = html => html.match(/<script type="text\/plain" id="ocr-engine">([\s\S]*?)<\/script>/)?.[1];
   assert(ocr(original)?.length > 9_000_000);
-  assert.equal(ocr(shipped), ocr(original));
+  assert.equal((ocr(shipped).match(/__APOLLO_OCR_/g)||[]).length,2);
+  assert.equal(ocr(shipped),ocr(require('../scripts/editorial-mvp.cjs').editorialSource(root).html));
+  assert(ocr(shipped).length < 2000000);
   assert(shipped.startsWith(original.split('</style>')[0]));
   assert(shipped.includes('.skill-home { display: none; }'));
   assert(shipped.includes('var HELPER_URL = "http://localhost:3001/editorial-mvp";'));
@@ -68,20 +70,21 @@ test('the approved screens use one host modal and keep the authored action and c
   }
 });
 
-test('only the host forwards the window width for editorial focus geometry', () => {
-  const controlled = [];
-  const adapter = createEditorialMvpNative({ ui: {} }, () => {}, (original) => {
-    original.ui.onmessage = message => {
-      controlled.push(message);
-      original.ui.resize(message.compact ? 600 : 800, message.compact ? 645 : 860);
-    };
+test('only the host supplies the exact window width for editorial focus geometry', () => {
+  const received = [];
+  let ui;
+  const adapter = createEditorialMvpNative({ ui: {} }, () => {}, original => {
+    ui = original.ui;
+    ui.onmessage = message => received.push(message);
   });
   adapter.setHostWidth(600);
   adapter.accept({ type: 'editorial-mvp-open', session: 'preview' });
+  assert.equal(ui.hostWidth, 600);
   adapter.accept({ type: 'editorial-mvp-request', session: 'preview', message: { type: 'resize-window', compact: false } });
-  assert.deepEqual(controlled, [{ type: 'resize-window', compact: true }]);
-  adapter.setHostWidth(800);
-  assert.deepEqual(controlled, [{ type: 'resize-window', compact: true }, { type: 'resize-window', compact: false }]);
+  assert.deepEqual(received, []);
+  assert.equal(ui.hostWidth, 600);
+  adapter.setHostWidth(720);
+  assert.equal(ui.hostWidth, 720);
 });
 
 test('the shipped model adapter reads the Proxy model once per authored workflow start', async () => {

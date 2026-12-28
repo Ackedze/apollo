@@ -41,6 +41,7 @@ function desktopFixture(sizes,readReview) {
   const f=fixture(undefined,readReview), set=key=>({key,type:'COMPONENT_SET'});
   const iconView=set('f188fb1de981b2f32966f4844a4b10cffdb81c35');
   const contentSet=set('913a526e98f177533ca3e4495d6658d0120e6afe');
+  contentSet.componentPropertyDefinitions={Size:{variantOptions:['16','20','20 (glyph-26)','24','40']}};
   const records=[], writes=[];
   const icons=[
     {key:'new20',name:'New at 20',familyId:'same-family',width:20,height:20,properties:{Style:'Line',Color:'False'}},
@@ -120,6 +121,23 @@ test('Desktop IconView uses nested Content Size for all three branches through s
     assert.deepEqual([record.owner.width,record.owner.height,record.slot.x,record.slot.y,record.slot.width,record.slot.height],expectedBounds);
   }
   assert.deepEqual(await f.scan(),[]);
+});
+
+test('Desktop IconView skips unavailable Content variants at scan and rechecks them before writing',async()=>{
+  const f=desktopFixture(['16','20','40']);
+  const [small,medium]=f.records;
+  const family=(await small.slot.getMainComponentAsync()).parent;
+  const initial=await f.scan();
+  assert.equal(initial.length,3);
+  family.componentPropertyDefinitions.Size.variantOptions=['16','20','24','40'];
+  for(const record of [small,medium])delete record.slot.componentProperties['icon-20#145953:0'];
+  await f.replace([initial[0]]);
+  assert.deepEqual(f.writes,[]);
+  assert.deepEqual(f.undoEvents,[]);
+  const rows=await f.scan();
+  assert.deepEqual(rows.map(row=>[row.rowId,row.newKey]),[['glyph2:40','new24']]);
+  await f.replace(rows);
+  assert.deepEqual(f.writes,[['2',{'Icon 24#448:2':'component-new24'}]]);
 });
 
 test('Desktop preserves fixed CorporateSystemMessage graphics and migrates the editable Base graphic',async()=>{
@@ -1587,6 +1605,56 @@ test('cancelCheck invalidates an icon scan but refuses to interrupt replacement'
  const h=historyClient();h.client.replace();assert.equal(h.client.cancelCheck(),false);
 });
 
+
+test('Desktop handoff reuses audited instances across four nested glyphs without searching the entire page',async()=>{
+  let f;
+  const captured=new Map();
+  f=desktopFixture(['16','16','16','16'],()=>({
+    page:f.api.currentPage,roots:[f.frame],candidates:f.records.map(({glyph})=>({id:glyph.id,key:'old'})),
+    readMain:async node=>captured.get(node.id)
+  }));
+  const calls=[];
+  f.frame.findAllWithCriteria=({types})=>{calls.push(types);return [];};
+  f.api.currentPage.findAllWithCriteria=f.frame.findAllWithCriteria;
+  const imports=[];
+  const load=f.api.importComponentByKeyAsync;
+  f.api.importComponentByKeyAsync=async key=>{imports.push(key);return load(key);};
+  for(const {owner,slot,glyph} of f.records){
+    for(const node of [owner,slot,glyph]){
+      captured.set(node.id,await node.getMainComponentAsync());
+      node.getMainComponentAsync=async()=>{throw Error('Figma cannot read this instance again');};
+    }
+  }
+  await f.request('ready');
+  await f.request('review',{runId:'web-audit'});
+  const scan=f.messages.findLast(m=>m.event?.type==='scan').event;
+  assert.deepEqual(scan.rows.map(row=>row.newKey),['new20','new20','new20','new20']);
+  assert.equal(scan.unreadable,0);
+  assert.deepEqual(imports,['new20']);
+  assert.deepEqual(calls,[]);
+  assert.deepEqual(f.writes,[]);
+  await f.replace(scan.rows);
+  assert.deepEqual(f.writes,[]);
+  assert.deepEqual(f.undoEvents,[]);
+  assert.match(f.messages.findLast(m=>m.event?.type==='error').event.text,/Figma cannot read this instance again/);
+});
+
+test('Desktop preview resolves a local library target by ID and verifies its key',async()=>{
+  for(const key of ['new20','different']){
+    const f=desktopFixture(['16']);
+    f.api.fileKey='library';
+    Object.assign(f.icons[0],{nodeId:'1:2',url:'https://www.figma.com/design/library/Icons?node-id=1-2'});
+    const read=f.api.getNodeByIdAsync;
+    const local={id:'1:2',key,type:'COMPONENT',children:[],exportAsync:async()=>new Uint8Array([1])};
+    f.api.getNodeByIdAsync=async id=>id===local.id?local:read(id);
+    const imports=[];
+    const load=f.api.importComponentByKeyAsync;
+    f.api.importComponentByKeyAsync=async id=>{imports.push(id);return load(id);};
+    await f.scan();
+    assert.deepEqual(imports,key==='new20'?[]:['new20']);
+    assert.equal(f.messages.findLast(m=>m.event?.type==='scan').event.targetPreviews.length,1);
+  }
+});
 
 test('Desktop review handoff opens only audited IDs in accepted roots and performs no automatic write',async()=>{
  let f;const reads=[];

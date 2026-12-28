@@ -26,7 +26,7 @@ import {
   isWrongChannelComponent,
   type AuditChannel,
 } from './channelAudit';
-import { supportsThemizationForChannel } from '../policies/componentAuditPolicy';
+import { isCoreHelpersLibrary, supportsThemizationForChannel } from '../policies/componentAuditPolicy';
 import {
   getShellComponentAuditReason,
   isShellComponentAuditExcluded,
@@ -34,6 +34,7 @@ import {
 } from '../policies/shellComponentAuditPolicy';
 import { traceAudit } from '../utils/auditInstrumentation';
 import { getDetachedLibraryComponentKey } from './detachedComponentSource';
+import { findComponent } from '../reference/library';
 import { forEachWithConcurrency } from '../utils/promisePool';
 
 export interface AuditTargetCollectorOptions {
@@ -45,7 +46,7 @@ type IndexedAudit = {
   snapshot?:AuditSceneSnapshot;
   timings?:ReturnType<typeof createComponentTimings>;
   getMainComponent(node:InstanceNode):Promise<ComponentNode|null>;
-  isSharedShellKey?(key:string):boolean;
+  isExcludedKey(key:string):boolean;
   classifyComponent(node:SceneNode, definition:ComponentNode|null):Promise<AuditItem>;
   wrongChannel(item:AuditItem):boolean;
   resolveGradientToken?: ResolveGradientToken;
@@ -133,9 +134,9 @@ export async function collectAuditTargets(
   const getMainComponent=async(node:SceneNode)=>node.type==='INSTANCE'
     ? await (indexed?indexed.getMainComponent(node):node.getMainComponentAsync())
     : null;
-  const isSharedKey=indexed?.isSharedShellKey;
+  const isExcludedKey=indexed?.isExcludedKey ?? (key=>isCoreHelpersLibrary(findComponent(key)?.source));
   const skipLegacyShell=!indexed&&!shellAuditEnabled;
-  const directSharedKey=(node:SceneNode)=>node.type==='COMPONENT'||node.type==='COMPONENT_SET'
+  const directKey=(node:SceneNode)=>node.type==='COMPONENT'||node.type==='COMPONENT_SET'
     ? node.key : getDetachedLibraryComponentKey(node);
   type SourceRegistration = {node:SceneNode;owner:ComponentNode|null;flattenedId?:string};
   const deferredSources:SourceRegistration[]=[];
@@ -170,9 +171,10 @@ export async function collectAuditTargets(
     isVisible: isNodeVisibleSafe,
     getChildren,
     visit: async (node) => {
-      if(isSharedKey&&!snapshot?.shouldSkipShared){
-        const key=node.type==='INSTANCE'?(await getMainComponent(node))?.key:directSharedKey(node);
-        if(key&&isSharedKey(key))return {skipChildren:true};
+      if(!snapshot?.shouldSkipShared){
+        const key=node.type!=='INSTANCE' ? directKey(node)
+          : indexed ? (await getMainComponent(node))?.key : componentKeyCache.get(node.id);
+        if(key&&isExcludedKey(key))return {skipChildren:true};
       }
       const nodeIsComponent = measureSync('visitNodeRegistration', () => {
         traversalContext.sceneNodeById.set(node.id, node);
@@ -199,6 +201,7 @@ export async function collectAuditTargets(
         const item = await measure('classifyComponent',()=>classify(node,localDefinition));
         measureSync('visitGuard', throwIfCancelled);
 
+        if (!indexed && isCoreHelpersLibrary(item.reference?.source)) return {skipChildren:true};
         if (item.isLocal) {
           checkState.localLibraryItems.push(item);
         }
@@ -338,12 +341,12 @@ export async function collectAuditTargets(
       getNodeId: (node) => node.id,
       getNodeType: (node) => node.type,
       getChildren:node=>{
-        const key=isSharedKey&&directSharedKey(node);
-        return key&&isSharedKey?.(key)?[]:getChildren(node);
+        const key=directKey(node);
+        return key&&isExcludedKey(key)?[]:getChildren(node);
       },
       getMainComponent:async node=>{
         const main=await getMainComponent(node);
-        return main&&isSharedKey?.(main.key)?null:main;
+        return main&&isExcludedKey(main.key)?null:main;
       },
       isRemoteComponent: (component) => component.remote,
       isVisible: isNodeVisibleSafe,

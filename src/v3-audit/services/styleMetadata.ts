@@ -3,6 +3,7 @@ import {
   getStyleCatalogs,
 } from '../reference/library';
 import { deprecatedStyleSourceFileSet } from '../config/deprecatedStyleSources';
+import { isCoreHelpersCatalog } from '../policies/componentAuditPolicy';
 
 export type StyleMetadataEntry = {
   key: string;
@@ -11,6 +12,7 @@ export type StyleMetadataEntry = {
   sourceFile?: string;
   isDeprecated?: boolean;
   scheduled?: boolean;
+  excluded?: boolean;
 };
 
 export type TypographyStyleCandidate = StyleMetadataEntry & {
@@ -76,6 +78,7 @@ function buildStyleIndexes(catalogs: ReturnType<typeof getStyleCatalogs>, status
   >();
 
   for (const catalog of catalogs) {
+    const excluded = isCoreHelpersCatalog(catalog.meta);
     const libraryName =
       catalog.meta?.library || catalog.meta?.fileName || '';
     const sourceFile = catalog.meta?.fileName || '';
@@ -83,14 +86,19 @@ function buildStyleIndexes(catalogs: ReturnType<typeof getStyleCatalogs>, status
 
     for (const style of styles) {
       if (!style?.key) continue;
-      const status = statusFor?.(style.key);
-      const isDeprecated = status === 'deprecated' || deprecatedStyleSourceFileSet.has(sourceFile);
-      const isCandidate = !isDeprecated && (!statusFor || status === 'active');
       const label = buildStyleLabel(
         style.group ?? '',
         style.name ?? '',
       );
 
+      // Keep the binding known, but never suggest a helper as a replacement.
+      if (excluded) {
+        map.set(style.key, {key: style.key, label, library: libraryName, sourceFile, excluded: true});
+        continue;
+      }
+      const status = statusFor?.(style.key);
+      const isDeprecated = status === 'deprecated' || deprecatedStyleSourceFileSet.has(sourceFile);
+      const isCandidate = !isDeprecated && (!statusFor || status === 'active');
       const metadata = {
         key: style.key,
         label,

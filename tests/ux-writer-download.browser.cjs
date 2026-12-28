@@ -133,8 +133,8 @@ async function run() {
     const bulk = count => textTool.getByRole('button',{name:'Применить механические правки · '+count,exact:true});
     const close = textTool.getByRole('button',{name:'Закрыть проверку текстов',exact:true});
     await tools.click();
-    await page.getByRole('button',{name:'Переназвать слои',exact:true}).click();
-    const sibling = page.getByRole('dialog',{name:'Переназвать слои',exact:true});
+    await page.getByRole('button',{name:'Переименовать слои и фреймы',exact:true}).click();
+    const sibling = page.getByRole('dialog',{name:'Переименовать слои и фреймы',exact:true});
     await sibling.waitFor();
     await page.evaluate(()=>document.fonts.ready);
     const siblingBounds = await sibling.boundingBox();

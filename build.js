@@ -82,13 +82,15 @@ async function build() {
   const main = await esbuild.build(Object.assign({}, mainOptions, { write: false }));
   // Collect actual UI dependencies before sealing the build hash; the UI build uses that seal later.
   const uiOptions = {absWorkingDir: root, entryPoints: ['src/ui.js'], outfile: path.join(dist, 'ui.js'), loader: { '.module.css': 'local-css', '.svg': 'dataurl' }, bundle: true, platform: 'browser', format: 'iife', target: ['es2020'], write: false, alias: aliases, metafile: true, plugins:profile.plugins, define: {'process.env.NODE_ENV': '"production"', __APOLLO_EDITORIAL_MVP__: String(!!mvp), __APOLLO_PLUGIN_VERSION__: JSON.stringify(require('./package.json').version), __APOLLO_STATIC_REVIEW_BUILD_INPUTS_SHA__: '"pending"'}};
+  uiOptions.loader['.gz'] = 'binary';
+  uiOptions.define.__APOLLO_BUNDLED_AUDIT__ = String(!glassur);
   const uiInputs = await esbuild.build(uiOptions);
   const readPortInputs = ['build.js','scripts/task-passport-editorial.cjs','scripts/glassur-build-profile.cjs','manifest.json','src/ui.html','src/design-check/tsconfig.json','tsconfig.json','package.json','instructions/landing/figma-workflow.md','instructions/agent-generation/figma-owned-mapping.json','node_modules/react/package.json','node_modules/react-dom/package.json','node_modules/scheduler/package.json'];
   if (mvp) readPortInputs.push('scripts/editorial-mvp.cjs', 'package-lock.json', 'node_modules/pako/package.json', ...mvp.files);
   readPortInputs.push('src/skills/shared/assets.json');
   const inlinedInputs = new Set(['<define:__APOLLO_NATIVE_DIAGNOSTIC_INPUTS__>', '<define:__APOLLO_AGENT_NATIVE_SCOPE__>']);
   if (Object.keys(main.metafile.inputs).concat(Object.keys(uiInputs.metafile.inputs)).some(file => path.basename(file) === 'athena-audit.json')) {
-    throw new Error('The Athena index must be delivered separately from the Figma plugin.');
+    throw new Error('Raw Athena JSON must not be bundled into the Figma plugin.');
   }
   const inputs = Array.from(new Set(Object.keys(result.metafile.inputs).concat(Object.keys(main.metafile.inputs), Object.keys(uiInputs.metafile.inputs),Object.keys(auditPreparation.metafile.inputs),Object.keys(agentProtocol.metafile.inputs),Object.keys(agentFigmaProtocol.metafile.inputs),Object.keys(agentFigmaPostconditions.metafile.inputs),readPortInputs))).filter(input => !inlinedInputs.has(input) && !input.startsWith('editorial-mvp:')).sort().map((input) => {
     const absolutePath = path.resolve(root, input);
@@ -101,6 +103,15 @@ async function build() {
       sha256: crypto.createHash('sha256').update(bytes).digest('hex'),
     };
   });
+  if (!glassur) {
+    const { files } = require('./src/v3-audit/static-data.json');
+    for (const name of ['athena-audit.json', 'liquid-glass-registry.json']) {
+      const file = 'src/v3-audit/public/' + name + '.gz';
+      if (inputs.find(input => input.path === file)?.sha256 !== files[name].gzipSha256) {
+        throw new Error('Missing or mismatched public audit asset: ' + file);
+      }
+    }
+  }
   const buildInputs = JSON.stringify({
     documentType: 'apollo-v4-local-build-inputs',
     taskPassportEditorial:passport?.inputs || null,

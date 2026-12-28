@@ -267,6 +267,96 @@ test('capture skips hidden descendants and overlaps distinct visible instance re
   assert.equal(result.trace.sessions[0].native.componentTimings.calls.figmaGetMainComponentAsync.count,12);
 });
 
+test('Design ignores Core Helpers styles, not other bindings on the same shape or a matching label',async t=>{
+  const payload=structuredClone(embedded.payload);
+  const keys={fill:'1'.repeat(40),stroke:'2'.repeat(40),other:'3'.repeat(40),range:'4'.repeat(40)};
+  for(const [field,library,status] of [
+    ['fill','❌ Web :: Core Helpers','deprecated'],
+    ['stroke','Web :: Core Helpers','scheduled'],
+    ['other','Web :: Core Helpers Extra','deprecated'],
+    ['range',undefined,'deprecated'],
+  ]){
+    const key=keys[field];
+    payload.resources.styles[key]={status,closed:false};
+    payload.styleCatalogs.push({meta:{library,fileName:library||'styles/❌ Web _ Core Helpers.json'},styles:[{key,type:'paint',group:'💊Placeholder',name:'Solid/1'}]});
+  }
+  const h=fixture(t,{index:()=>createOfflineAuditIndex(payload,embedded.dataId)});
+  h.figma.getStyleByIdAsync=async id=>({key:keys[id],name:'💊Placeholder/Solid/1'});
+  const paint=[{type:'SOLID',color:{r:1,g:0,b:0}}];
+  const shape={id:'shape',name:'Shape',type:'RECTANGLE',parent:h.page,visible:true,fills:paint,strokes:paint,
+    fillStyleId:'fill',strokeStyleId:'stroke'};
+  const mixed=Object.assign({},shape,{id:'mixed',strokeStyleId:'other'});
+  const alias={type:'VARIABLE_ALIAS',id:'VariableID:'+'7'.repeat(40)+'/1:1'};
+  mixed.fills=[Object.assign({},paint[0],{boundVariables:{color:alias}})];
+  const text={id:'text',name:'Title',type:'TEXT',parent:h.page,visible:true,characters:'A',
+    getStyledTextSegments:()=>[{start:0,end:1,fillStyleId:'S:'+keys.range+',',fills:paint}]};
+  h.page.selection=h.page.children=[shape,mixed,text];
+  const result=await h.run();
+  assert(result.hasAcceptedResult,result.lastAttempt?.error);
+  const views=result.originalPayload.visibleViews;
+  assert.deepEqual(views.deprecatedStyles.map(item=>[item.id,item.reason,item.styleKey]),[['mixed','stroke',keys.other]]);
+  assert.equal(views.customStyles.length,0);
+  assert.deepEqual(h.imports,[]);
+});
+
+test('Design skips Core Helpers aliases and gradient stops without hiding unrelated findings',async t=>{
+  const payload=structuredClone(embedded.payload);
+  const helper='4'.repeat(40),other='5'.repeat(40);
+  for(const [key,library] of [[helper,'❌ Web :: Core Helpers'],[other,'Web :: Core']]){
+    payload.resources.tokens[key]={status:'deprecated',closed:false};
+    payload.tokenCatalogs.push({meta:{library},collections:[{name:'Example',variables:[{key,name:'Color',resolvedType:'COLOR'}]}]});
+  }
+  const h=fixture(t,{index:()=>createOfflineAuditIndex(payload,embedded.dataId)});
+  const binding=key=>({color:{type:'VARIABLE_ALIAS',id:'VariableID:'+key+'/1:1'}});
+  const stop=(key,position)=>({position,color:{r:1,g:0,b:0,a:1},boundVariables:binding(key)});
+  const shape={id:'shape',name:'Shape',type:'RECTANGLE',parent:h.page,visible:true,
+    fills:[{type:'SOLID',color:{r:1,g:0,b:0},boundVariables:binding(helper)}],
+    strokes:[{type:'GRADIENT_LINEAR',gradientStops:[stop(helper,0),stop(other,1)]}]};
+  h.page.selection=h.page.children=[shape];
+  const result=await h.run();
+  assert(result.hasAcceptedResult,result.lastAttempt?.error);
+  const views=result.originalPayload.visibleViews;
+  assert.deepEqual(views.deprecatedStyles.map(item=>[item.styleKey,item.gradientStop?.stopIndex]),[[other,1]]);
+  assert.equal(views.customStyles.length,0);
+});
+
+test('Design always skips Core Helpers subtrees and keeps Corp Helpers technical',async t=>{
+  const payload=structuredClone(embedded.payload),rows=payload.components.rows;
+  const family=rows[legacyKey].componentKey;
+  rows[family].library='Web :: Core Helpers';
+  rows[rows[targetKey].componentKey].library='Web :: Corp Helpers';
+  const h=fixture(t,{index:()=>createOfflineAuditIndex(payload,embedded.dataId)});
+  const frame={id:'frame',type:'FRAME',name:'Screen',visible:true,parent:h.page,children:[]};
+  const helper=h.instance;
+  helper.parent=frame;
+  const inside={id:'inside',type:'TEXT',name:'Inside',characters:'Inside',parent:helper,visible:true};
+  let reads=0;
+  Object.defineProperty(helper,'children',{get(){reads++;return [inside];}});
+  const detached={id:'detached',type:'FRAME',name:'Detached',visible:true,parent:frame,
+    detachedInfo:{type:'library',componentKey:family},get children(){reads++;return [];}};
+  const sibling={id:'sibling',type:'INSTANCE',name:'Web :: Core Helpers',visible:true,parent:frame,children:[],
+    componentProperties:{},variantProperties:{},
+    getMainComponentAsync:async()=>({id:'other',type:'COMPONENT',name:'Example',key:targetKey,remote:true,parent:null,children:[]})};
+  frame.children=[helper,detached,sibling];
+  h.page.selection=h.page.children=[frame];
+  h.figma.getNodeByIdAsync=async id=>[frame,inside].find(node=>node.id===id)||null;
+  for(const enabled of [false,true]){
+    if(enabled)assert.equal(h.controller.updateSetting('shellAuditEnabled',true),true);
+    const result=await h.run();
+    assert(result.hasAcceptedResult,result.lastAttempt?.error);
+    const views=result.originalPayload.visibleViews;
+    assert.deepEqual(views.relevance.technical.map(item=>item.id),['sibling']);
+    assert.equal(views.detached.length,0);
+    assert.deepEqual(result.originalPayload.textReport.facts.texts,[]);
+    assert.equal(reads,0);
+  }
+  h.page.selection=[inside];
+  const excluded=await h.run();
+  assert.equal(excluded.lastAttempt.error,'AUDIT_CORE_HELPERS_SCOPE_EXCLUDED');
+  assert.match(excluded.error,/Web :: Core Helpers/);
+  assert.equal(reads,0);
+});
+
 test('Design skips confirmed shared variants and detaches before reading children, including the page fallback',async t=>{
   const sideMenu='379ded7ba661ce24eaedeb43cf38f117fd89be96';
   const variant='3fd50fe48ed8ce51ff236a54525ed6ec90b073c9';

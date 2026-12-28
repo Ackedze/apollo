@@ -79,8 +79,39 @@
 .apollo-rename-focus { min-width:0; padding:0; border:0; color:inherit; background:transparent; font:inherit; text-align:left; cursor:pointer; overflow-wrap:anywhere; }
 .apollo-rename-focus:hover { text-decoration:underline; text-underline-offset:3px; }
 .apollo-rename-optional { color:var(--apollo-muted); }
+.apollo-name-header { display:flex; align-items:center; justify-content:space-between; gap:16px; }
+.apollo-name-header .apollo-skill-close { top:50%; transform:translateY(-50%); }
+.apollo-name-header ~ .apollo-skill-content { margin-bottom:92px; padding-bottom:12px; }
+.apollo-rename-result { display:flex; flex-direction:column; align-items:center; max-width:none; margin:16px 0 32px; text-align:center; }
+.apollo-rename-result .apollo-mascot { flex:none; width:162px; height:166px; margin-bottom:24px; }
+.apollo-rename-result h3 { margin-bottom:10px; letter-spacing:-.36px; }
+.apollo-rename-result p { margin:0; max-width:65ch; color:#64656e; }
+.apollo-name-switch { display:inline-flex; flex:none; border-radius:20px; padding:3px; background:#f2f3f5; }
+.apollo-name-switch button { border:0; border-radius:18px; padding:7px 16px; background:transparent; color:inherit; font:inherit; cursor:pointer; }
+.apollo-name-switch button:hover { background:#e7e8eb; }
+.apollo-name-switch button[aria-pressed="true"] { background:#212124; color:white; }
+.apollo-frame-summary { margin:0 0 16px; color:#55565f; }
+.apollo-frame-edit { box-sizing:border-box; width:100%; margin:-8px 0 0; padding:7px 10px; border:1px solid #cdcdd2; border-radius:10px; color:inherit; font:inherit; }
+.apollo-frame-edit:hover { border-color:#777881; }
+.apollo-frame-request { overflow-wrap:anywhere; }
+.apollo-frame-request .apollo-name-switch button:focus-visible { outline-offset:1px; }
+.apollo-frame-request h3 { margin:8px 0; font-size:18px; line-height:24px; font-weight:500; }
+.apollo-frame-request p { margin:0 0 20px; max-width:68ch; }
+.apollo-frame-options { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; margin-bottom:16px; }
+.apollo-frame-meta { color:#64656e; }
+.apollo-frame-request ul { padding:0; margin:0 0 24px; list-style:none; }
+.apollo-frame-request li { display:flex; flex-wrap:wrap; align-items:center; gap:12px 20px; padding:16px 0; border-bottom:1px solid #dcdde2; }
+.apollo-frame-request li:first-child { border-top:1px solid #dcdde2; }
+.apollo-frame-request li>div { display:grid; flex:1 1 200px; min-width:0; gap:4px; }
+.apollo-frame-request strong { font-size:16px; line-height:24px; font-weight:500; }
+.apollo-frame-image { display:grid; place-items:center; width:152px; height:112px; padding:4px; background:#f2f3f5; border:0; border-radius:10px; cursor:zoom-in; }
+.apollo-frame-image:hover { background:#e7e8eb; }
+.apollo-frame-image img { display:block; width:100%; height:104px; object-fit:contain; min-width:0; }
+.apollo-frame-image[aria-expanded="true"] { width:100%; height:auto; cursor:zoom-out; }
+.apollo-frame-image[aria-expanded="true"] img { height:auto; max-width:100%; }
+.apollo-name-error { color:#a52b25; overflow-wrap:anywhere; }
 /* Leave room below the last row when the two actions wrap. */
-@media (max-width:799px) { :root:not([data-apollo-compact]) .apollo-skill-content { padding-bottom:160px; } }
+@media (max-width:799px) { :root:not([data-apollo-compact]) .apollo-skill-content { padding-bottom:160px; } .apollo-name-header ~ .apollo-skill-content { margin-bottom:148px; } }
 @media (max-width:500px) { .apollo-skills-catalog { grid-template-columns:minmax(0,1fr); } .apollo-skill-content { padding-inline:20px; padding-bottom:160px; } .apollo-skill-header { padding-left:20px; } .apollo-skill-stage { padding-inline:20px; } .apollo-skill-wide-break { display:none; } .apollo-skills-actions button { padding-inline:16px; } .apollo-skills-actions { border-radius:28px; } .apollo-rename-table th,.apollo-rename-table td { padding-right:12px; } .apollo-rename-table th:last-child,.apollo-rename-table td:last-child { padding-right:0; } }
 @media (prefers-reduced-motion:reduce) { .apollo-skill-dialog [class*="loader"] { animation:none; } }
 

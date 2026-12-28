@@ -39,6 +39,51 @@ export function SkillsPanel({client,children,scopeName=''}: {client?:any;childre
   </div></div>;
 }
 
+function FrameRequest({state,client}: {state:any;client:any}) {
+  const {agent,data,targets,all,visual,problem,issueCount}=state.draft;
+  const provider=({codex:'Codex',claude:'Claude',alfagen:'AlfaGen'} as Record<string,string>)[agent.provider];
+  const kinds:Record<string,string>={error:'Ошибка',success:'Успех',empty:'Нет данных',loading:'Загрузка',dialog:'Диалог'};
+  const [expanded,setExpanded]=useState<string|null>(null);
+  const total=state.frames.length;
+  return <section className="apollo-frame-request">
+    <h3>Что отправим в {provider}{agent.model && ' · '+agent.model}</h3>
+    <p>Проверь, что {visual?'на скриншотах и в подписях':'в подписях'} нет личных данных. Агент может обработать запрос вне компьютера.</p>
+    <div className="apollo-frame-options">
+      {issueCount>0 && issueCount<total && <div className="apollo-name-switch" role="group" aria-label="Какие фреймы отправить">
+        <button type="button" aria-pressed={!all} onClick={()=>client.scope(false)}>Из проверки · {issueCount}</button>
+        <button type="button" aria-pressed={all} onClick={()=>client.scope(true)}>Все фреймы · {total}</button>
+      </div>}
+      {agent.visual ? <div className="apollo-name-switch" role="group" aria-label="Что отправить агенту">
+        <button type="button" aria-pressed={visual} onClick={()=>client.visual(true)}>PNG и текст</button>
+        <button type="button" aria-pressed={!visual} onClick={()=>client.visual(false)}>Только текст</button>
+      </div> : <span>Агент принимает только текст.</span>}
+    </div>
+    {issueCount>0 && issueCount<total && <p className="apollo-frame-meta">Проверка отмечает пустые, стандартные (Frame 42) и повторяющиеся названия.</p>}
+    {problem && <p className="apollo-name-error" role="alert">{problem}</p>}
+    {state.loading && <p role="status">Готовлю скриншоты · {state.imageCount} из {targets.length}</p>}
+    <ul aria-label="Фреймы для переименования">
+      {data.screens.map((s:any,i:number)=>{
+        const frame=targets[i], url=data.images?.[i].url, open=expanded===frame.nodeId;
+        const currentName=frame.oldName.trim() ? frame.oldName : 'Без названия';
+        return <li key={frame.nodeId}>
+          {url && <button type="button" className="apollo-frame-image" aria-expanded={open}
+            aria-label={(open?'Уменьшить':'Увеличить')+' скриншот «'+currentName+'»'}
+            onClick={()=>setExpanded(open?null:frame.nodeId)}>
+            <img src={url} alt={'Скриншот «'+currentName+'»'} />
+          </button>}
+          <div>
+            <strong>{currentName}</strong>
+            <div className="apollo-frame-meta">{kinds[s.kind] && kinds[s.kind]+' · '}{s.width} × {s.height}</div>
+            {s.name!==currentName && <div><span className="apollo-frame-meta">{frame.title?'Заголовок':'Подпись для агента'} · </span>{s.name}</div>}
+            {!!s.actions.length && <div><span className="apollo-frame-meta">Действия · </span>{s.actions.join(' · ')}</div>}
+          </div>
+        </li>;
+      })}
+    </ul>
+    {!!data.contextNames?.length && <><h3>Только названия для контекста</h3><p>{data.contextNames.join(' · ')}</p></>}
+  </section>;
+}
+
 function LayerNamesSkill({client,scopeName}: {client:any;scopeName:string}) {
   const gate=useSkillCheckGate(client);
   const state:any = useSyncExternalStore(client.subscribe,client.getState);
@@ -50,9 +95,11 @@ function LayerNamesSkill({client,scopeName}: {client:any;scopeName:string}) {
     if(dialog && !dialog.open)dialog.showModal();
     return ()=>{if(dialog?.open)dialog.close();if(opener?.isConnected)opener.focus();};
   },[detailOpen]);
-  const running = ['reading','planning','reading-context','registering','applying','undoing'].includes(state.status);
-  const waiting = ['reading','planning','reading-context','registering'].includes(state.status);
-  const progress = state.recovering ? 'Проверяем результат переименования…' : state.status==='reading' ? 'Читаем выделенные слои…' : state.status==='planning' ? diagnosticPhases[state.diagnostics?.phase] || (state.run?'Ожидаем ответ агента…':'Передаём запрос в Proxy…') : state.status==='reading-context' ? 'Уточняем содержимое слоёв…' : state.status==='registering' ? 'Проверяем актуальность предложений…' : state.status==='undoing' ? 'Возвращаем прежние названия…' : 'Применяем выбранные названия…';
+  const frames=state.framesOnly, confirm=state.status==='confirm';
+  const waiting = ['reading','planning','reading-context','registering','agent-check','agent-send'].includes(state.status);
+  const running = waiting || ['applying','undoing'].includes(state.status);
+  const progress = state.status==='agent-check' ? 'Проверяем подключение к агенту…' : state.status==='agent-send' ? 'Агент подбирает названия…'
+    : state.recovering ? 'Проверяем результат переименования…' : state.status==='reading' ? 'Читаем выделенные слои…' : state.status==='planning' ? diagnosticPhases[state.diagnostics?.phase] || (state.run?'Ожидаем ответ агента…':'Передаём запрос в Proxy…') : state.status==='reading-context' ? 'Уточняем содержимое слоёв…' : state.status==='registering' ? 'Проверяем актуальность предложений…' : state.status==='undoing' ? 'Возвращаем прежние названия…' : 'Применяем выбранные названия…';
   const hasRun = state.status !== 'idle', preview=state.status==='preview', finished=['done','undone'].includes(state.status);
   const partial=state.status==='error' && !state.result && state.batch?.completedCount>0 && !!state.plan?.changes.length;
   const changes = preview || partial ? state.plan.changes : state.result?.changes || [];
@@ -68,42 +115,60 @@ function LayerNamesSkill({client,scopeName}: {client:any;scopeName:string}) {
   useEffect(()=>{if(selectAllRef.current)selectAllRef.current.indeterminate=someSelected && !allSelected;},[someSelected,allSelected,preview,detailOpen]);
   const canStart = !gate.stopping && (state.available || gate.running) && !running && state.validSelection && !state.pendingMutation;
   const reasons = new Map<string,string>((state.plan?.changes || []).map((change:any)=>[change.nodeId,change.reason]));
-  const cardDescription = !hasRun ? 'Предложит понятные названия по содержимому слоёв, а ты выберешь, какие применить'
+  const problem=frames && preview ? client.frameProblem() : '';
+  const noun=frames?'фреймов':'слоёв';
+  const cardDescription = !hasRun ? 'Подберёт названия фреймов по заголовкам или поможет переименовать слои с агентом'
+    : confirm ? 'Проверь данные перед отправкой агенту'
     : running ? progress
     : preview ? `Предложений: ${changes.length}. Открыть результат.`
     : state.status==='empty' ? 'Названия в порядке. Открыть результат.'
     : state.status==='error' ? 'Выполнение завершилось с ошибкой. Открыть подробности.'
     : !state.result.complete ? 'Переименование завершено частично. Открыть результат.'
     : state.status==='undone' ? 'Прежние названия возвращены. Открыть результат.'
-    : `Переименовано слоёв: ${changes.length}. Открыть результат.`;
+    : `Переименовано ${noun}: ${changes.length}. Открыть результат.`;
   return <>
-      <button ref={cardRef} className="apollo-skill-card" type="button" aria-label="Переназвать слои" aria-describedby={`${titleId}-agent ${titleId}-description`} aria-haspopup="dialog" onClick={()=>setDetailOpen(true)}>
+      <button ref={cardRef} className="apollo-skill-card" type="button" aria-label="Переименовать слои и фреймы" aria-describedby={`${titleId}-agent ${titleId}-description`} aria-haspopup="dialog" onClick={()=>setDetailOpen(true)}>
         <span className="apollo-skill-copy">
-          <span className="apollo-skill-title"><strong>Переназвать слои</strong><span id={`${titleId}-agent`} className="apollo-skill-agent-label">Агент</span></span>
+          <span className="apollo-skill-title"><strong>Переименовать слои и фреймы</strong><span id={`${titleId}-agent`} className="apollo-skill-agent-label">Агент</span></span>
           <span id={`${titleId}-description`}>{cardDescription}</span>
         </span>
         <img className="apollo-skill-chevron" src={icons['chevron-right']} alt="" aria-hidden="true" />
       </button>
     {detailOpen && createPortal(<dialog ref={dialogRef} className="apollo-skill-dialog" aria-labelledby={titleId} aria-modal="true"
       onCancel={event=>{event.preventDefault();setDetailOpen(false);}}>
-      <header className="apollo-skill-header"><h2 id={titleId}>Переназвать слои</h2>
+      <header className="apollo-skill-header apollo-name-header"><h2 id={titleId}>Переименовать слои и фреймы</h2>
+        {!running && !confirm && !state.pendingMutation && <div className="apollo-name-switch" role="group" aria-label="Что переименовать">
+          <button type="button" aria-pressed={!frames} onClick={()=>frames && client.cancelView(false)}>Слои</button>
+          <button type="button" aria-pressed={!!frames} onClick={()=>!frames && client.cancelView(true)}>Фреймы</button>
+        </div>}
         <button className="apollo-skill-close" type="button" aria-label="Закрыть навык" onClick={()=>setDetailOpen(false)}><img src={icons.close} alt="" /></button>
       </header>
       {running && <p className="design-check-sr-only" role="status">{progress}{state.run && ` Изучено подробно слоёв: ${state.run.readCount}.`}{state.run?.step>0 && ` Проход анализа: ${state.run.step}.`}</p>}
-      <main className={preview || finished || partial ? 'apollo-skill-content' : running ? 'apollo-skill-stage is-running' : 'apollo-skill-stage'} tabIndex={preview || finished || partial ? 0 : undefined} aria-label="Результат навыка «Переназвать слои»" aria-busy={running}>
-        {state.status==='idle' && <SkillStage idle message={<>Предложу понятные названия по содержимому слоёв,<br/> а ты выберешь, какие применить</>} description={<>
+      <main className={preview || finished || partial || confirm ? 'apollo-skill-content' : running ? 'apollo-skill-stage is-running' : 'apollo-skill-stage'} tabIndex={preview || finished || partial || confirm ? 0 : undefined} aria-label="Результат навыка «Переименовать слои и фреймы»" aria-busy={running}>
+        {confirm && <FrameRequest state={state} client={client}/>}
+        {state.status==='idle' && <SkillStage idle message={frames ? <>Подберу названия фреймов по заголовкам.<br/>Вложенные слои сохранят свои имена</> : <>Предложу понятные названия по содержимому слоёв,<br/> а ты выберешь, какие применить</>} description={<>
           <p className="apollo-skill-scope-name" title={state.validSelection&&scopeName||undefined} role="status">{state.validSelection&&scopeName?scopeName:'Выбери область и запусти проверку'}</p>
+          {frames && <p>Сначала проверю локально. Затем можно подключить агента.</p>}
           {!state.available && <p role="status">Дождись завершения другой операции Apollo.</p>}
         </>}/>}
         {running && <div className="apollo-skill-running"><SkillStage message={progress} announce={false} />
           {state.batch && <p className="apollo-skills-hint apollo-skill-batch-progress" role="status">{state.batch.status==='capturing'?`Прочитано слоёв: ${state.batch.observedCount}.`:state.batch.batchCount?`Пачка ${Math.min(state.batchIndex || 1,state.batch.batchCount)} из ${state.batch.batchCount}. Готово пачек: ${state.batch.completedCount}.`:'Проверяем актуальность области…'}{state.batchChecked>0 && ` Проверено актуальных слоёв: ${state.batchChecked}.`}</p>}
-          {waiting && <SkillDiagnostics state={state} waiting={waiting}/>}</div>}
+          {waiting && !frames && <SkillDiagnostics state={state} waiting={waiting}/>}</div>}
         {state.status==='error' && <div className="apollo-skills-message"><h3>Не удалось проверить названия</h3><p role="alert">{state.error}</p>
           {state.batch && <p className="apollo-skills-hint">Проверено пачек: {state.batch.completedCount} из {state.batch.batchCount || 'ещё определяется'}. Прочитано слоёв: {state.batch.observedCount}.{state.plan?.changes.length>0 && ` Сохранено предложений: ${state.plan.changes.length}.`} Для продолжения проверим актуальность области.</p>}
-          {state.run && <p className="apollo-skills-hint">{state.batch?'В остановленной пачке':'До остановки'} изучено подробно слоёв: {state.run.readCount}.</p>}<SkillDiagnostics state={state} waiting={false}/></div>}
-        {state.status==='empty' && <SkillStage idle success message="Названия в порядке" description={<>В доступных слоях нет уверенных предложений для переименования.<br/>Проверено слоёв: {state.snapshot.observedCount}. Защищённые узлы и закрытые области пропущены.</>}/>}
-        {finished && <div className="apollo-skills-message" role="status">{state.result.complete&&!state.error&&state.status!=='undone'&&<div style={{display:'flex',justifyContent:'center'}}><AuditMascot checking={false} quality="clean" label="Названия обновлены"/></div>}<h3>{state.result.complete ? state.status==='undone' ? 'Прежние названия возвращены' : `Переименовано слоёв: ${changes.length}` : 'Переименование завершено частично'}</h3>
-          <p>{state.result.complete ? 'Названия перечитаны. Структура, геометрия и текст сохранены.' : 'Часть изменений не удалось применить или проверить. Проверь текущее состояние слоёв и повтори анализ.'}</p></div>}
+          {state.run && <p className="apollo-skills-hint">{state.batch?'В остановленной пачке':'До остановки'} изучено подробно слоёв: {state.run.readCount}.</p>}{!frames && <SkillDiagnostics state={state} waiting={false}/>}</div>}
+        {state.status==='empty' && <SkillStage idle success message={frames && state.source==='agent'?'Агент оставил названия без изменений':'Названия в порядке'} description={frames ? <>
+          {state.source==='agent' ? 'Можно выбрать другие фреймы и повторить проверку.' : <>Проверено фреймов: {state.frames.length}. Пустых, стандартных и повторяющихся названий нет.</>}
+          {state.error && <p className="apollo-name-error" role="alert">{state.error}</p>}</> : <>В доступных слоях нет уверенных предложений для переименования.<br/>Проверено слоёв: {state.snapshot.observedCount}. Защищённые узлы и закрытые области пропущены.</>}/>}
+        {frames && preview && <>
+          <p className="apollo-frame-summary" role="status">{state.source==='agent'?'Варианты агента':'Локальная проверка'} · Фреймов: {state.frames.length} · Выбрано: {state.selected.length} из {changes.length}</p>
+          {(state.error || problem) && <p className="apollo-name-error" role="alert">{problem || state.error}</p>}
+        </>}
+        {finished && <div className="apollo-skills-message apollo-rename-result" role="status">
+          {state.result.complete && !state.error && state.status!=='undone' && <AuditMascot checking={false} quality="clean" label="Названия обновлены"/>}
+          <h3>{state.result.complete ? state.status==='undone' ? 'Прежние названия возвращены' : `Переименовано ${noun}: ${changes.length}` : 'Переименование завершено частично'}</h3>
+          <p>{state.result.complete ? 'Структура, размеры и текст остались прежними.' : 'Часть изменений не удалось применить или проверить. Проверь текущее состояние слоёв и повтори анализ.'}</p>
+        </div>}
         {finished && state.error && <p className="apollo-skills-hint" role="alert">{state.error}</p>}
         {partial && <p className="apollo-skills-hint">Предложения проверенных пачек. Применение станет доступно после завершения анализа.</p>}
         {(preview || partial || finished) && pageCount>1 && <nav className="apollo-rename-pagination" aria-label="Страницы предложений">
@@ -112,16 +177,19 @@ function LayerNamesSkill({client,scopeName}: {client:any;scopeName:string}) {
           <Button label="Далее" type="secondary" disabled={pageIndex===pageCount-1} onPress={()=>showPage(pageIndex+1)}/>
         </nav>}
         {(preview || partial || finished && !!changes.length) && <table className="apollo-rename-table">
-          <caption className="design-check-sr-only">Предложения по названиям слоёв. {preview && `Выбрано ${state.selected.length} из ${changes.length}. Необязательные уточнения выключены по умолчанию.`}</caption>
+          <caption className="design-check-sr-only">Названия {noun}. {preview && `Выбрано ${state.selected.length} из ${changes.length}. Необязательные уточнения выключены по умолчанию.`}</caption>
           <colgroup><col/><col/><col/></colgroup>
           <thead><tr><th scope="col"><div className="apollo-rename-before">{preview && <label className="apollo-rename-choice"><input ref={selectAllRef} type="checkbox" aria-label="Выбрать все предложения" checked={allSelected} disabled={!changes.length} onChange={event=>{
             const checked=event.currentTarget.checked;
             if(client.selectAll)client.selectAll(checked);else changes.forEach((change:any)=>{if(selected.has(change.nodeId)!==checked)client.toggle(change.nodeId);});
           }}/></label>}Было</div></th><th scope="col">Стало</th><th scope="col">Почему</th></tr></thead>
-          <tbody>{visibleChanges.map((change:any)=><tr key={change.nodeId}>
-            <td><div className="apollo-rename-before">{preview && <label className="apollo-rename-choice"><input type="checkbox" checked={selected.has(change.nodeId)} onChange={()=>client.toggle(change.nodeId)} /><span className="design-check-sr-only">Применить: {change.oldName} → {change.newName}</span></label>}
-              {preview ? <button type="button" className="apollo-rename-focus" title="Показать слой в Figma" onClick={()=>void client.focus(change.nodeId)}>{change.oldName || 'Без названия'}</button> : <span>{change.oldName || 'Без названия'}</span>}</div></td>
-            <td>{change.newName}</td><td>{change.reason || reasons.get(change.nodeId)}{preview && change.category==='optional' && <span className="apollo-rename-optional"> · Необязательно</span>}</td>
+          <tbody>{visibleChanges.map((change:any,index:number)=><tr key={change.nodeId}>
+            <td><div className="apollo-rename-before">{preview && <label className="apollo-rename-choice"><input type="checkbox" checked={selected.has(change.nodeId)} onChange={()=>client.toggle(change.nodeId)} /><span className="design-check-sr-only">Применить: {change.oldName} → {state.edits?.[change.nodeId] ?? change.newName}</span></label>}
+              {preview ? <button type="button" className="apollo-rename-focus" title="Показать слой в Figma" onClick={()=>void client.focus(change.nodeId)}>{change.oldName.trim() || 'Без названия'}</button> : <span>{change.oldName || 'Без названия'}</span>}</div></td>
+            <td>{frames && preview ? <input className="apollo-frame-edit" aria-label={`Новое имя фрейма ${pageIndex*100+index+1}`} maxLength={120} value={state.edits[change.nodeId] ?? change.newName} onChange={event=>client.edit(change.nodeId,event.currentTarget.value)} /> : change.newName}</td>
+            <td>{change.reason || reasons.get(change.nodeId)}
+              {preview && change.category==='optional' && <span className="apollo-rename-optional"> · Необязательно</span>}
+            </td>
           </tr>)}</tbody>
         </table>}
       </main>
@@ -129,6 +197,11 @@ function LayerNamesSkill({client,scopeName}: {client:any;scopeName:string}) {
         {waiting && <Button label="Остановить" type="secondary" loading onPress={()=>void client.cancel()} />}
         {running && !waiting && <Button label={progress} disabled loading onPress={()=>{}} />}
         {state.status==='idle' && <Button label="Проверить названия" disabled={!canStart} onPress={()=>gate.request(()=>void client.start())} />}
+        {frames && (preview || state.status==='empty') && <Button label="Умные названия" type="secondary" disabled={!canStart} onPress={()=>gate.request(()=>void client.smartNames())}/>}
+        {confirm && <>
+          <Button label="Назад" type="secondary" onPress={()=>client.back()}/>
+          <Button label={`${state.draft.visual?'Отправить с PNG':'Отправить текст'} · ${state.draft.data.screens.length}`} disabled={!canStart || state.loading || !!state.draft.problem} onPress={()=>gate.request(()=>{if(client.getState().draft===state.draft)void client.smartNames(true);})}/>
+        </>}
         {state.status==='error' && <>
           {state.batch && <Button label="Новая проверка" type="secondary" disabled={!canStart} onPress={()=>gate.request(()=>void client.start({fresh:true}))} />}
           <Button label={state.pendingMutation?'Проверить результат':state.batch?'Продолжить проверку':'Повторить проверку'} disabled={state.pendingMutation?!state.available:!canStart} onPress={()=>gate.request(()=>void client.start())} />
@@ -136,7 +209,7 @@ function LayerNamesSkill({client,scopeName}: {client:any;scopeName:string}) {
         {state.status==='empty' && <Button label="Новая проверка" disabled={!canStart} onPress={()=>gate.request(()=>void client.start())} />}
         {preview && <>
           <Button label="Новая проверка" type="secondary" disabled={!canStart} onPress={()=>gate.request(()=>void client.start())} />
-          <Button label="Переименовать" ariaLabel={`Переименовать выбранные слои: ${state.selected.length}`} disabled={!state.selected.length || !state.available} onPress={()=>void client.apply()} />
+          <Button label="Переименовать" ariaLabel={`Переименовать выбранные ${frames?'фреймы':'слои'}: ${state.selected.length}`} disabled={!state.selected.length || !state.available || !!problem} onPress={()=>void client.apply()} />
         </>}
         {finished && <>
           <Button label={state.pendingMutation?'Проверить результат':'Новая проверка'} disabled={state.pendingMutation?!state.available:!canStart} onPress={()=>gate.request(()=>void client.start())} />

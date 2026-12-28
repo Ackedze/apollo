@@ -2,29 +2,34 @@ const p = require('./run-protocol')(require('./protocol'));
 const {minimalRoots} = require('../../document-audit/scoped-recheck');
 const batchesProtocol = require('./batch-protocol');
 const {createBatches} = require('./batches');
+const {collectFrames,frameImage} = require('./frames-native');
 const captureBudgetError = message => Object.assign(Error(message),{code:'LAYER_NAMES_CAPTURE_BUDGET'});
-function protection(node) {
+function protection(node, framesOnly=false) {
   for (let n = node, depth = 0; n && n.type !== 'DOCUMENT'; n = n.parent) {
     if (++depth > 100 || n.removed) throw Error('Слой недоступен. Повторите анализ.');
     if (n.visible === false || n.locked === true) return 'hidden-or-locked';
     if (['COMPONENT','COMPONENT_SET'].includes(n.type)) return 'component-definition';
     if (n !== node && n.type === 'INSTANCE') return 'instance-child';
   }
-  if (['SLOT','SLICE'].includes(node.type) || /^SLOT(?:\b|[/:])/iu.test(node.name) || node.exportSettings?.length) return 'port-or-export';
+  if (['SLOT','SLICE'].includes(node.type) || /^SLOT(?:\b|[/:])/iu.test(node.name)) return 'port';
   if ('componentPropertyReferences' in node && Object.keys(node.componentPropertyReferences || {}).length) return 'component-property';
   if (typeof node.getPluginDataKeys === 'function' && node.getPluginDataKeys().some(k => /contract|mapping|typed.?port|slot/iu.test(k))) return 'contract-metadata';
+  if (!framesOnly && node.exportSettings?.length) return 'export';
   if (['TEXT','TEXT_PATH'].includes(node.type) && node.autoRename !== false) return 'automatic-text-name';
   return null;
 }
-function fact(node, hash) {
+function fact(node, hash, framesOnly=false) {
   const value = {id:node.id,type:node.type,name:node.name,parentId:node.parent?.id || null,visible:node.visible,locked:node.locked};
   for (const key of ['x','y','width','height','layoutMode','itemSpacing','paddingTop','paddingBottom','paddingLeft','paddingRight','opacity','slotContentId'])
     if (key in node) value[key] = node[key];
   if ('children' in node) value.children = node.children.map(n => n.id);
   if ('characters' in node) { value.textHash = hash(node.characters); value.autoRename = node.autoRename; }
-  if ('exportSettings' in node) value.exports = node.exportSettings;
+  if ('exportSettings' in node) {
+    const settings=node.exportSettings;
+    value.exports = settings?.length ? JSON.parse(JSON.stringify(settings)) : settings;
+  }
   if ('componentPropertyReferences' in node) value.propertyReferences = node.componentPropertyReferences;
-  value.protection = protection(node);
+  value.protection = protection(node,framesOnly);
   return value;
 }
 function collect(api, roots, hash) {
@@ -60,9 +65,14 @@ function collect(api, roots, hash) {
 function createLayerNamesBridge({api,hash,post,isBusy=()=>false,onMutation=()=>{},observer}) {
   let session = null, journal = null, applying = false;
   const batches = createBatches({api,hash,post,isBusy,onMutation,fact,protection,observer});
-  function current(saved, expectedNames = new Map()) {
+  function checkSelection(saved) {
     if (!saved || api.currentPage.id !== saved.capture.payload.pageId) throw Error('Страница изменилась. Повторите анализ.');
-    const fresh = collect(api, saved.roots, hash), expected = saved.capture.facts.map(row => {
+    if (saved.capture.details && JSON.stringify(minimalRoots(Array.from(api.currentPage.selection)).map(n=>n.id)) !== JSON.stringify(saved.capture.payload.rootIds)) throw Error('Выделение изменилось. Повтори проверку.');
+  }
+  function current(saved, expectedNames = new Map()) {
+    checkSelection(saved);
+    const fresh = saved.capture.details ? collectFrames(api,saved.roots,hash,fact) : collect(api, saved.roots, hash);
+    const expected = saved.capture.facts.map(row => {
       const copy = Object.assign({}, row); if (expectedNames.has(row.id)) copy.name = expectedNames.get(row.id); return copy;
     });
     if (hash(fresh.facts) !== hash(expected)) throw Error('Макет изменился после анализа. Обновите предложения.');
@@ -71,9 +81,10 @@ function createLayerNamesBridge({api,hash,post,isBusy=()=>false,onMutation=()=>{
   function write(saved, changes, restoring = false) {
     current(saved);
     const eligible = new Set(saved.capture.payload.nodes.map(n => n.nodeId));
+    const framesOnly = !!saved.capture.details;
     for (const change of changes) {
       const node = saved.capture.handles.get(change.nodeId);
-      if (!node || node.removed || !eligible.has(node.id) || protection(node) || node.name !== change.oldName || !(restoring ? typeof change.newName === 'string' : p.name(change.newName))) throw Error('Изменение недоступно. Повторите анализ.');
+      if (!node || node.removed || !eligible.has(node.id) || protection(node,framesOnly) || node.name !== change.oldName || !(restoring ? typeof change.newName === 'string' : p.name(change.newName))) throw Error('Изменение недоступно. Повторите анализ.');
     }
     const applied = [], failures = [];
     applying = true;
@@ -97,13 +108,31 @@ function createLayerNamesBridge({api,hash,post,isBusy=()=>false,onMutation=()=>{
     if (batches.accept(message)) return true;
     if (message?.type !== 'layer-names-request') return false;
     const reply = result => post({type:'layer-names-result',schemaVersion:p.SCHEMA,requestId:message.requestId,operation:message.operation,result});
+    const fail = error => post({type:'layer-names-result',schemaVersion:p.SCHEMA,requestId:message.requestId,operation:message.operation,error:error.message});
     try {
-      if (!p.exact(message,['type','schemaVersion','requestId','operation','payload']) || message.schemaVersion !== p.SCHEMA || !p.string(message.requestId,150) || !p.exact(message.payload, message.operation === 'capture' ? [] : message.operation === 'register' ? ['snapshotId','plan'] : ['apply','read'].includes(message.operation) ? ['snapshotId','nodeIds'] : message.operation === 'undo' ? [] : ['snapshotId','nodeId'])) throw Error('Параметры навыка несовместимы.');
+      const fields = ['capture','capture-frames','undo'].includes(message.operation) ? [] : message.operation === 'register' ? ['snapshotId','plan'] : ['apply','read'].includes(message.operation) ? ['snapshotId','nodeIds'] : message.operation === 'check-frames' ? ['snapshotId'] : message.operation === 'frame-image' ? ['snapshotId','nodeId','count'] : ['snapshotId','nodeId'];
+      if (!p.exact(message,['type','schemaVersion','requestId','operation','payload']) || message.schemaVersion !== p.SCHEMA || !p.string(message.requestId,150) || !p.exact(message.payload,fields)) throw Error('Параметры навыка несовместимы.');
       if (isBusy() || applying || batches.isApplying()) throw Error('Дождитесь завершения другой операции Apollo.');
-      if (message.operation === 'capture') {
+      if (message.operation === 'frame-image') {
+        const saved=session;
+        if (!saved?.capture.details) throw Error('Повтори проверку фреймов.');
+        void frameImage(api,saved.capture,message.payload,()=>{
+          if (session!==saved) throw Error('Повтори проверку фреймов.');
+          checkSelection(saved);
+        },protection).then(reply,fail);
+      } else if (message.operation === 'check-frames') {
+        if (!session?.capture.details || message.payload.snapshotId !== session.capture.payload.snapshotId) throw Error('Повтори проверку фреймов.');
+        current(session); reply({snapshotId:message.payload.snapshotId});
+      } else if (message.operation === 'capture' || message.operation === 'capture-frames') {
         session = null;
         batches.reset();
         const roots = minimalRoots(Array.from(api.currentPage.selection));
+        if (message.operation === 'capture-frames') {
+          const capture = collectFrames(api,roots,hash,fact);
+          session = {roots,capture,plan:null};
+          reply({snapshot:capture.payload,details:capture.details});
+          return true;
+        }
         let capture;
         try { capture = collect(api,roots,hash); }
         catch(error) { if(error.code!=='LAYER_NAMES_CAPTURE_BUDGET')throw error;reply(batches.begin(roots));return true; }
@@ -146,7 +175,7 @@ function createLayerNamesBridge({api,hash,post,isBusy=()=>false,onMutation=()=>{
         api.viewport.scrollAndZoomIntoView([node]); reply({focused:true});
       } else throw Error('Неизвестное действие навыка.');
     } catch (error) {
-      post({type:'layer-names-result',schemaVersion:p.SCHEMA,requestId:message.requestId,operation:message.operation,error:error.message});
+      fail(error);
     }
     return true;
   }

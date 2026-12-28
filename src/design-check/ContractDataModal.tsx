@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 type Connection = { status: 'connected' | 'dependency' | 'not-connected' | 'unavailable' | 'stale'; reason: string };
 type Contract = { componentId: string; contractId: string; name: string; library: string; platform: string; revision: number; manualSourceHash: string; updatedAt: string | null; checking: Connection; figma: Connection; frontend: Connection };
 type AthenaIndex = {
-  source: 'proxy' | 'repository';
+  source: 'proxy' | 'repository' | 'bundled';
   dataId: string;
   coverage: Array<{ platform: string; loaded: number; expected: number; unclassified: number }>;
   styleCatalogs: number;
@@ -49,7 +49,9 @@ export function ContractDataModal({ readData, onClose, returnFocus }: { readData
         {hasDesignAudit && <section aria-label="Данные проверки дизайна">
           <h3>Дизайн · Athena</h3>
           {athenaIndex ? <>
-          <p>Данные последней проверки получены {athenaIndex.source === 'proxy' ? 'из пакета Proxy' : 'из репозитория дизайн-системы'}.</p>
+          <p>{athenaIndex.source === 'proxy' ? 'Для последней проверки использовались данные из пакета Proxy.'
+            : athenaIndex.source === 'bundled' ? 'Для последней проверки использовались встроенные данные Apollo.'
+            : 'Для последней проверки использовались данные из публичного хранилища.'}</p>
           <p>Каталоги стилей — {athenaIndex.styleCatalogs}. Каталоги токенов — {athenaIndex.tokenCatalogs}.</p>
           <details><summary>Индексы по платформам</summary>
             <table><thead><tr><th scope="col">Платформа</th><th scope="col">Каталоги в индексе</th><th scope="col">Без классификации</th></tr></thead>
@@ -57,7 +59,7 @@ export function ContractDataModal({ readData, onClose, returnFocus }: { readData
             </table>
           </details>
           <details><summary>Идентификатор набора данных</summary><p>{athenaIndex.dataId}</p></details>
-          </> : <p>Запусти проверку в разделе «Дизайн», чтобы загрузить индексы Athena.</p>}
+          </> : <p>Запусти проверку в разделе «Дизайн», чтобы увидеть, какие данные использовал Apollo.</p>}
         </section>}
         {data.auditDataError&&<p className="apollo-data-notice" role="status">{data.auditDataError}</p>}
         {data.auditData&&<section aria-label={hasDesignAudit?'Данные проверки текстов':'Данные проверки V3'}><h3>{hasDesignAudit?'Тексты · Proxy':'Проверка V3'}</h3>

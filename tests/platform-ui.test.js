@@ -9,6 +9,7 @@ function desktopFixture(){
  const detection={containers:[],iconViewSets:[],protectedComponentSets:[],protectedComponents:[],protectedFixedIconRules:[],protectedSourceIconSlots:[],serviceHeaderSets:[]};
  const page={type:'PAGE'},owner={id:'owner',type:'INSTANCE',parent:page,main:{parent:{type:'COMPONENT_SET',key:'f188fb1de981b2f32966f4844a4b10cffdb81c35'}}};
  const property='Icon 16#448:13',slot={id:'slot',type:'INSTANCE',parent:owner,main:{parent:{type:'COMPONENT_SET',key:'913a526e98f177533ca3e4495d6658d0120e6afe'}},componentProperties:{Size:{value:'16'},Type:{value:'Icon'},[property]:{type:'INSTANCE_SWAP'}}};
+ slot.main.parent.componentPropertyDefinitions={Size:{variantOptions:['16','20','20 (glyph-26)','24']}};
  const node={id:'icon',type:'INSTANCE',parent:slot,main:{key:source},componentPropertyReferences:{mainComponent:property}};
  return {catalogs,detection,node,slot,page};
 }

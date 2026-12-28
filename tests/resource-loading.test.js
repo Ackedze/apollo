@@ -155,7 +155,9 @@ test('the actual editorial decoder prepares once and its actions wait for iframe
   }finally{dom.window.close();global.window=previous.window;global.document=previous.document;}
 });
 
-test('compiled Loading reuses the Cancel spinner, keeps file transfer in Loading and does not auto-start a model',async()=>{
+for(const offline of [false,true])test(offline
+  ? 'compiled main and UI unlock with the bundled Athena and Liquid Glass pair when all fetches fail'
+  : 'compiled Loading reuses the Cancel spinner, keeps Proxy transfer in Loading and does not auto-start a model',async t=>{
   const fs=require('node:fs'),path=require('node:path'),{createHash}=require('node:crypto');
   const {VirtualConsole}=require('jsdom'),root=path.join(__dirname,'..'),errors=[],posts=[],requests=[];
   const virtualConsole=new VirtualConsole();virtualConsole.on('jsdomError',error=>errors.push(error.message));
@@ -166,7 +168,12 @@ test('compiled Loading reuses the Cancel spinner, keeps file transfer in Loading
   w.ResizeObserver=class{observe(){}unobserve(){}disconnect(){}};w.HTMLElement.prototype.scrollIntoView=function(){};
   Object.defineProperty(d,'fonts',{value:{load:async()=>[{status:'loaded'}],ready:Promise.resolve(),check:()=>true}});
   let stream;
-  w.fetch=async url=>{requests.push(String(url));if(String(url)===require('../src/v3-audit/static-data.json').files['athena-audit.json'].url)return new Response(new ReadableStream({start(controller){stream=controller;}}).pipeThrough(new CompressionStream('gzip')));throw TypeError('ECONNREFUSED');};
+  w.fetch=async url=>{
+    requests.push(String(url));
+    if(!offline&&String(url)==='http://localhost:3001/v1/audit-data/compact-index')
+      return new Response(new ReadableStream({start(controller){stream=controller;}}));
+    throw TypeError('ECONNREFUSED');
+  };
   w.HTMLImageElement.prototype.decode=async function(){assert.match(this.src,/^data:image\//);};
   const fromMain=message=>w.dispatchEvent(new w.MessageEvent('message',{source:w,data:{pluginMessage:message}}));
   w.postMessage=({pluginMessage:message}={})=>{
@@ -193,13 +200,38 @@ test('compiled Loading reuses the Cancel spinner, keeps file transfer in Loading
     const request=posts.find(message=>message.type==='apollo-resource-request');
     assert.equal(request.buildId,createHash('sha256').update(fs.readFileSync(path.join(root,'dist/build-inputs.json'))).digest('hex'));
     fromMain({type:'apollo-resource-result',requestId:'foreign',buildId:request.buildId});await tick();assert(d.querySelector('#design-check-root').hasAttribute('inert'));
-    fromMain({type:'v3-audit-data-request',schemaVersion:'apollo.v3-audit-transport.v1',requestId:'startup-index',ownerRequestId:'athena-preload',operation:'compact-index'});
-    const indexBytes=new TextEncoder().encode(JSON.stringify(require('./fixtures/v3-audit-compact-index.cjs').data));
-    await until(()=>!!stream);stream.enqueue(indexBytes.slice(0,1));await until(()=>d.querySelector('#apollo-resource-detail').textContent.includes('athena-audit.json'));
-    await new Promise(resolve=>setTimeout(resolve,2600));assert(d.querySelector('#design-check-root').hasAttribute('inert'));assert(!d.querySelector('#apollo-resource-loading').hidden);
-    assert.match(d.querySelector('#apollo-resource-detail').textContent,/athena-audit\.json/);
-    stream.enqueue(indexBytes.slice(1));stream.close();await until(()=>posts.some(message=>message.type==='v3-audit-data-response'));
-    fromMain({type:'apollo-resource-result',requestId:request.requestId,buildId:request.buildId});
+    if(offline){
+      const listeners=new Map(),received=[];
+      const figma={editorType:'figma',root:{name:'Fixture'},currentPage:{id:'1:1',selection:[],children:[],on(){},off(){}},
+        clientStorage:{},on:(name,fn)=>listeners.set(name,fn),off:name=>listeners.delete(name),showUI(){},
+        ui:{postMessage(message){received.push(message);queueMicrotask(()=>fromMain(message));}}};
+      require('node:vm').runInNewContext(fs.readFileSync(path.join(root,'dist/code.js'),'utf8'),{figma,__html__:'',TextEncoder,setTimeout,clearTimeout});
+      t.after(()=>listeners.get('close')?.());
+      const send=w.postMessage;
+      w.postMessage=envelope=>{
+        send(envelope);
+        const message=envelope.pluginMessage;
+        if(message?.type.startsWith('v3-audit-data-'))queueMicrotask(()=>figma.ui.onmessage(message));
+      };
+      await figma.ui.onmessage(request);
+      const reply=()=>received.find(m=>m.type==='apollo-resource-result'&&m.requestId===request.requestId);
+      await until(reply);
+      assert.equal(reply().error,undefined);
+      assert.deepEqual(received.filter(m=>m.type==='v3-audit-data-request').map(m=>m.operation),
+        ['compact-index','sha256','legacy-components','liquid-glass-migration']);
+      const index=posts.find(m=>m.type==='v3-audit-data-response'&&m.result?.text);
+      assert.equal(createHash('sha256').update(index.result.text).digest('hex'),require('../src/v3-audit/static-data.json').files['athena-audit.json'].sha256);
+      assert(!requests.some(url=>url.includes('/storage/')));
+    }else{
+      fromMain({type:'v3-audit-data-request',schemaVersion:'apollo.v3-audit-transport.v1',requestId:'startup-index',ownerRequestId:'athena-preload',operation:'compact-index'});
+      const indexBytes=new TextEncoder().encode(JSON.stringify(require('./fixtures/v3-audit-compact-index.cjs').data));
+      await until(()=>!!stream);stream.enqueue(indexBytes.slice(0,1));await until(()=>d.querySelector('#apollo-resource-detail').textContent.includes('athena-audit.json'));
+      await new Promise(resolve=>setTimeout(resolve,2600));assert(d.querySelector('#design-check-root').hasAttribute('inert'));assert(!d.querySelector('#apollo-resource-loading').hidden);
+      assert.match(d.querySelector('#apollo-resource-detail').textContent,/athena-audit\.json/);
+      stream.enqueue(indexBytes.slice(1));stream.close();await until(()=>posts.some(message=>message.type==='v3-audit-data-response'));
+      assert.equal(posts.find(m=>m.type==='v3-audit-data-response').result.source,'proxy');
+      fromMain({type:'apollo-resource-result',requestId:request.requestId,buildId:request.buildId});
+    }
     await until(()=>d.querySelector('#apollo-resource-loading').dataset.state==='revealing');
     assert(w.performance.now()-Number(d.querySelector('#apollo-resource-loading').dataset.shownAt)>=2500);
     assert(d.querySelector('#design-check-root').hasAttribute('inert'));

@@ -25,6 +25,10 @@
 .apollo-settings-host { position:relative; z-index:40; display:flex; align-items:center; justify-self:end; gap:10px; }
 .apollo-window-resize > button { background:rgba(0,0,0,.04); width:40px; height:40px; min-width:40px; min-height:40px; border-radius:50%; padding:10px; color:#18181b; }
 .apollo-window-resize > button:hover:not(:disabled) { background:rgba(0,0,0,.08); }
+.apollo-window-width-grip { position:fixed; right:0; bottom:0; display:grid; place-items:center; width:24px; height:24px; border-radius:8px 0 0 0; cursor:ew-resize; touch-action:none; user-select:none; color:var(--apollo-muted); }
+.apollo-window-width-grip::after { content:""; width:9px; height:9px; border-right:2px solid currentColor; border-bottom:2px solid currentColor; border-radius:0 0 2px 0; }
+.apollo-window-width-grip:hover, .apollo-window-width-grip:focus-visible { background:#e3e5e8; color:var(--apollo-text); }
+.apollo-window-width-grip:focus-visible { outline:2px solid currentColor; outline-offset:-2px; }
 @media (600px <= width <= 760px) {
   .apollo-topbar { grid-template-columns:minmax(40px,1fr) auto minmax(max-content,1fr); }
 }

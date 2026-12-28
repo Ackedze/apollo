@@ -47,7 +47,8 @@
               "variants": ["16", "20"],
               "targetVariant": "20 (glyph-26)",
               "targetProperty": "icon-20#145953:0",
-              "targetSize": 20
+              "targetSize": 20,
+              "requireTargetVariantOption": true
             },
             {
               "variants": ["20 (glyph-26)"],

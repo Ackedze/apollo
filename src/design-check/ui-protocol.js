@@ -2,8 +2,13 @@
 const UI_SCHEMA = 'apollo.design-check-ui-bridge.v1';
 const SOURCE_SCHEMA = 'apollo.design-check-agent-source.v1';
 const SOURCE_KEY = 'apollo-v4-agent-source';
+const MIN_WINDOW_WIDTH = 600;
+const MAX_WINDOW_WIDTH = 800;
 function windowSize(compact) {
-  return compact ? { width: 600, height: 645 } : { width: 800, height: 860 };
+  return compact ? { width: MIN_WINDOW_WIDTH, height: 645 } : { width: MAX_WINDOW_WIDTH, height: 860 };
+}
+function clampWindowWidth(width) {
+  return Math.max(MIN_WINDOW_WIDTH, Math.min(MAX_WINDOW_WIDTH, Math.round(width)));
 }
 const sources = ['langflow', 'codex'];
 const closed = (value, keys) => value && typeof value === 'object' && !Array.isArray(value)
@@ -17,10 +22,13 @@ function validRequest(message) {
     || typeof message.requestId !== 'string' || !/^[a-zA-Z0-9._-]{1,100}$/.test(message.requestId)) return false;
   if (message.operation === 'agent-source-get') return closed(message.payload, []);
   if (message.operation === 'agent-source-set') return validSource(message.payload);
+  if (message.operation === 'resize-width') return closed(message.payload, ['width'])
+    && Number.isInteger(message.payload.width) && clampWindowWidth(message.payload.width) === message.payload.width;
   return message.operation === 'resize' && closed(message.payload, ['compact']) && typeof message.payload.compact === 'boolean';
 }
 function createUiMainBridge({ storage, resize, post }) {
   let queue = Promise.resolve();
+  let height = windowSize(false).height;
   return { accept(message) {
     if (message?.type !== 'design-check-ui-request') return false;
     if (!validRequest(message)) {
@@ -39,8 +47,10 @@ function createUiMainBridge({ storage, resize, post }) {
         await storage.setAsync(SOURCE_KEY, message.payload);
         result = message.payload;
       } else {
-        const { width, height } = windowSize(message.payload.compact);
-        resize(width, height); result = { width, height };
+        const size = message.operation === 'resize-width' ? { width: message.payload.width, height } : windowSize(message.payload.compact);
+        resize(size.width, size.height);
+        height = size.height;
+        result = size;
       }
       post({ type: 'design-check-ui-result', schemaVersion: UI_SCHEMA, requestId: message.requestId, operation: message.operation, result });
     }).catch(error => post({ type: 'design-check-ui-result', schemaVersion: UI_SCHEMA, requestId: message.requestId,
@@ -48,4 +58,5 @@ function createUiMainBridge({ storage, resize, post }) {
     return true;
   }, flush: () => queue };
 }
-module.exports = { UI_SCHEMA, SOURCE_SCHEMA, SOURCE_KEY, validSource, validRequest, createUiMainBridge, windowSize };
+module.exports = { UI_SCHEMA, SOURCE_SCHEMA, SOURCE_KEY, validSource, validRequest, createUiMainBridge, windowSize,
+  MIN_WINDOW_WIDTH, MAX_WINDOW_WIDTH, clampWindowWidth };

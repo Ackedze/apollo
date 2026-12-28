@@ -3,11 +3,6 @@ import type { AuditChannel } from '../services/channelAudit';
 
 export type ForcedAuditCategory = 'technical' | 'deprecated';
 
-const TECHNICAL_LIBRARY_NAMES = [
-  'Web :: Core Helpers',
-  'Web :: Corp Helpers',
-];
-
 function normalizeLibraryName(value: string | null | undefined): string {
   return String(value ?? '')
     .trim()
@@ -16,16 +11,27 @@ function normalizeLibraryName(value: string | null | undefined): string {
     .toLowerCase();
 }
 
-const TECHNICAL_LIBRARY_NAME_SET = new Set(
-  TECHNICAL_LIBRARY_NAMES.map(normalizeLibraryName),
-);
+const corpHelpersName = normalizeLibraryName('Web :: Corp Helpers');
+
+// Athena stores the same source as "Web :: Core Helpers" for components
+// and "❌ Web :: Core Helpers" for styles. Never match a layer or style label.
+const coreHelpersName = normalizeLibraryName('Web :: Core Helpers');
+export function isCoreHelpersLibrary(name: string | null | undefined): boolean {
+  return normalizeLibraryName(name) === coreHelpersName;
+}
+
+export function isCoreHelpersCatalog(meta?: {library?: string; fileName?: string}): boolean {
+  if (meta?.library) return isCoreHelpersLibrary(meta.library);
+  const file = meta?.fileName?.replace(/^(styles|tokens)\//, '').replace(/\.json$/, '');
+  return isCoreHelpersLibrary(file?.replace(' _ ', ' :: '));
+}
 
 export function getForcedAuditCategory(
   component: LibraryComponent | null | undefined,
 ): ForcedAuditCategory | null {
   const libraryName = normalizeLibraryName(component?.source);
 
-  if (TECHNICAL_LIBRARY_NAME_SET.has(libraryName)) {
+  if (libraryName === corpHelpersName) {
     return 'technical';
   }
 

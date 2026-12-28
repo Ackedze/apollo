@@ -39,6 +39,9 @@ async function publish(directory,project){
    config.files[file.name]={url,bytes:file.raw.length,sha256:sha(file.raw),gzipBytes:bytes.length,gzipSha256:sha(bytes)};
   }
   const target=path.join(__dirname,'../src/v3-audit/static-data.json');
+  const directoryForPlugin=path.join(path.dirname(target),'public');
+  fs.mkdirSync(directoryForPlugin,{recursive:true});
+  for(const file of pair.files)fs.writeFileSync(path.join(directoryForPlugin,file.name+'.gz'),file.gzip);
   fs.writeFileSync(target,JSON.stringify(config,null,2)+'\n');
   console.log(JSON.stringify({version:pair.version,dataId:pair.dataId,files:config.files}));
  }finally{fs.rmSync(temp,{recursive:true,force:true});}

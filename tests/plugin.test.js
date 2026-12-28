@@ -552,11 +552,11 @@ test('built main UI bridge uses namespaced storage and bounded resize without au
   const { UI_SCHEMA, SOURCE_SCHEMA, SOURCE_KEY } = require("../src/design-check/ui-protocol");
   const writes = [], sizes = [];
   const p = plugin({ storage: { getAsync: async () => ({ schemaVersion: SOURCE_SCHEMA, source: 'codex' }), setAsync: async (key, value) => writes.push([key, value]) }, resize: (w,h) => sizes.push([w,h]) });
-  for (const [operation,payload] of [['agent-source-get',{}], ['agent-source-set',{schemaVersion:SOURCE_SCHEMA,source:'langflow'}], ['resize',{compact:true}], ['resize',{compact:false}], ['resize',{width:10000,height:10}]])
+  for (const [operation,payload] of [['agent-source-get',{}], ['agent-source-set',{schemaVersion:SOURCE_SCHEMA,source:'langflow'}], ['resize',{compact:true}], ['resize-width',{width:720}], ['resize',{compact:false}], ['resize-width',{width:702}], ['resize-width',{width:10000,height:10}]])
     await p.send({type:'design-check-ui-request',schemaVersion:UI_SCHEMA,requestId:'ui-'+operation+'-'+JSON.stringify(payload).length,operation,payload});
   await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(writes, [[SOURCE_KEY,{schemaVersion:SOURCE_SCHEMA,source:'langflow'}]]); assert.deepEqual(sizes,[[600,645],[800,860]]);
-  const replies=p.messages.filter(m=>m.type==='design-check-ui-result'); assert.equal(replies.length,5); assert.equal(replies.filter(m=>m.error).length,1);
+  assert.deepEqual(writes, [[SOURCE_KEY,{schemaVersion:SOURCE_SCHEMA,source:'langflow'}]]); assert.deepEqual(sizes,[[600,645],[720,645],[800,860],[702,860]]);
+  const replies=p.messages.filter(m=>m.type==='design-check-ui-result'); assert.equal(replies.length,7); assert.equal(replies.filter(m=>m.error).length,1);
   assert.equal(p.messages.some(m=>m.type==='audit-result'||m.type==='resolve-contracts'),false); assert.equal(p.created.length,0);
 });
 

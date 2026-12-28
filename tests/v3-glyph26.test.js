@@ -201,6 +201,14 @@ test('native handoff is bound to an accepted Web/mobile run, original roots and 
  port.accept({type:'v3-audit-run',schemaVersion:'apollo.v3-audit-bridge.v1',requestId:'web-accepted',kind:'components',channel:'Desktop',pageType:null,shellAuditEnabled:true});
  await until(()=>messages.some(m=>m.type==='v3-audit-result'&&m.requestId==='web-accepted'));
  const webHandoff=await port.glyph26Review('web-accepted','Desktop');assert.deepEqual(webHandoff.roots,[node]);
+ assert.equal(handoff.readMain,undefined);
+ let reads=0;
+ node.getMainComponentAsync=async()=>{reads++;return target;};
+ assert.equal(await webHandoff.readMain(node),main);
+ assert.equal(reads,0);
+ port.observeChange({nodeChanges:[{id:'icon',type:'PROPERTY_CHANGE',properties:['mainComponent']}]});
+ assert.equal(await webHandoff.readMain(node),target);
+ assert.ok(reads>0);
  await assert.rejects(port.glyph26Review('web-accepted','iOS'),/недоступен/);
  await assert.rejects(port.glyph26Review('web-accepted','MobileWeb'),/недоступен/);
 

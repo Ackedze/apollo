@@ -55,7 +55,7 @@ test('Supabase gzip reader bounds decompressed bytes, rejects corruption, and ho
  const pending=readDataBytes(new Response(new ReadableStream({cancel(){cancelled=true;}})),abort.signal,1024,'INVALID');
  abort.abort();await assert.rejects(pending,/AUDIT_CANCELLED/);assert(cancelled);
 });
-test('publication refuses a mismatched pair before upload; configured pair is versioned and manifest permits it',async()=>{
+test('publication refuses a mismatched pair before upload; Apollo bundles the pinned pair, only Glassur permits Storage',async()=>{
  const directory=fs.mkdtempSync(path.join(os.tmpdir(),'apollo-pair-test-'));
  try{
   fs.writeFileSync(path.join(directory,'athena-audit.json'),JSON.stringify(require('./fixtures/v3-audit-compact-index.cjs').data));
@@ -63,9 +63,17 @@ test('publication refuses a mismatched pair before upload; configured pair is ve
   await assert.rejects(require('../scripts/publish-audit-data.cjs').preparePair(directory),/PAIR_MISMATCH/);
  }finally{fs.rmSync(directory,{recursive:true,force:true});}
  const manifest=require('../manifest.json');
+ const glassur=require('../scripts/glassur-build-profile.cjs').glassurBuildProfile(path.resolve(__dirname,'..'),true).manifest;
  assert.deepEqual(Object.keys(delivery.files).sort(),['athena-audit.json','liquid-glass-registry.json']);
- for(const file of Object.values(delivery.files)){
+ for(const [name,file] of Object.entries(delivery.files)){
   assert(file.url.includes('/audit/'+delivery.version+'/'));assert(file.url.endsWith('.json.gz'));
-  assert(manifest.networkAccess.allowedDomains.some(domain=>file.url.startsWith(domain)));
+  assert(!manifest.networkAccess.allowedDomains.some(domain=>file.url.startsWith(domain)));
+  assert(glassur.networkAccess.allowedDomains.some(domain=>file.url.startsWith(domain)));
+  const bytes=fs.readFileSync(path.join(__dirname,'../src/v3-audit/public',name+'.gz'));
+  assert.equal(bytes.length,file.gzipBytes);
+  assert.equal(createHash('sha256').update(bytes).digest('hex'),file.gzipSha256);
+  const plain=zlib.gunzipSync(bytes,{maxOutputLength:file.bytes});
+  assert.equal(plain.length,file.bytes);
+  assert.equal(createHash('sha256').update(plain).digest('hex'),file.sha256);
  }
 });

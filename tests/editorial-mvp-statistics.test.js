@@ -109,7 +109,9 @@ test('host tracking rejects foreign, duplicate, malformed and out-of-order messa
 });
 
 test('host accepts events only from its ready current iframe and closes unfinished runs', async () => {
-  const dom = new JSDOM('<button id="opener">Open</button>');
+  const root = path.resolve(__dirname,'..');
+  const {asset} = require('../scripts/editorial-mvp.cjs').editorialMvp(root,'http://localhost:3001');
+  const dom = new JSDOM('<button id="opener">Open</button>'+asset);
   const saved = { window: global.window, document: global.document };
   global.window = dom.window; global.document = dom.window.document;
   const calls = [], sent = [];
@@ -118,10 +120,10 @@ test('host accepts events only from its ready current iframe and closes unfinish
   const telemetry = { begin: (...args) => { calls.push(args); return { finish: (...args) => calls.push(args) }; } };
   try {
     const ui = createEditorialMvpUi(value => sent.push(value), () => 'fixture-session', () => true, telemetry);
-    await ui.open('ux-writer', document.getElementById('opener'));
+    await ui.open('task-passport', document.getElementById('opener'));
     const frame = document.querySelector('iframe').contentWindow;
     const message = (source, data) => dom.window.dispatchEvent(new dom.window.MessageEvent('message', { source, data }));
-    const start = { version: 1, skill: 'ux-writer', run: 1, phase: 'started', status: null, screens: 1 };
+    const start = { version: 1, skill: 'task-passport', run: 1, phase: 'started', status: null, screens: 1 };
     message(frame, { apolloEditorialStatistics: start }); assert.equal(calls.length, 0);
     message(frame, { apolloEditorialReady: true });
     message(dom.window, { apolloEditorialStatistics: start }); assert.equal(calls.length, 0);

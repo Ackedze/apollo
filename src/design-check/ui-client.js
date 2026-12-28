@@ -27,13 +27,19 @@ function createUiClient(send, { timeoutMs = 10000 } = {}) {
     else {
       const result = message.result;
       const size = ticket.operation === 'resize' ? windowSize(ticket.payload.compact) : null;
-      const valid = size ? result && Object.keys(result).sort().join(',') === 'height,width'
-        && result.width === size.width && result.height === size.height
-        : ticket.operation === 'agent-source-get' && result === null || validSource(result);
+      const widthOnly = ticket.operation === 'resize-width';
+      let valid = ticket.operation === 'agent-source-get' && result === null || validSource(result);
+      if (size || widthOnly) {
+        const expectedWidth = widthOnly ? ticket.payload.width : size.width;
+        const heights = widthOnly ? [windowSize(true).height, windowSize(false).height] : [size.height];
+        valid = result && Object.keys(result).sort().join(',') === 'height,width'
+          && result.width === expectedWidth && heights.includes(result.height);
+      }
       if (valid) ticket.resolve(result); else ticket.reject(new Error('Ответ настройки интерфейса содержит неверные значения.'));
     }
     return true;
   }, resize: compact => request('resize', { compact }),
+  resizeWidth: width => request('resize-width', { width }),
   preferences: {
     async load() { const value = await request('agent-source-get', {}); return value === null ? null
       : { schemaVersion: PREFERENCE_VERSION, settings: value.connectCatalogs === undefined ? {} : { connectCatalogs: value.connectCatalogs }, agentSource: value.source }; },

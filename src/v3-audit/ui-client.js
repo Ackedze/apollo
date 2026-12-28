@@ -8,15 +8,14 @@ const {createRunTrace,readTrace,MAX_SESSIONS}=require('./run-trace');
 const {readCaptureFailure,readImageDiagnostic,readTextReadDiagnostic}=require('./capture-failure');
 const compactIndexPath='/v1/audit-data/compact-index';
 const {delivery,readDataBytes}=require('./static-data');
-const compactIndexUrl=delivery.files['athena-audit.json'].url;
 const legacyComponentsPath='/v1/audit-data/legacy-components';
-const legacyComponentsUrl=delivery.files['liquid-glass-registry.json'].url;
 const maxRegistryBytes=1024*1024;
 const missingRegistry=new Set(['AUDIT_LEGACY_COMPONENTS_NOT_CONFIGURED','AUDIT_DATA_PACKAGE_MISSING','AUDIT_ATHENA_INDEX_MISSING']);
 const maxIndexBytes=32*1024*1024;
 const proxyJsonLimit=30*1024*1024; // Existing Proxy JSON request limit.
 const nativeReadResultLimit=24*1024*1024; // Proxy limit for the results array.
 const messages={AUDIT_SELECTION_REQUIRED:'Выбери экран или модалку и запусти проверку.',UX_WRITER_SKILL_UNAVAILABLE:'Обнови данные Proxy до версии с UX-writer.',UX_WRITER_CHECKER_UNAVAILABLE:'Proxy не смог запустить проверку типографики. Проверь установку Proxy.',UX_WRITER_DATA_CHANGED:'Данные UX-writer изменились. Повтори проверку.',UX_WRITER_RESPONSE_INVALID:'Ответ UX-writer не удалось привязать к слоям. Повтори проверку.',AUDIT_DATA_CHANGED_RELOAD_REQUIRED:'Данные Proxy изменились. Закрой и заново открой Apollo.',AUDIT_SOURCE_CHANGED:'Макет изменился. Повтори проверку.',AUDIT_SCOPE_UNAVAILABLE:'Проверенная область недоступна. Выбери область и повтори проверку.',AUDIT_SHARED_SCOPE_EXCLUDED:'Вся выделенная область относится к шареду. Чтобы проверить её, выключи «Пропускать шаред».',AUDIT_DATA_PACKAGE_MISSING:'В Proxy нет пакета данных V3. Обнови данные Proxy.',AUDIT_DATA_READ_TIMEOUT:'Загрузка данных остановилась. Проверь подключение и повтори запуск.',AUDIT_OBSERVER_UNAVAILABLE:'Нельзя подтвердить актуальность макета. Повтори проверку перед исправлением.',AUDIT_BUSY:'Дождись завершения текущего действия.',AUDIT_ACTION_SOURCE_CHANGED:'Свойства слоя изменились. Повтори проверку перед исправлением.',AUDIT_CANCELLED:'Проверка остановлена.',AUDIT_ACTION_FAILED:'Исправление не завершено. Проверь повторный результат.',AUDIT_FAILED:'Не удалось завершить проверку.',AUDIT_SESSION_UNAVAILABLE:'Результат больше не доступен. Повтори проверку.'};
+messages.AUDIT_CORE_HELPERS_SCOPE_EXCLUDED='В выделении нет слоёв для проверки. Apollo пропускает Web :: Core Helpers. Выбери другой экран.';
 const componentSwapErrors={
  AUDIT_COMPONENT_SWAP_RESTORED:'Замена отменена. Исходный компонент восстановлен.',
  AUDIT_COMPONENT_SWAP_NOT_APPLIED:'Figma отклонила замену компонента.',
@@ -90,7 +89,7 @@ function textRequestBody(report,images){
  }
  return included.length?JSON.stringify({report:Object.assign({},report,{facts:Object.assign({},report.facts,{overlayScreens:included})})}):body;
 }
-function createV3UiClient({send,request=(...args)=>fetch(...args),endpoint='http://localhost:3001',onChange=()=>{},onResourceProgress=()=>{},statistics=null,telemetry=null,onStart=()=>{},pollDelay=700,readNativeReadVersion=()=>null,readNativeReadKinds=()=>[],hashText=null}){
+function createV3UiClient({send,request=(...args)=>fetch(...args),endpoint='http://localhost:3001',onChange=()=>{},onResourceProgress=()=>{},statistics=null,telemetry=null,onStart=()=>{},pollDelay=700,readNativeReadVersion=()=>null,readNativeReadKinds=()=>[],hashText=null,bundledAudit=null}){
  let sequence=0,closed=false,active=null,operation=null,corporateBatch=null;
  let glyph26History=null,liquidGlassHistory=null;
  const telemetryRuns=new Map();
@@ -160,6 +159,11 @@ function createV3UiClient({send,request=(...args)=>fetch(...args),endpoint='http
    throw Object.assign(Error(code),{dataReadFailure:{operation:relayOperation,phase,httpStatus,code}});
   }
  }
+ // The separate Glassur profile still reads the same pinned pair from Storage.
+ function publicAuditFile(name,signal){
+  if(bundledAudit)return new Response(bundledAudit[name]());
+  return request(delivery.files[name].url,{signal,credentials:'omit',cache:'no-cache',redirect:'error'});
+ }
  async function loadCompactIndex(signal,onProgress){
   const local=new AbortController(),abortLocal=()=>local.abort();
   signal.addEventListener('abort',abortLocal,{once:true});
@@ -179,8 +183,8 @@ function createV3UiClient({send,request=(...args)=>fetch(...args),endpoint='http
    }
    if(source==='repository'){
     if(signal.aborted)throw Error('AUDIT_CANCELLED');
-    onProgress('Качаем индексы');
-    try{response=await request(compactIndexUrl,{signal,credentials:'omit',cache:'no-cache',redirect:'error'});}
+    onProgress(bundledAudit?'Распаковываем индексы':'Качаем индексы');
+    try{response=await publicAuditFile('athena-audit.json',signal);}
     catch{throw Error('AUDIT_ATHENA_INDEX_UNAVAILABLE');}
    }
    if(!response.ok)throw Error('AUDIT_ATHENA_INDEX_UNAVAILABLE');
@@ -220,7 +224,7 @@ function createV3UiClient({send,request=(...args)=>fetch(...args),endpoint='http
   let snapshot=publicRegistrySnapshot;
   if(!snapshot){
    onResourceProgress('liquid-glass-registry.json');
-   response=await request(legacyComponentsUrl,{signal,credentials:'omit',cache:'no-cache',redirect:'error'});
+   response=await publicAuditFile('liquid-glass-registry.json',signal);
    if(!response.ok)throw Error('AUDIT_LIQUID_GLASS_PAGES_UNAVAILABLE');
    const bytes=await readDataBytes(response,signal,maxRegistryBytes,'AUDIT_LIQUID_GLASS_DATA_INVALID',()=>{},true);
    try{snapshot=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}

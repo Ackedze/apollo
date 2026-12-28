@@ -276,13 +276,13 @@ async function runOfflineComponentAudit(options:V3AuditRunOptions,index:OfflineA
   await collectAuditTargets(options.selection,state,options.channel,traversal,{shellAuditEnabled:options.shellAuditEnabled,dependencyConcurrency:4},{
     getComponentKeyCached:getKey,buildNodeSegments,getNodeById,throwIfCancelled:guard,indexed:{
       snapshot,timings,getMainComponent,
-      isSharedShellKey:options.shellAuditEnabled?undefined:index.isSharedShellComponent,
+      isExcludedKey:key=>Boolean(index.componentExclusion(key,options.shellAuditEnabled)),
       referenceByKey:getReference,
       wrongChannel:item=>{const found=index.find(item.componentKey);return found.state==='found'&&!found.channels.includes(options.channel);},
       wrongChannelTypography:node=>collectWrongChannelTypography(node,options.channel,async(type,id)=>{
         if(type==='style'){
           const metadata=await style.resolveStyleMetadata(id);
-          const channels=metadata&&index.typographyChannels('styles',metadata.key);
+          const channels=metadata&&!metadata.excluded&&index.typographyChannels('styles',metadata.key);
           return metadata&&channels?{channels,resource:{type,key:metadata.key,name:metadata.label,
             library:metadata.library??null,sourceFile:metadata.sourceFile}}:null;
         }
@@ -303,7 +303,7 @@ async function runOfflineComponentAudit(options:V3AuditRunOptions,index:OfflineA
         const key = indexedAlias?.variableKey ?? variable!.key;
         const metadata = indexedAlias ?? tokenByKey(key);
         const status = index.tokenStatus(key);
-        if (status === 'active') return { status };
+        if (status === 'active' || status === 'excluded') return { status };
         if (status === 'unknown' || !status && metadata) return { status: 'unknown' };
         return {
           status: status ?? 'local',

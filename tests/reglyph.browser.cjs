@@ -37,7 +37,8 @@ function fixture(post){
   const owner={id:'desktop-owner',type:'INSTANCE',parent:frame,x:0,y:0,width:32,height:32,
     getMainComponentAsync:async()=>set('f188fb1de981b2f32966f4844a4b10cffdb81c35')};
   const slot={id:'desktop-slot',type:'INSTANCE',parent:owner,x:8,y:8,width:16,height:16,findAllWithCriteria:()=>[glyph],
-    getMainComponentAsync:async()=>set('913a526e98f177533ca3e4495d6658d0120e6afe'),
+    getMainComponentAsync:async()=>({parent:{type:'COMPONENT_SET',key:'913a526e98f177533ca3e4495d6658d0120e6afe',
+      componentPropertyDefinitions:{Size:{variantOptions:['16','20','20 (glyph-26)','24']}}}}),
     componentProperties:{Size:{type:'VARIANT',value:'16'},Type:{type:'VARIANT',value:'Icon'},
       [legacyProperty]:{type:'INSTANCE_SWAP',value:glyph.fixtureKey},[glyph26Property]:{type:'INSTANCE_SWAP',value:'default-20'}},
     setProperties(patch){
